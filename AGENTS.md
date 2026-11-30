@@ -8,9 +8,11 @@ These are settled; build on them.
 
 - **macOS Apple Silicon only.** Windows, Linux and Intel code is being removed. Delete `cfg`-gated branches for other platforms when you touch a file.
 - **Local by default, no account, no telemetry.** Cloud providers and Ollama stay as an advanced bring-your-own-key option. Apple's system model is not used.
-- **Pipeline:** audio → VAD → speech model (Parakeet by default) → LLM cleanup with app context → deterministic rules → paste.
+- **Pipeline:** audio → VAD → speech model (Parakeet by default) → voice commands → LLM cleanup with app context → deterministic rules → paste.
   - The LLM only cleans: fillers, punctuation, self-corrections, lists, tone per style.
   - Code handles text shortcuts, dictionary corrections, voice commands, and spacing/capitalisation around the cursor.
+  - Voice commands are carried out before the cleanup and each line is cleaned on its own: shown a command, the model obeys or drops it, and shown two lines, it joins them.
+  - What a dictation does is a list of actions (paste text, press a key), not a string.
   - If the LLM takes over ~2 s or drifts from what was said, paste the text without it. Dictations of up to 3 words skip it.
 - **Context** comes from the Accessibility API: frontmost app, window title, text around the cursor, selection, visible proper nouns, clipboard. No screenshots. Skip secure fields and user-excluded apps.
 - **Indicator:** a small black pill that rises from the screen edge while dictating, and a card that grows from the same edge for notices. Nothing is shown while idle. There is no notch mode: it was tried twice and dropped. The pill shows the icon of the app being dictated into, a waveform that becomes a spinner, and a lock in a hands-free session. It can be dragged and snaps to one of six anchors (top or bottom, by left, centre or right). Its sizes, timings and behaviour copy Willow's bar as measured in `.research/willow-bar`; keep them in step with that reference rather than restyling. `COTORRA_DEBUG_NOTICE=1` on a debug build raises a sample notice after launch.
@@ -49,7 +51,8 @@ Backend, `src-tauri/src/`:
 - `managers/`: audio recording, model download, transcription, history.
 - `transcription_coordinator.rs`, `actions.rs`: the dictation session from shortcut to paste.
 - `cleanup/`: the local cleanup pass of the main shortcut. `models.rs` is the registry and download, `server.rs` the `llama-server` sidecar (started when a recording starts, stopped when idle, killed with the app), `prompt.rs` the prompt, `guard.rs` what skips the model and which replies are refused, `apps.rs` the app categories.
-- `context.rs`: what the cleanup knows about where the text goes, read through Accessibility when a recording starts.
+- `output_rules/`: the rules with one right answer, in code around the cleanup. `voice_commands.rs` runs before it; `corrections.rs`, `punctuation.rs` and `join.rs` (space and capital against the text before the cursor) after it. Each file documents the exact rule it applies.
+- `context.rs`: where the text goes, read through Accessibility when a recording starts, for the cleanup and for the join.
 - `llm_client.rs`: post-processing providers, used by the second shortcut.
 - `shortcut/`: global hotkeys (`handy-keys` on macOS).
 - `overlay.rs`: the indicator panel and its placement.

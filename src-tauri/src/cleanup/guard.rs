@@ -1,10 +1,15 @@
 //! What keeps the cleanup model from changing what was said.
 //!
 //! A small model sometimes answers a dictated question, obeys a dictated
-//! instruction, or says the text twice. [`skip_reason`] decides which
-//! transcripts never reach it, [`tidy`] removes harmless wrapping from its
-//! reply, and [`rejection`] refuses a reply that no longer reads as the
-//! transcript. A refused reply costs nothing: the raw transcript is pasted.
+//! instruction, says the text twice or gets stuck repeating a word.
+//! [`skip_reason`] decides which transcripts never reach it, [`tidy`] removes
+//! harmless wrapping from its reply, and [`rejection`] refuses a reply that
+//! no longer reads as the transcript. A refused reply costs nothing: the raw
+//! transcript is pasted.
+//!
+//! [`strip_leaked_tags`] and [`is_looping`] are also run on whatever is about
+//! to be pasted (see `output_rules`), so text that came from the other
+//! shortcut's provider gets the same two checks.
 
 use std::collections::HashSet;
 
@@ -50,22 +55,72 @@ pub enum Rejection {
     Preamble,
     /// The transcript, twice.
     Doubled,
+    /// One word or phrase over and over: a model stuck in a loop.
+    Looping,
     /// Repeats part of the prompt: a tag, a context line, the closing rule.
     EchoedPrompt,
     /// Most of its words were never said.
     Drift,
 }
 
-/// Removes what a model wraps a good reply in: a reasoning block, the
-/// transcript tags, invisible characters and quotes around the whole text.
+/// Removes what a model wraps a good reply in: a reasoning block, leaked
+/// tags, invisible characters and quotes around the whole text.
 pub fn tidy(original: &str, reply: &str) -> String {
     let reply = reply.replace(['\u{200B}', '\u{200C}', '\u{200D}', '\u{FEFF}'], "");
-    let mut text = strip_think_blocks(&reply);
-    for tag in ["<transcript>", "</transcript>"] {
-        text = text.replace(tag, "");
-    }
+    let text = strip_leaked_tags(original, &strip_think_blocks(&reply));
     let text = text.trim();
     strip_wrapping_quotes(original, text).trim().to_string()
+}
+
+/// Tags that belong to a prompt or to a model's own scaffolding, never to
+/// what was said. What a reasoning block holds is removed before this, by
+/// [`strip_think_blocks`]; here only the tags themselves go.
+const LEAKED_TAGS: &[&str] = &["transcript", "output", "glossary", "think"];
+
+/// Removes every leaked tag from `text`: whole (`<transcript>`,
+/// `</output>`), half-open (`</transcript` with no `>`), and one cut short by
+/// the token limit at the very end (`</trans`). A tag the speaker's own text
+/// holds is theirs and stays.
+pub fn strip_leaked_tags(original: &str, text: &str) -> String {
+    let said = original.to_lowercase();
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(start) = rest.find('<') {
+        out.push_str(&rest[..start]);
+        let tag = &rest[start..];
+        match leaked_tag_len(tag) {
+            Some(len) if !said.contains(&tag[..len].to_lowercase()) => rest = &tag[len..],
+            _ => {
+                out.push('<');
+                rest = &tag[1..];
+            }
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+/// How many bytes of `text`, which starts with `<`, are a leaked tag.
+fn leaked_tag_len(text: &str) -> Option<usize> {
+    let body = text.strip_prefix('<')?;
+    let closing = body.starts_with('/');
+    let body = body.strip_prefix('/').unwrap_or(body);
+    let name_len = body
+        .find(|c: char| !c.is_ascii_alphabetic())
+        .unwrap_or(body.len());
+    let (name, after) = body.split_at(name_len);
+    let len = 1 + usize::from(closing) + name_len;
+    if LEAKED_TAGS.iter().any(|tag| name.eq_ignore_ascii_case(tag)) {
+        return Some(len + usize::from(after.starts_with('>')));
+    }
+    // The reply ran out of tokens inside the tag: `</trans` and no more.
+    let cut_short = after.is_empty()
+        && (closing || !name.is_empty())
+        && LEAKED_TAGS.iter().any(|tag| {
+            tag.get(..name_len)
+                .is_some_and(|prefix| prefix.eq_ignore_ascii_case(name))
+        });
+    cut_short.then_some(len)
 }
 
 fn strip_think_blocks(text: &str) -> String {
@@ -157,14 +212,14 @@ pub fn strip_repeated_before<'a>(before: &str, original: &str, cleaned: &'a str)
 
 /// Lowercase words with accents folded, so "Cuánto" and "cuanto" compare
 /// equal and punctuation never counts.
-fn words(text: &str) -> Vec<String> {
+pub(crate) fn words(text: &str) -> Vec<String> {
     text.split(|c: char| !c.is_alphanumeric())
         .filter(|word| !word.is_empty())
         .map(|word| word.chars().flat_map(fold_char).collect())
         .collect()
 }
 
-fn fold_char(c: char) -> impl Iterator<Item = char> {
+pub(crate) fn fold_char(c: char) -> impl Iterator<Item = char> {
     let folded = match c {
         'á' | 'à' | 'ä' | 'â' | 'ã' | 'å' | 'Á' | 'À' | 'Ä' | 'Â' | 'Ã' | 'Å' => 'a',
         'é' | 'è' | 'ë' | 'ê' | 'É' | 'È' | 'Ë' | 'Ê' => 'e',
@@ -231,12 +286,9 @@ fn starts_with_preamble(original: &[String], cleaned: &[String]) -> bool {
     })
 }
 
-/// Text that belongs to the prompt, never to a reply.
+/// Text that belongs to the prompt, never to a reply. The transcript and
+/// reasoning tags are not here: [`tidy`] strips those and keeps the reply.
 const PROMPT_MARKERS: &[&str] = &[
-    "<transcript",
-    "</transcript",
-    "<think",
-    "</think",
     "<turn|>",
     "<|turn>",
     "<eos>",
@@ -283,6 +335,37 @@ fn is_doubled(words: &[String]) -> bool {
         && words[..half] == words[half..]
 }
 
+/// A word said this many times in a row is a loop, not emphasis.
+const LOOP_WORD_REPEATS: usize = 20;
+
+/// A phrase said this many times in a row is a loop.
+const LOOP_PHRASE_REPEATS: usize = 5;
+
+/// The longest phrase looked for, in words. A longer one that loops makes
+/// the reply far longer than the transcript, which the length guard sees.
+const LOOP_PHRASE_MAX_WORDS: usize = 12;
+
+/// Whether `text` holds one word [`LOOP_WORD_REPEATS`] times in a row, or one
+/// phrase of at least two different words [`LOOP_PHRASE_REPEATS`] times in a
+/// row. Case, accents and punctuation do not count.
+pub fn is_looping(text: &str) -> bool {
+    let words = words(text);
+    let same_word = words
+        .windows(LOOP_WORD_REPEATS)
+        .any(|run| run.iter().all(|word| *word == run[0]));
+    if same_word {
+        return true;
+    }
+    (2..=LOOP_PHRASE_MAX_WORDS).any(|size| {
+        words.windows(size * LOOP_PHRASE_REPEATS).any(|run| {
+            let phrase = &run[..size];
+            // "no, no, no, no" is one word, which the count above judges.
+            phrase.iter().any(|word| *word != phrase[0])
+                && run.chunks(size).all(|repeat| repeat == phrase)
+        })
+    })
+}
+
 /// Whether `word` could have come from the transcript: said as it is, said in
 /// pieces ("supa base" for "Supabase"), a vocabulary term, or digits (the
 /// cleanup writes numbers and numbers lists).
@@ -302,6 +385,11 @@ pub fn rejection(original: &str, cleaned: &str, vocabulary: &[String]) -> Option
     }
     if echoes_prompt(original, cleaned) {
         return Some(Rejection::EchoedPrompt);
+    }
+
+    // Before the length guard, which a loop also trips: this names it.
+    if is_looping(cleaned) && !is_looping(original) {
+        return Some(Rejection::Looping);
     }
 
     let original_chars = original.trim().chars().count();
@@ -693,6 +781,87 @@ mod tests {
             tidy("x", "<transcript>\nHola, ¿qué tal?\n</transcript>"),
             "Hola, ¿qué tal?"
         );
+    }
+
+    #[test]
+    fn half_open_and_other_leaked_tags_are_removed() {
+        // The closing tag lost its `>` to the token limit.
+        assert_eq!(
+            tidy("x", "<transcript>\nHola, ¿qué tal?\n</transcript"),
+            "Hola, ¿qué tal?"
+        );
+        // Cut even shorter, at the very end.
+        assert_eq!(tidy("x", "Hola, ¿qué tal?\n</trans"), "Hola, ¿qué tal?");
+        assert_eq!(tidy("x", "Hola, ¿qué tal?</"), "Hola, ¿qué tal?");
+        assert_eq!(tidy("x", "<output>Hola.</output>"), "Hola.");
+        assert_eq!(tidy("x", "<OUTPUT>Hola.</Output"), "Hola.");
+        assert_eq!(tidy("x", "Hola.</think>"), "Hola.");
+        assert_eq!(tidy("x", "<glossary>Hola."), "Hola.");
+        assert_eq!(strip_leaked_tags("x", "uno <output dos"), "uno  dos");
+    }
+
+    #[test]
+    fn a_reply_with_a_stripped_tag_is_kept() {
+        assert_eq!(
+            check(
+                "Eh, mañana tengo reunión con el equipo de producto.",
+                "<transcript>Mañana tengo reunión con el equipo de producto.</transcript"
+            ),
+            None
+        );
+    }
+
+    #[test]
+    fn text_that_only_looks_like_a_tag_is_kept() {
+        assert_eq!(
+            strip_leaked_tags("x", "si a < b y b > c"),
+            "si a < b y b > c"
+        );
+        assert_eq!(strip_leaked_tags("x", "usa <div> aquí"), "usa <div> aquí");
+        assert_eq!(strip_leaked_tags("x", "3 <"), "3 <");
+        // A cut tag only counts at the very end.
+        assert_eq!(strip_leaked_tags("x", "a <t b"), "a <t b");
+        // The speaker dictated the tag.
+        assert_eq!(
+            strip_leaked_tags("escribe <output> aquí", "Escribe <output> aquí."),
+            "Escribe <output> aquí."
+        );
+    }
+
+    #[test]
+    fn a_word_or_phrase_on_repeat_is_a_loop() {
+        assert!(is_looping(&"gracias ".repeat(20)));
+        assert!(!is_looping(&"gracias ".repeat(19)));
+        assert!(is_looping(&"Muchas gracias. ".repeat(5)));
+        assert!(!is_looping(&"Muchas gracias. ".repeat(4)));
+        assert!(is_looping(&format!(
+            "Vale, empiezo. {}",
+            "Te lo mando mañana por la mañana. ".repeat(5)
+        )));
+        // Emphasis is one word, judged by the count of twenty.
+        assert!(!is_looping("no, no, no, no, no, no, no, no, no, no, no"));
+        assert!(!is_looping(
+            "Primero revisar el contrato, segundo llamar al gestor, tercero enviar la factura."
+        ));
+    }
+
+    #[test]
+    fn a_looping_reply_is_rejected() {
+        let original = "Eh, pues muchas gracias por venir a la reunión de hoy.";
+        assert_eq!(
+            check(
+                original,
+                &format!("Muchas gracias por venir. {}", "Muchas gracias. ".repeat(5))
+            ),
+            Some(Rejection::Looping)
+        );
+        assert_eq!(
+            check(original, &"gracias ".repeat(20)),
+            Some(Rejection::Looping)
+        );
+        // The speaker's own loop is theirs to keep.
+        let chant = "vamos equipo ".repeat(5);
+        assert_eq!(check(&chant, &chant), None);
     }
 
     #[test]

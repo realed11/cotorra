@@ -188,6 +188,94 @@ pub async fn clean(
     }
 }
 
+/// A dictation cut where its line breaks are.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Piece<'a> {
+    Line(&'a str),
+    /// One or more line breaks, kept as they are.
+    Break(&'a str),
+}
+
+fn pieces(text: &str) -> Vec<Piece<'_>> {
+    let mut found = Vec::new();
+    let mut rest = text;
+    while !rest.is_empty() {
+        let is_break = rest.starts_with('\n');
+        let end = rest
+            .find(|c: char| (c == '\n') != is_break)
+            .unwrap_or(rest.len());
+        let (piece, after) = rest.split_at(end);
+        found.push(if is_break {
+            Piece::Break(piece)
+        } else {
+            Piece::Line(piece)
+        });
+        rest = after;
+    }
+    found
+}
+
+/// [`clean`], for a dictation that may hold line breaks.
+///
+/// A speech model writes none, so a break in a transcript is one the speaker
+/// asked for with a voice command, carried out before the cleanup (see
+/// `output_rules`). The model cannot be trusted with it: asked to clean two
+/// lines it gives back one. So each line is cleaned on its own and the
+/// breaks are put back in code. The lines share one `deadline`, and a line
+/// that is skipped, late or refused stays as it was said.
+pub async fn clean_lines(
+    server: &Arc<LlamaServer>,
+    launch: Launch,
+    format: PromptFormat,
+    input: &PromptInput<'_>,
+    deadline: Duration,
+) -> CleanupOutcome {
+    if !input.text.contains('\n') {
+        return clean(server, launch, format, input, deadline).await;
+    }
+    let started = Instant::now();
+    let mut text = String::with_capacity(input.text.len());
+    let mut cleaned_any = false;
+    let mut not_cleaned = None;
+    let mut first_line = true;
+    for piece in pieces(input.text) {
+        let line = match piece {
+            Piece::Break(breaks) => {
+                text.push_str(breaks);
+                continue;
+            }
+            Piece::Line(line) => line,
+        };
+        let line_input = PromptInput {
+            text: line,
+            // Only the first line continues what is before the cursor.
+            before: input.before.filter(|_| first_line),
+            ..input.clone()
+        };
+        first_line = false;
+        let remaining = deadline.saturating_sub(started.elapsed());
+        let outcome = if remaining.is_zero() {
+            CleanupOutcome::Fallback(Fallback::Deadline)
+        } else {
+            clean(server, launch.clone(), format, &line_input, remaining).await
+        };
+        match outcome {
+            CleanupOutcome::Cleaned(cleaned) => {
+                text.push_str(&cleaned);
+                cleaned_any = true;
+            }
+            other => {
+                text.push_str(line);
+                not_cleaned.get_or_insert(other);
+            }
+        }
+    }
+    match not_cleaned {
+        Some(outcome) if !cleaned_any => outcome,
+        _ => CleanupOutcome::Cleaned(text),
+    }
+}
+
 /// How close a run of transcript words must be to a dictionary term for the
 /// term to be offered to the model. Looser than the correction that runs
 /// before the cleanup (0.18 by default), which already wrote the terms it was
@@ -276,6 +364,14 @@ pub struct CleanupDownloadProgress {
     pub verifying: bool,
 }
 
+/// What [`CleanupManager::take_context`] hands over.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct CapturedContext {
+    pub context: Option<DictationContext>,
+    /// How long the read took; set even when no app was in front.
+    pub read_in: Option<Duration>,
+}
+
 /// The context read when a recording started, for the cleanup that follows
 /// it. `generation` keeps a slow read of an earlier recording out.
 #[derive(Default)]
@@ -346,13 +442,20 @@ impl CleanupManager {
     /// Whether [`Self::clean_dictation`] would ask the model about
     /// `transcript`, so the indicator can say so while it does.
     pub fn will_clean(&self, settings: &AppSettings, transcript: &str) -> bool {
-        self.usable_model(settings).is_ok() && guard::skip_reason(transcript).is_none()
+        // A dictation is cleaned line by line (see `clean_lines`).
+        self.usable_model(settings).is_ok()
+            && transcript
+                .split('\n')
+                .any(|line| guard::skip_reason(line).is_none())
     }
 
-    /// Call when a recording starts: loads the model and reads the context
-    /// while the user is still speaking, so neither is waited for afterwards.
-    /// Returns at once.
-    pub fn on_recording_start(self: &Arc<Self>) {
+    /// Call when a recording starts: reads the context and, with
+    /// `warm_model`, loads the cleanup model, while the user is still
+    /// speaking, so neither is waited for afterwards. Returns at once.
+    ///
+    /// The context is read whether or not the cleanup will run: the rules
+    /// that join a dictation to the text before the cursor need it too.
+    pub fn on_recording_start(self: &Arc<Self>, warm_model: bool) {
         let generation = {
             let mut slot = self.context();
             slot.generation += 1;
@@ -361,9 +464,6 @@ impl CleanupManager {
             slot.generation
         };
         let settings = get_settings(&self.app);
-        let Ok(model) = self.usable_model(&settings) else {
-            return;
-        };
 
         if settings.cleanup_use_context {
             let manager = Arc::clone(self);
@@ -376,11 +476,12 @@ impl CleanupManager {
                     // What was found, never the text itself.
                     match &context {
                         Some(context) => debug!(
-                            "Dictation context: {} ({}), window title {}, {} chars before the cursor, {} selected{}",
+                            "Dictation context: {} ({}), window title {}, {} chars before the cursor{}, {} selected{}",
                             context.app_name,
                             context.bundle_id,
                             if context.window_title.is_some() { "read" } else { "unknown" },
                             context.text_before_cursor.as_deref().map_or(0, |text| text.chars().count()),
+                            if context.at_field_start { " (start of the field)" } else { "" },
                             context.selected_text.as_deref().map_or(0, |text| text.chars().count()),
                             if context.secure_field { ", secure field skipped" } else { "" },
                         ),
@@ -397,6 +498,12 @@ impl CleanupManager {
             }
         }
 
+        if !warm_model {
+            return;
+        }
+        let Ok(model) = self.usable_model(&settings) else {
+            return;
+        };
         let manager = Arc::clone(self);
         tauri::async_runtime::spawn(async move {
             let launch = match manager.launch(model) {
@@ -409,27 +516,37 @@ impl CleanupManager {
         });
     }
 
-    /// Cleans the dictation that just ended, with the context read when its
-    /// recording started. `language` is the code the speech model ran in,
-    /// when it had one.
+    /// The context read when the recording that just ended started, for its
+    /// cleanup and for the rules after it. Empty when the context is off or
+    /// was not read in time. Takes it: a second call gets nothing.
+    pub fn take_context(&self, settings: &AppSettings) -> CapturedContext {
+        let (context, read_in) = {
+            let mut slot = self.context();
+            (slot.context.take(), slot.read_in.take())
+        };
+        CapturedContext {
+            context: context.filter(|_| settings.cleanup_use_context),
+            read_in,
+        }
+    }
+
+    /// Cleans the dictation that just ended, with the `context` read when
+    /// its recording started. `language` is the code the speech model ran
+    /// in, when it had one.
     pub async fn clean_dictation(
         &self,
         settings: &AppSettings,
         transcript: &str,
         language: Option<&str>,
+        context: &CapturedContext,
     ) -> CleanupReport {
         let started = Instant::now();
-        let (context, context_read) = {
-            let mut slot = self.context();
-            (slot.context.take(), slot.read_in.take())
-        };
-        let context = context.filter(|_| settings.cleanup_use_context);
         let outcome = self
-            .clean_with_context(settings, transcript, language, context)
+            .clean_with_context(settings, transcript, language, context.context.as_ref())
             .await;
         CleanupReport {
             outcome,
-            context_read,
+            context_read: context.read_in,
             elapsed: started.elapsed(),
         }
     }
@@ -439,7 +556,7 @@ impl CleanupManager {
         settings: &AppSettings,
         transcript: &str,
         language: Option<&str>,
-        context: Option<DictationContext>,
+        context: Option<&DictationContext>,
     ) -> CleanupOutcome {
         let model = match self.usable_model(settings) {
             Ok(model) => model,
@@ -458,13 +575,13 @@ impl CleanupManager {
         let input = prompt_input(
             transcript,
             language.as_deref(),
-            context.as_ref(),
+            context,
             settings,
             &vocabulary,
         );
 
         let started = Instant::now();
-        let outcome = clean(&self.server, launch, model.format, &input, DEADLINE).await;
+        let outcome = clean_lines(&self.server, launch, model.format, &input, DEADLINE).await;
         match &outcome {
             CleanupOutcome::Cleaned(_) => {
                 info!("Cleanup with {} took {:?}", model.name, started.elapsed())
@@ -603,6 +720,7 @@ mod tests {
             window_title: Some("general".to_string()),
             text_before_cursor: Some("Creo que".to_string()),
             selected_text: None,
+            at_field_start: false,
             secure_field: false,
         }
     }
@@ -683,6 +801,26 @@ mod tests {
     }
 
     #[test]
+    fn a_dictation_is_cut_at_its_line_breaks() {
+        assert_eq!(
+            pieces("Hola Marta.\nTe escribo.\n\nUn saludo."),
+            [
+                Piece::Line("Hola Marta."),
+                Piece::Break("\n"),
+                Piece::Line("Te escribo."),
+                Piece::Break("\n\n"),
+                Piece::Line("Un saludo."),
+            ]
+        );
+        assert_eq!(
+            pieces("\nHola.\n"),
+            [Piece::Break("\n"), Piece::Line("Hola."), Piece::Break("\n")]
+        );
+        assert_eq!(pieces("Hola."), [Piece::Line("Hola.")]);
+        assert!(pieces("").is_empty());
+    }
+
+    #[test]
     fn the_log_summary_names_the_guard_and_never_the_text() {
         assert_eq!(
             CleanupOutcome::Cleaned("secreto".into()).summary(),
@@ -705,6 +843,122 @@ mod tests {
                 .summary(),
             "fell back: Server"
         );
+    }
+
+    /// A dictation with voice commands through the rules and the real model
+    /// together: the commands are carried out first, each line is cleaned on
+    /// its own, and words that only sound like a command stay. (Shown the
+    /// command, "Hola Marta. Nueva línea. Te escribo...", this model drops
+    /// it as noise; shown the two lines at once, it joins them. Hence the
+    /// order, and `clean_lines`.) Same needs as the test below.
+    ///
+    ///     cargo test --lib cleanup::tests::real_model_keeps -- --ignored --nocapture
+    #[test]
+    #[ignore = "needs the sidecar binary and the model files"]
+    fn real_model_keeps_the_line_breaks_of_voice_commands() {
+        use crate::output_rules::{self, Rules};
+        use crate::settings::CleanupModelId;
+
+        // The transcript as the speech model writes it, and what must come
+        // out of the cleanup and the rules together.
+        const CASES: &[(&str, &str, &str)] = &[
+            (
+                "es",
+                "Hola Marta. Nueva línea. Te escribo para confirmar la reunión de mañana a las diez.",
+                "Hola Marta.\nTe escribo para confirmar la reunión de mañana a las diez.",
+            ),
+            (
+                "es",
+                "Hola Marta, nueva línea, te escribo para confirmar la reunión de mañana a las diez.",
+                "Hola Marta\nTe escribo para confirmar la reunión de mañana a las diez.",
+            ),
+            (
+                "es",
+                "Esto es el primer tema que quería comentar. Nuevo párrafo. Y esto otro es el segundo tema.",
+                "Esto es el primer tema que quería comentar.\n\nY esto otro es el segundo tema.",
+            ),
+            (
+                "en",
+                "Hello team. New line. The release is ready for tomorrow morning.",
+                "Hello team.\nThe release is ready for tomorrow morning.",
+            ),
+            (
+                "es",
+                "Ayer abrí una nueva línea de negocio en la empresa y va muy bien.",
+                "Ayer abrí una nueva línea de negocio en la empresa y va muy bien.",
+            ),
+            (
+                "es",
+                "Te veo mañana a las diez en la oficina. Pulsa enter.",
+                "Te veo mañana a las diez en la oficina.",
+            ),
+        ];
+
+        let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        let binary = manifest.join("binaries/llama-server-aarch64-apple-darwin");
+        assert!(
+            binary.is_file(),
+            "{} is missing: run scripts/build-llama-server.sh",
+            binary.display()
+        );
+        let models_dir = std::env::var_os("COTORRA_CLEANUP_MODELS")
+            .map(PathBuf::from)
+            .or_else(|| {
+                std::env::var_os("HOME")
+                    .map(|home| PathBuf::from(home).join(".cache/eco-bench/models"))
+            })
+            .expect("a models directory");
+        let model = models::model(CleanupModelId::Gemma4E2b);
+        let launch = Launch {
+            binary,
+            model: model.path_in(&models_dir),
+            log: None,
+        };
+        assert!(
+            model.is_downloaded_in(&models_dir),
+            "{} is missing or incomplete",
+            launch.model.display()
+        );
+        let server = LlamaServer::new().expect("a server handle");
+        tauri::async_runtime::block_on(warm(&server, launch.clone(), model.format))
+            .expect("the server starts and warms up");
+
+        let settings = get_default_settings();
+        let mut failed = Vec::new();
+        for (language, transcript, expected) in CASES {
+            // As the dictation does: the commands are carried out before
+            // the model is asked.
+            let rules = Rules::new(&settings, None, Some(language));
+            let spoken = output_rules::dictated(transcript, true, &rules).text;
+            let spoken = spoken.as_str();
+            let input = PromptInput {
+                text: spoken,
+                language: Some(language),
+                ..PromptInput::default()
+            };
+            let outcome = tauri::async_runtime::block_on(clean_lines(
+                &server,
+                launch.clone(),
+                model.format,
+                &input,
+                Duration::from_secs(30),
+            ));
+            let cleaned = match &outcome {
+                CleanupOutcome::Cleaned(cleaned) => cleaned.as_str(),
+                _ => spoken,
+            };
+            let pasted = output_rules::rewrite(cleaned, spoken, &rules);
+            println!(
+                "{}\n  said    {transcript:?}\n  cleaned {cleaned:?} ({})\n  pasted  {pasted:?}",
+                if pasted == *expected { "ok  " } else { "FAIL" },
+                outcome.summary()
+            );
+            if pasted != *expected {
+                failed.push(*transcript);
+            }
+        }
+        server.stop();
+        assert!(failed.is_empty(), "wrong for: {failed:#?}");
     }
 
     /// Runs the real sidecar against the models on this machine. Needs

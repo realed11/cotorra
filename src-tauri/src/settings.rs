@@ -652,6 +652,13 @@ pub struct AppSettings {
     /// Phrases the user says that stand for a longer text.
     #[serde(default)]
     pub text_shortcuts: Vec<crate::text_shortcuts::TextShortcut>,
+    /// Texts Cotorra gets wrong and what to write instead. `custom_words`
+    /// holds the dictionary's plain terms.
+    #[serde(default)]
+    pub dictionary_corrections: Vec<crate::output_rules::corrections::DictionaryCorrection>,
+    /// Press Enter when a dictation ends with "press enter" / "pulsa enter".
+    #[serde(default)]
+    pub voice_press_enter: bool,
 }
 
 fn default_model() -> String {
@@ -1098,6 +1105,16 @@ pub fn get_default_settings() -> AppSettings {
             current_binding: "escape".to_string(),
         },
     );
+    bindings.insert(
+        "paste_last_transcript".to_string(),
+        ShortcutBinding {
+            id: "paste_last_transcript".to_string(),
+            name: "Paste Last Transcript".to_string(),
+            description: "Pastes your most recent dictation again.".to_string(),
+            default_binding: "ctrl+command+v".to_string(),
+            current_binding: "ctrl+command+v".to_string(),
+        },
+    );
 
     AppSettings {
         settings_schema_version: default_settings_schema_version(),
@@ -1173,6 +1190,8 @@ pub fn get_default_settings() -> AppSettings {
         cleanup_use_context: default_cleanup_use_context(),
         cleanup_tones: CleanupTones::default(),
         text_shortcuts: Vec::new(),
+        dictionary_corrections: Vec::new(),
+        voice_press_enter: false,
     }
 }
 

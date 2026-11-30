@@ -1,4 +1,5 @@
 use crate::input::{self, EnigoState};
+use crate::output_rules::OutputKey;
 #[cfg(target_os = "linux")]
 use crate::settings::TypingTool;
 use crate::settings::{get_settings, AppSettings, AutoSubmitKey, ClipboardHandling, PasteMethod};
@@ -897,18 +898,41 @@ fn sends_keys(paste_method: PasteMethod) -> bool {
     }
 }
 
-/// Pastes `text` into the focused app. Call from a worker thread, never the main
-/// thread: it sleeps between steps (input injection hops via `with_enigo`).
-pub fn paste(text: String, app_handle: AppHandle) -> Result<PasteOutcome, String> {
+/// The key a paste is followed by: the one a voice command asked for, else
+/// the auto-submit setting's. Never both, so a dictation that ends in "press
+/// enter" with auto-submit on is still sent once.
+fn submit_key(then_press: Option<OutputKey>, settings: &AppSettings) -> Option<AutoSubmitKey> {
+    match then_press {
+        Some(OutputKey::Enter) => Some(AutoSubmitKey::Enter),
+        None => settings.auto_submit.then_some(settings.auto_submit_key),
+    }
+}
+
+/// Whether `text` should get the trailing space of the setting. After a line
+/// break (a "new line" command at the end) a space would only indent the
+/// next line.
+fn wants_trailing_space(text: &str) -> bool {
+    !text.ends_with(char::is_whitespace)
+}
+
+/// Pastes `text` into the focused app, then presses `then_press` once the
+/// paste has landed. Call from a worker thread, never the main thread: it
+/// sleeps between steps (input injection hops via `with_enigo`).
+pub fn paste(
+    text: String,
+    then_press: Option<OutputKey>,
+    app_handle: AppHandle,
+) -> Result<PasteOutcome, String> {
     let _paste = PASTE_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
     let settings = get_settings(&app_handle);
+    let submit = submit_key(then_press, &settings);
 
     // Windows drops the keystrokes Handy sends to an elevated window and may
     // not say so, so ask before pasting instead of trusting the result. The
     // paste still runs as usual; only what Handy reports changes.
     let blocked =
         sends_keys(settings.paste_method) && crate::utils::foreground_window_is_elevated();
-    let result = paste_as_configured(text, app_handle, settings);
+    let result = paste_as_configured(text, submit, app_handle, settings);
     if !blocked {
         return result.map(|()| PasteOutcome::Pasted);
     }
@@ -918,8 +942,23 @@ pub fn paste(text: String, app_handle: AppHandle) -> Result<PasteOutcome, String
     Ok(PasteOutcome::Blocked)
 }
 
+/// Presses `key` in the focused app, for a dictation that was nothing but
+/// the command. Like [`paste`], call from a worker thread. With the paste
+/// method set to none Cotorra sends no keys at all, so this does nothing.
+pub fn press_key(key: OutputKey, app_handle: &AppHandle) -> Result<(), String> {
+    let _paste = PASTE_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
+    let settings = get_settings(app_handle);
+    let Some(key) = submit_key(Some(key), &settings)
+        .filter(|_| should_send_auto_submit(true, settings.paste_method))
+    else {
+        return Ok(());
+    };
+    with_enigo(app_handle, move |enigo| send_return_key(enigo, key))
+}
+
 fn paste_as_configured(
     text: String,
+    submit: Option<AutoSubmitKey>,
     app_handle: AppHandle,
     settings: AppSettings,
 ) -> Result<(), String> {
@@ -928,7 +967,7 @@ fn paste_as_configured(
     let paste_delay_after_ms = settings.paste_delay_after_ms;
 
     // Append trailing space if setting is enabled
-    let text = if settings.append_trailing_space {
+    let text = if settings.append_trailing_space && wants_trailing_space(&text) {
         format!("{} ", text)
     } else {
         text
@@ -963,8 +1002,8 @@ fn paste_as_configured(
                 // Runs entirely on the main thread, as it requires.
                 let (text, app) = (text.clone(), app_handle.clone());
                 let (auto_submit, auto_submit_key, clipboard_handling) = (
-                    settings.auto_submit,
-                    settings.auto_submit_key,
+                    submit.is_some(),
+                    submit.unwrap_or_default(),
                     settings.clipboard_handling,
                 );
                 let reliable_result = with_enigo(&app_handle, move |enigo| {
@@ -1003,12 +1042,9 @@ fn paste_as_configured(
         }
     }
 
-    if should_send_auto_submit(settings.auto_submit, paste_method) {
+    if let Some(key) = submit.filter(|_| should_send_auto_submit(true, paste_method)) {
         std::thread::sleep(Duration::from_millis(50));
-        let auto_submit_key = settings.auto_submit_key;
-        if let Err(error) = with_enigo(&app_handle, move |enigo| {
-            send_return_key(enigo, auto_submit_key)
-        }) {
+        if let Err(error) = with_enigo(&app_handle, move |enigo| send_return_key(enigo, key)) {
             log::warn!("Paste succeeded, but auto-submit failed: {error}");
         }
     }
@@ -1119,6 +1155,31 @@ e.g. 28:1 28:0 means pressing on the Enter button on a standard US keyboard.
             dotool_type_script("first line\nkey super+l\r\nclick left\n"),
             "type first line\nkey enter\ntype key super+l\nkey enter\ntype click left\nkey enter\n"
         );
+    }
+
+    #[test]
+    fn a_spoken_enter_replaces_the_auto_submit_key() {
+        let mut settings = crate::settings::get_default_settings();
+        assert_eq!(submit_key(None, &settings), None);
+        assert_eq!(
+            submit_key(Some(OutputKey::Enter), &settings),
+            Some(AutoSubmitKey::Enter)
+        );
+        settings.auto_submit = true;
+        settings.auto_submit_key = AutoSubmitKey::CmdEnter;
+        assert_eq!(submit_key(None, &settings), Some(AutoSubmitKey::CmdEnter));
+        // One key, and the one that was said.
+        assert_eq!(
+            submit_key(Some(OutputKey::Enter), &settings),
+            Some(AutoSubmitKey::Enter)
+        );
+    }
+
+    #[test]
+    fn no_trailing_space_after_a_line_break() {
+        assert!(wants_trailing_space("Hola."));
+        assert!(!wants_trailing_space("Hola.\n"));
+        assert!(!wants_trailing_space("Hola. "));
     }
 
     #[test]
