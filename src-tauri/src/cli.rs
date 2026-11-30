@@ -75,7 +75,23 @@ pub struct CliArgs {
     #[arg(long, value_name = "MS")]
     pub speak_ms: Option<u64>,
 
-    /// Emit --transcribe-file results as JSON.
+    /// Debug builds: dictate this WAV (16 kHz mono) as if it were being
+    /// spoken: its audio goes through the recording's voice detection at
+    /// real-time pace, then the key is released and the dictation runs as in
+    /// the app (transcription, voice commands, cleanup, output rules). Prints
+    /// what would be pasted and how long each stage took after the release.
+    /// No microphone, no paste, no Accessibility context. Set
+    /// `COTORRA_DATA_DIR` so the app's own settings are never touched.
+    /// Honors --repeat, --tail-ms and --json.
+    #[arg(long, value_name = "WAV")]
+    pub dictate_file: Option<PathBuf>,
+
+    /// For --dictate-file: how long the key stays down after the audio ends,
+    /// in milliseconds (default 0: released with the last word).
+    #[arg(long, value_name = "MS")]
+    pub tail_ms: Option<u64>,
+
+    /// Emit --transcribe-file and --dictate-file results as JSON.
     #[arg(long)]
     pub json: bool,
 }

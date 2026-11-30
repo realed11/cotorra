@@ -603,10 +603,15 @@ impl CleanupManager {
             }
         }
 
-        if !warm_model {
-            return;
+        if warm_model {
+            self.warm_model(&settings);
         }
-        let Ok(model) = self.usable_model(&settings) else {
+    }
+
+    /// Loads the cleanup model in the background, when it is enabled and
+    /// downloaded. Returns at once.
+    pub fn warm_model(self: &Arc<Self>, settings: &AppSettings) {
+        let Ok(model) = self.usable_model(settings) else {
             return;
         };
         let manager = Arc::clone(self);

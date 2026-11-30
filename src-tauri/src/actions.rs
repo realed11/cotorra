@@ -468,7 +468,7 @@ pub(crate) struct ProcessedTranscription {
 /// those is worth telling the user about; the first two are the guards
 /// working. Logs how long each stage of the dictation took, so a latency
 /// regression can be read from the log.
-async fn clean_locally(
+pub(crate) async fn clean_locally(
     cleanup: &CleanupManager,
     settings: &AppSettings,
     transcription: &str,

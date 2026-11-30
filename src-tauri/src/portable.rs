@@ -18,6 +18,21 @@ pub fn init() {
     let _ = PREVIOUS_HF_HOME.set(previous_hf_home);
 
     PORTABLE_DATA_DIR.get_or_init(|| {
+        // Debug builds: `COTORRA_DATA_DIR` puts all data in that folder, so a
+        // measurement (`--dictate-file`) or a test run never reads or writes
+        // the installed app's settings, history or logs.
+        if cfg!(debug_assertions) {
+            if let Some(data_dir) = std::env::var_os("COTORRA_DATA_DIR").map(PathBuf::from) {
+                std::fs::create_dir_all(&data_dir).ok()?;
+                let hf_home = hugging_face_home(&data_dir);
+                std::env::set_var("HF_HOME", &hf_home);
+                eprintln!(
+                    "[portable] data dir from COTORRA_DATA_DIR: {}",
+                    data_dir.display()
+                );
+                return Some(data_dir);
+            }
+        }
         let exe_path = std::env::current_exe().ok()?;
         let exe_dir = exe_path.parent()?;
 
