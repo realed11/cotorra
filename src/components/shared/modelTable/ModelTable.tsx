@@ -7,7 +7,8 @@ import React, {
   type SetStateAction,
 } from "react";
 import { useTranslation } from "react-i18next";
-import { Search } from "lucide-react";
+import { Search01Icon } from "@hugeicons/core-free-icons";
+import { Icon } from "@/components/ui/Icon";
 import { Tooltip } from "@/components/ui/Tooltip";
 import { languageName } from "@/lib/constants/languages";
 import { CAPABILITIES, CAPABILITY_KEYS, type Capability } from "./capabilities";
@@ -92,8 +93,9 @@ interface ModelTableProps {
   onEscape?: () => void;
   /** Focus the search on mount. */
   focusOnMount?: boolean;
-  /** TEMPORARY: Settings' thinner edge until the Settings redesign; remove with it. */
-  thinEdge?: boolean;
+  /** Straight on the page (Settings): no frame around the list, and its rows
+   *  bleed into the margin so the marks line up with the page's text. */
+  plain?: boolean;
 }
 
 /** The searchable, sectioned model list shared by onboarding's Show all and the Models page. */
@@ -107,7 +109,7 @@ export const ModelTable: React.FC<ModelTableProps> = ({
   footer,
   onEscape,
   focusOnMount = false,
-  thinEdge = false,
+  plain = false,
 }) => {
   const { t } = useTranslation();
   const [highlighted, setHighlighted] = useState<string | null>(null);
@@ -235,7 +237,7 @@ export const ModelTable: React.FC<ModelTableProps> = ({
 
   /** A toggle filter beside the search. */
   const filter = (key: Capability) => {
-    const { Icon } = CAPABILITIES[key];
+    const { icon } = CAPABILITIES[key];
     return (
       <Tooltip key={key} text={t(`modelTable.tags.${key}Title`)}>
         <button
@@ -246,13 +248,13 @@ export const ModelTable: React.FC<ModelTableProps> = ({
             setHighlighted(null);
             if (listRef.current) listRef.current.scrollTop = 0;
           }}
-          className={`flex h-[26px] shrink-0 cursor-pointer items-center gap-[6px] whitespace-nowrap rounded-[7px] px-[8px] text-small font-medium transition-colors focus:outline-none focus-visible:ring-1 focus-visible:ring-logo-primary ${
+          className={`flex h-[26px] shrink-0 cursor-pointer items-center gap-[6px] whitespace-nowrap rounded-[7px] px-[8px] text-small font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 ${
             filters[key]
-              ? "bg-line text-text"
-              : "text-ink-3 hover:bg-wash hover:text-text"
+              ? "bg-mint text-mint-ink"
+              : "text-ink-3 hover:bg-field hover:text-text"
           }`}
         >
-          <Icon aria-hidden="true" className="size-[14px]" />
+          <Icon icon={icon} size={14} />
           {t(`modelTable.tags.${key}`)}
         </button>
       </Tooltip>
@@ -263,16 +265,22 @@ export const ModelTable: React.FC<ModelTableProps> = ({
     <ModelTableContext.Provider value={{ grading, actions, highlighted }}>
       <div
         ref={panelRef}
-        className={`group/list flex min-h-0 w-full flex-1 flex-col overflow-hidden rounded-panel bg-background text-start ${
-          thinEdge ? "border border-line" : "border-[1.5px] border-line-strong"
+        className={`group/list flex min-h-0 flex-1 flex-col overflow-hidden bg-background text-start ${
+          plain
+            ? "-mx-[20px] w-[calc(100%+40px)]"
+            : "w-full rounded-panel border-[1.5px] border-line-strong"
         }`}
       >
         {/* The magnifier and input align with the marks and names columns. */}
-        <div className="flex-none border-b border-line px-[6px]">
-          <div className="flex h-[46px] items-center gap-[4px] ps-[14px] pe-[4px]">
+        <div
+          className={`flex-none border-b border-line ${plain ? "mx-[20px]" : "px-[6px]"}`}
+        >
+          <div
+            className={`flex h-[46px] items-center gap-[4px] ${plain ? "-me-[8px]" : "ps-[14px] pe-[4px]"}`}
+          >
             <label className="flex h-full min-w-0 flex-1 cursor-text items-center gap-[10px]">
               <span className="grid w-[18px] shrink-0 place-items-center text-ink-3">
-                <Search size={15} aria-hidden="true" />
+                <Icon icon={Search01Icon} size={16} />
               </span>
               {/* No clear button: Escape clears. */}
               <input
@@ -359,7 +367,7 @@ export const ModelTable: React.FC<ModelTableProps> = ({
                   {i > 0 && (
                     <div
                       data-section={s.key}
-                      className={`${rowGrid(actions)} -mx-[6px] mt-[6px] h-[33px] border-t border-line px-[20px]`}
+                      className={`${rowGrid(actions)} mt-[6px] h-[33px] border-t border-line ${plain ? "mx-[14px] px-0" : "-mx-[6px] px-[20px]"}`}
                     >
                       <span />
                       <span
@@ -377,8 +385,10 @@ export const ModelTable: React.FC<ModelTableProps> = ({
                 </section>
               ))}
             {!empty && footer && (
-              <div className="-mx-[6px] mt-[6px] flex-none border-t border-line px-[6px] pt-[8px]">
-                {footer}
+              <div
+                className={`mt-[6px] flex-none border-t border-line pt-[8px] ${plain ? "mx-[14px]" : "-mx-[6px] px-[6px]"}`}
+              >
+                {plain ? <div className="-mx-[14px]">{footer}</div> : footer}
               </div>
             )}
           </div>

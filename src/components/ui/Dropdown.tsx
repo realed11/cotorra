@@ -1,5 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { ArrowDown01Icon, Tick02Icon } from "@hugeicons/core-free-icons";
+import { Icon } from "./Icon";
 
 export interface DropdownOption {
   value: string;
@@ -53,10 +55,9 @@ export const Dropdown: React.FC<DropdownProps> = ({
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, []);
 
-  // The trigger's hover; in the menu, hover is grey so it never looks chosen.
-  const hover =
-    tone === "neutral" ? "hover:bg-wash" : "hover:bg-logo-primary/10";
-  const chosen = tone === "neutral" ? "bg-line" : "bg-logo-primary/15";
+  // In the menu, hover is grey so it never looks chosen; the chosen row
+  // takes the mint of the active section (or grey, for neutral menus).
+  const chosen = tone === "neutral" ? "bg-field" : "bg-mint text-mint-ink";
 
   const selectedOption = options.find(
     (option) => option.value === selectedValue,
@@ -90,29 +91,19 @@ export const Dropdown: React.FC<DropdownProps> = ({
       <button
         type="button"
         ref={triggerRef}
-        className={`px-3 py-[7px] text-[13px] font-medium bg-field border border-transparent rounded-[10px] min-w-[190px] w-full text-start grid grid-cols-[1fr_auto] gap-2 items-center transition-[background-color,box-shadow] duration-150 hover:bg-line ${
-          disabled
-            ? "opacity-50 cursor-not-allowed"
-            : `${hover} cursor-pointer ${tone === "neutral" ? "hover:border-ink-3" : "hover:border-logo-primary"}`
-        }`}
+        className={`grid w-full min-w-[190px] grid-cols-[1fr_auto] items-center gap-2 rounded-[10px] bg-field px-3 py-[7px] text-start text-[13px] font-medium outline-none transition-[background-color,box-shadow] duration-150 focus-visible:shadow-[0_0_0_1.5px_var(--color-primary)] ${
+          disabled ? "cursor-not-allowed opacity-50" : "cursor-pointer"
+        } ${isOpen ? "bg-line" : disabled ? "" : "hover:bg-line"}`}
         onClick={handleToggle}
         disabled={disabled}
         aria-expanded={isOpen}
       >
         <span className="truncate">{selectedOption?.label || placeholder}</span>
-        <svg
-          className={`w-4 h-4 transition-transform duration-200 ${isOpen ? "transform rotate-180" : ""}`}
-          fill="none"
-          stroke="currentColor"
-          viewBox="0 0 24 24"
+        <span
+          className={`text-ink-2 transition-transform duration-200 ${isOpen ? "rotate-180" : ""}`}
         >
-          <path
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            strokeWidth={2}
-            d="M19 9l-7 7-7-7"
-          />
-        </svg>
+          <Icon icon={ArrowDown01Icon} size={15} strokeWidth={1.8} />
+        </span>
       </button>
       {isOpen && !disabled && (
         <div
@@ -121,7 +112,7 @@ export const Dropdown: React.FC<DropdownProps> = ({
           }`}
         >
           {options.length === 0 ? (
-            <div className="px-2 py-1.5 text-sm text-ink-3">
+            <div className="px-2.5 py-1.5 text-[13px] text-ink-3">
               {t("common.noOptionsFound")}
             </div>
           ) : (
@@ -131,9 +122,9 @@ export const Dropdown: React.FC<DropdownProps> = ({
                 <button
                   key={option.value}
                   type="button"
-                  className={`flex w-full items-center gap-2 rounded-md px-2 text-sm text-start transition-colors duration-150 ${
+                  className={`flex w-full items-center gap-2 rounded-[9px] px-2.5 text-start text-[13px] transition-colors duration-150 ${
                     option.description ? "py-2" : "py-1.5"
-                  } ${isChosen ? chosen : "hover:bg-wash"} ${
+                  } ${isChosen ? chosen : "hover:bg-field"} ${
                     option.disabled ? "opacity-50 cursor-not-allowed" : ""
                   }`}
                   onClick={() => handleSelect(option.value)}
@@ -148,26 +139,18 @@ export const Dropdown: React.FC<DropdownProps> = ({
                       {option.label}
                     </span>
                     {option.description && (
-                      <span className="mt-0.5 block whitespace-normal text-xs font-normal leading-snug text-ink-3">
+                      <span className="mt-0.5 block whitespace-normal text-[12px] font-normal leading-snug text-ink-2">
                         {option.description}
                       </span>
                     )}
                   </span>
                   {isChosen && (
-                    <svg
-                      width="16"
-                      height="16"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth={2.2}
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      aria-hidden="true"
-                      className="shrink-0 text-ink-2"
-                    >
-                      <path d="M5 12.5l4.5 4.5L19 7.5" />
-                    </svg>
+                    <Icon
+                      icon={Tick02Icon}
+                      size={15}
+                      strokeWidth={2}
+                      className="shrink-0"
+                    />
                   )}
                 </button>
               );

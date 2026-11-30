@@ -1,8 +1,12 @@
 import React, { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { X } from "lucide-react";
+import {
+  Alert02Icon,
+  AlertCircleIcon,
+  Cancel01Icon,
+} from "@hugeicons/core-free-icons";
+import { Icon } from "@/components/ui/Icon";
 import type { NoticeLevel } from "@/bindings";
-import { NoticeBadgeIcon } from "@/components/icons/NoticeBadgeIcon";
 import { noticeDisplay } from "@/lib/notices";
 import { type LocalNotice, useNoticeStore } from "@/stores/noticeStore";
 
@@ -30,17 +34,24 @@ const NoticeRow: React.FC<NoticeRowProps> = ({
   const color = level === "error" ? "text-error" : "text-warning";
 
   return (
-    <div className="flex items-start gap-2.5 px-3 py-2.5">
-      <NoticeBadgeIcon className={`mt-[3px] h-3.5 w-3.5 shrink-0 ${color}`} />
+    <div className="flex items-start gap-2.5 px-4 py-3">
+      <Icon
+        icon={level === "error" ? AlertCircleIcon : Alert02Icon}
+        size={16}
+        strokeWidth={1.9}
+        className={`mt-px shrink-0 ${color}`}
+      />
       <div className="min-w-0 flex-1 select-text break-words">
-        <p className="text-sm font-medium text-text">{title}</p>
+        <p className="text-[13.5px] font-medium leading-snug text-text">
+          {title}
+        </p>
         {explanation && <p className="mt-0.5">{explanation}</p>}
         {detail && <p className="mt-0.5 text-ink-3">{detail}</p>}
         {action && (
           <button
             type="button"
             onClick={action.onClick}
-            className="mt-1 cursor-pointer rounded-sm text-text underline underline-offset-2 focus:outline-none focus-visible:ring-1 focus-visible:ring-logo-primary"
+            className="mt-1 cursor-pointer rounded-sm font-medium text-text underline decoration-line-strong underline-offset-[3px] hover:decoration-text focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
           >
             {action.label}
           </button>
@@ -50,9 +61,9 @@ const NoticeRow: React.FC<NoticeRowProps> = ({
         type="button"
         aria-label={t("common.close")}
         onClick={onDismiss}
-        className="-me-1 -mt-0.5 shrink-0 cursor-pointer rounded-md p-1 text-ink-3 transition-colors hover:text-text focus:outline-none focus-visible:ring-1 focus-visible:ring-logo-primary"
+        className="-me-1.5 -mt-1 grid size-6 shrink-0 cursor-pointer place-items-center rounded-full text-ink-3 transition-colors hover:bg-field hover:text-text focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
       >
-        <X className="h-3.5 w-3.5" />
+        <Icon icon={Cancel01Icon} size={13} strokeWidth={2} />
       </button>
     </div>
   );
@@ -99,7 +110,7 @@ const NoticeCard: React.FC<{ children: React.ReactNode }> = ({ children }) => {
       data-notices
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
-      className={`fixed ${position} end-4 z-[60] max-h-[60vh] w-80 divide-y divide-line overflow-y-auto rounded-lg border border-line bg-background text-xs text-ink-2 shadow-lg motion-safe:animate-rise`}
+      className={`fixed ${position} end-4 z-[60] max-h-[60vh] w-80 divide-y divide-line overflow-y-auto rounded-[16px] bg-card text-[12.5px] leading-snug text-ink-2 shadow-float motion-safe:animate-rise`}
     >
       {children}
     </div>

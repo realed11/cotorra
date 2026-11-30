@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { RefreshCw } from "lucide-react";
+import { RefreshIcon } from "@hugeicons/core-free-icons";
+import { Icon } from "@/components/ui/Icon";
 import { Tooltip } from "@/components/ui/Tooltip";
 import { useModelStore } from "@/stores/modelStore";
 import {
@@ -28,11 +29,12 @@ const Rescan: React.FC = () => {
         onClick={() => useModelStore.getState().rescanLocalModels()}
         disabled={rescanning}
         aria-label={t("settings.models.rescan.tooltip")}
-        className="ms-[6px] grid size-[22px] cursor-pointer place-items-center rounded-full text-ink-3 hover:bg-wash hover:text-text disabled:cursor-default focus:outline-none focus-visible:ring-1 focus-visible:ring-logo-primary"
+        className="ms-[6px] grid size-[22px] cursor-pointer place-items-center rounded-full text-ink-3 hover:bg-field hover:text-text disabled:cursor-default focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
       >
-        <RefreshCw
-          className={`size-[12px] ${rescanning ? "animate-spin" : ""}`}
-          aria-hidden="true"
+        <Icon
+          icon={RefreshIcon}
+          size={13}
+          className={rescanning ? "animate-spin" : undefined}
         />
       </button>
     </Tooltip>
@@ -56,10 +58,8 @@ export const ModelsSettings: React.FC<ModelsSettingsProps> = ({
 
   if (loading) {
     return (
-      <div className="max-w-3xl w-full mx-auto">
-        <div className="flex items-center justify-center py-16">
-          <div className="w-8 h-8 border-2 border-logo-primary border-t-transparent rounded-full animate-spin" />
-        </div>
+      <div className="flex w-full items-center justify-center py-16">
+        <div className="size-6 animate-spin rounded-full border-2 border-primary border-t-transparent" />
       </div>
     );
   }
@@ -69,7 +69,7 @@ export const ModelsSettings: React.FC<ModelsSettingsProps> = ({
     <button
       type="button"
       onClick={() => setMore((m) => !m)}
-      className="ms-[40px] mt-[2px] flex h-[28px] cursor-pointer items-center gap-[8px] rounded-[7px] px-[2px] text-small font-medium text-ink-2 hover:text-text focus:outline-none focus-visible:ring-1 focus-visible:ring-logo-primary"
+      className="ms-[40px] mt-[2px] flex h-[28px] cursor-pointer items-center gap-[8px] rounded-[7px] px-[2px] text-small font-medium text-ink-2 hover:text-text focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
     >
       {more
         ? t("settings.models.showFewer")
@@ -136,22 +136,21 @@ export const ModelsSettings: React.FC<ModelsSettingsProps> = ({
       ];
 
   return (
-    <div className="mx-auto flex min-h-0 w-full max-w-3xl flex-1 flex-col">
-      {/* The title, and across from it where to change the languages the
-          grades are for. */}
-      <div className="mb-[16px] flex flex-none items-center justify-between gap-[12px] px-[12px]">
-        <h1 className="text-xl font-semibold">{t("settings.models.title")}</h1>
-        {onChangeLanguages && (
+    <div className="flex min-h-0 w-full flex-1 flex-col">
+      {/* The modal already names the section; this line only says where to
+          change the languages the grades are for. */}
+      {onChangeLanguages && (
+        <div className="-mt-3 mb-1 flex flex-none justify-end">
           <button
             type="button"
             onClick={onChangeLanguages}
-            className="shrink-0 cursor-pointer text-sm text-text underline decoration-line-strong underline-offset-[3px] hover:decoration-text focus:outline-none focus-visible:ring-1 focus-visible:ring-logo-primary"
+            className="shrink-0 cursor-pointer text-[13px] text-ink-2 underline decoration-line-strong underline-offset-[3px] hover:text-text hover:decoration-text focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
           >
             {t("settings.models.changeLanguages")}
           </button>
-        )}
-      </div>
-      <div className="mx-[12px] mb-[16px] flex-none empty:hidden">
+        </div>
+      )}
+      <div className="mb-4 flex-none empty:hidden">
         <RetiredModelsNotice />
       </div>
       <ModelTable
@@ -174,7 +173,7 @@ export const ModelsSettings: React.FC<ModelsSettingsProps> = ({
             </Note>
           )
         }
-        thinEdge
+        plain
       />
     </div>
   );

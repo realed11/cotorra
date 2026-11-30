@@ -8,16 +8,17 @@ import React, {
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { readFile } from "@tauri-apps/plugin-fs";
 import {
-  Check,
-  Copy,
-  FileAudio,
-  FilePlus,
-  FolderOpen,
-  RotateCcw,
-  Star,
-  Trash2,
-  X,
-} from "lucide-react";
+  Cancel01Icon,
+  Copy01Icon,
+  Delete02Icon,
+  FileAddIcon,
+  FileMusicIcon,
+  Folder01Icon,
+  RefreshIcon,
+  StarIcon,
+  Tick02Icon,
+} from "@hugeicons/core-free-icons";
+import { Icon, type IconSvgElement } from "../../ui/Icon";
 import { useTranslation } from "react-i18next";
 import { notify } from "@/stores/noticeStore";
 import {
@@ -51,10 +52,8 @@ const IconButton: React.FC<{
   <button
     onClick={onClick}
     disabled={disabled}
-    className={`p-1.5 rounded-md flex items-center justify-center transition-colors cursor-pointer disabled:cursor-not-allowed disabled:text-text/20 ${
-      active
-        ? "text-logo-primary hover:text-logo-primary"
-        : "text-ink-3 hover:text-logo-primary"
+    className={`grid size-7 cursor-pointer place-items-center rounded-full transition-[background-color,color] duration-150 hover:bg-field disabled:cursor-not-allowed disabled:text-ink-3 disabled:opacity-50 disabled:hover:bg-transparent ${
+      active ? "text-primary" : "text-ink-3 hover:text-text"
     }`}
     title={title}
   >
@@ -85,15 +84,15 @@ const TranscribePulseKeyframes: React.FC = () => (
 const FileReadRow: React.FC<{ read: FileRead }> = ({ read }) => {
   const { t } = useTranslation();
   return (
-    <div className="px-4 py-2 pb-5 flex flex-col gap-3">
+    <div className="flex flex-col gap-2.5 py-4">
       <span
-        className="flex items-center gap-1 min-w-0 h-7 text-sm text-ink-3"
+        className="flex items-center gap-1.5 min-w-0 h-7 text-[13px] text-ink-3"
         title={read.name}
       >
-        <FileAudio width={14} height={14} className="shrink-0" />
+        <Icon icon={FileMusicIcon} size={14} className="shrink-0" />
         <span className="truncate">{read.name}</span>
       </span>
-      <p className="italic text-sm w-full" style={TRANSCRIBE_PULSE}>
+      <p className="w-full text-[14px]" style={TRANSCRIBE_PULSE}>
         <TranscribePulseKeyframes />
         {t("settings.history.readingFile")}
       </p>
@@ -104,22 +103,22 @@ const FileReadRow: React.FC<{ read: FileRead }> = ({ read }) => {
 interface HeaderButtonProps {
   onClick: () => void;
   label: string;
-  icon: React.ComponentType<{ className?: string }>;
+  icon: IconSvgElement;
 }
 
 const HeaderButton: React.FC<HeaderButtonProps> = ({
   onClick,
   label,
-  icon: Icon,
+  icon,
 }) => (
   <Button
     onClick={onClick}
     variant="secondary"
     size="sm"
-    className="flex items-center gap-2"
+    className="flex items-center gap-1.5"
     title={label}
   >
-    <Icon className="w-4 h-4" />
+    <Icon icon={icon} size={14} />
     <span>{label}</span>
   </Button>
 );
@@ -307,13 +306,13 @@ export const HistorySettings: React.FC = () => {
 
   if (loading) {
     content = (
-      <div className="px-4 py-3 text-center text-ink-2">
+      <div className="py-12 text-center text-[13.5px] text-ink-3">
         {t("settings.history.loading")}
       </div>
     );
   } else if (entries.length === 0 && reads.length === 0) {
     content = (
-      <div className="px-4 py-3 text-center text-ink-2">
+      <div className="py-12 text-center text-[13.5px] text-ink-3">
         {t("settings.history.empty")}
       </div>
     );
@@ -347,31 +346,25 @@ export const HistorySettings: React.FC = () => {
   }
 
   return (
-    <div className="max-w-3xl w-full mx-auto space-y-6">
-      <div className="space-y-2">
-        <div className="px-4 flex items-center justify-between">
-          <div>
-            <h2 className="text-xs font-medium text-ink-3 uppercase tracking-wide">
-              {t("settings.history.title")}
-            </h2>
-          </div>
-          <div className="flex items-center gap-2">
+    <div className="w-full space-y-8">
+      <section>
+        {/* The page title already says History: only its actions here. */}
+        <div className="flex items-center justify-end gap-3 pb-3">
+          <div className="flex items-center gap-1.5">
             <HeaderButton
               onClick={transcribeFile}
               label={t("settings.history.transcribeFile")}
-              icon={FilePlus}
+              icon={FileAddIcon}
             />
             <HeaderButton
               onClick={openRecordingsFolder}
               label={t("settings.history.openFolder")}
-              icon={FolderOpen}
+              icon={Folder01Icon}
             />
           </div>
         </div>
-        <div className="bg-background border border-line rounded-lg overflow-visible">
-          {content}
-        </div>
-      </div>
+        <div className="border-y border-line">{content}</div>
+      </section>
     </div>
   );
 };
@@ -465,16 +458,18 @@ const HistoryEntryComponent: React.FC<HistoryEntryProps> = ({
   }
 
   return (
-    <div className="px-4 py-2 pb-5 flex flex-col gap-3">
+    <div className="flex flex-col gap-2.5 py-4">
       <div className="flex justify-between items-center gap-3">
         <div className="flex items-center gap-2 min-w-0">
-          <p className="text-sm font-medium shrink-0">{formattedDate}</p>
+          <p className="shrink-0 text-[12.5px] font-medium text-ink-3">
+            {formattedDate}
+          </p>
           {entry.source_name && (
             <span
-              className="flex items-center gap-1 min-w-0 text-sm text-ink-3"
+              className="flex items-center gap-1 min-w-0 text-[12.5px] text-ink-3"
               title={entry.source_name}
             >
-              <FileAudio width={14} height={14} className="shrink-0" />
+              <Icon icon={FileMusicIcon} size={14} className="shrink-0" />
               <span className="truncate">{entry.source_name}</span>
             </span>
           )}
@@ -486,9 +481,9 @@ const HistoryEntryComponent: React.FC<HistoryEntryProps> = ({
             title={t("settings.history.copyToClipboard")}
           >
             {showCopied ? (
-              <Check width={16} height={16} />
+              <Icon icon={Tick02Icon} size={16} />
             ) : (
-              <Copy width={16} height={16} />
+              <Icon icon={Copy01Icon} size={16} />
             )}
           </IconButton>
           <IconButton
@@ -500,10 +495,10 @@ const HistoryEntryComponent: React.FC<HistoryEntryProps> = ({
                 : t("settings.history.save")
             }
           >
-            <Star
-              width={16}
-              height={16}
-              fill={entry.saved ? "currentColor" : "none"}
+            <Icon
+              icon={StarIcon}
+              size={16}
+              className={entry.saved ? "fill-current" : undefined}
             />
           </IconButton>
           {retrying ? (
@@ -515,29 +510,29 @@ const HistoryEntryComponent: React.FC<HistoryEntryProps> = ({
               disabled={cancelling}
               title={t("settings.history.cancelTranscription")}
             >
-              <X width={16} height={16} />
+              <Icon icon={Cancel01Icon} size={16} />
             </IconButton>
           ) : (
             <IconButton
               onClick={() => retryTranscription(entry.id)}
               title={t("settings.history.retranscribe")}
             >
-              <RotateCcw width={16} height={16} />
+              <Icon icon={RefreshIcon} size={16} />
             </IconButton>
           )}
           <IconButton
             onClick={handleDeleteEntry}
             title={t("settings.history.delete")}
           >
-            <Trash2 width={16} height={16} />
+            <Icon icon={Delete02Icon} size={16} />
           </IconButton>
         </div>
       </div>
 
-      <div className="flex flex-col items-start gap-1 pb-2">
+      <div className="flex flex-col items-start gap-1">
         <p
           ref={textRef}
-          className={`italic text-sm w-full ${
+          className={`w-full text-[14px] leading-[1.5] ${
             retrying
               ? ""
               : hasTranscription
@@ -571,7 +566,7 @@ const HistoryEntryComponent: React.FC<HistoryEntryProps> = ({
           <button
             type="button"
             onClick={() => setExpanded(!expanded)}
-            className="text-xs font-medium text-ink-3 hover:text-logo-primary cursor-pointer"
+            className="cursor-pointer text-[12.5px] font-medium text-ink-3 hover:text-text"
           >
             {expanded
               ? t("settings.history.showLess")

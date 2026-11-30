@@ -1,6 +1,7 @@
 import type { TFunction } from "i18next";
 import { platform } from "@tauri-apps/plugin-os";
-import { MicrophoneIcon, type Icon } from "@phosphor-icons/react";
+import { Mic01Icon } from "@hugeicons/core-free-icons";
+import type { IconSvgElement } from "@/components/ui/Icon";
 import type { Notice, NoticeCode } from "@/bindings";
 
 interface NoticeDisplay {
@@ -9,7 +10,7 @@ interface NoticeDisplay {
   // Without one, the Live overlay shows the notice's detail instead.
   explanation?: (t: TFunction) => string;
   // The indicator's card shows the level's icon unless one is given here.
-  icon?: Icon;
+  icon?: IconSvgElement;
 }
 
 // See "Error notices" in AGENTS.md for how to add a code.
@@ -81,7 +82,7 @@ const NOTICE_DISPLAY: Record<NoticeCode, NoticeDisplay> = {
   MicrophoneChanged: {
     title: "errors.microphoneChangedTitle",
     explanation: (t) => t("errors.microphoneChanged"),
-    icon: MicrophoneIcon,
+    icon: Mic01Icon,
   },
 };
 

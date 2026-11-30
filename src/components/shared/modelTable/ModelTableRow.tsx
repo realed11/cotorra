@@ -1,6 +1,7 @@
 import React from "react";
 import { useTranslation } from "react-i18next";
 import { Tooltip } from "@/components/ui/Tooltip";
+import { Icon } from "@/components/ui/Icon";
 import { ProgressRing } from "@/components/shared/ProgressRing";
 import { Tag } from "@/components/shared/Tag";
 import { formatModelSize } from "@/lib/utils/format";
@@ -74,19 +75,19 @@ export const ModelTableRow: React.FC<ModelTableRowProps> = ({
   );
 
   const capability = (key: Capability) => {
-    const { Icon } = CAPABILITIES[key];
+    const { icon } = CAPABILITIES[key];
     return (
       <Tooltip
         key={key}
         title={t(`modelTable.tags.${key}`)}
         text={t(`modelTable.tags.${key}Title`)}
       >
-        <span className="grid size-[18px] place-items-center hover:text-text">
-          <Icon
-            role="img"
-            aria-label={t(`modelTable.tags.${key}`)}
-            className="size-[13px]"
-          />
+        <span
+          role="img"
+          aria-label={t(`modelTable.tags.${key}`)}
+          className="grid size-[18px] place-items-center hover:text-text"
+        >
+          <Icon icon={icon} size={13} />
         </span>
       </Tooltip>
     );
@@ -145,13 +146,13 @@ export const ModelTableRow: React.FC<ModelTableRowProps> = ({
         }
       }}
       title={hint}
-      className={`group relative ${rowGrid(actions)} min-h-[50px] w-full min-w-0 flex-none rounded-control px-[14px] py-[9px] text-start text-small leading-[1.5] text-text focus:outline-none focus-visible:ring-1 focus-visible:ring-logo-primary ${vt ? "[view-transition-class:mf-row_mf-box]" : ""} ${
+      className={`group relative ${rowGrid(actions)} min-h-[50px] w-full min-w-0 flex-none rounded-control px-[14px] py-[9px] text-start text-small leading-[1.5] text-text focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 ${vt ? "[view-transition-class:mf-row_mf-box]" : ""} ${
         tail
-          ? "bg-wash"
+          ? "bg-field"
           : selected
-            ? // A quiet grey fill, a step past hover's wash.
-              "cursor-default bg-line"
-            : `${inert ? "cursor-default" : "cursor-pointer hover:bg-wash"} ${highlighted === entry.id ? "bg-wash" : ""}`
+            ? // The model in use takes the mint of the active section.
+              "cursor-default bg-[color-mix(in_srgb,var(--color-mint)_70%,transparent)]"
+            : `${inert ? "cursor-default" : "cursor-pointer hover:bg-field"} ${highlighted === entry.id ? "bg-field" : ""}`
       }`}
     >
       <span

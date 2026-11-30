@@ -1,5 +1,6 @@
 import React from "react";
-import ResetIcon from "../icons/ResetIcon";
+import { UndoIcon } from "@hugeicons/core-free-icons";
+import { Icon } from "./Icon";
 
 interface ResetButtonProps {
   onClick: () => void;
@@ -9,20 +10,21 @@ interface ResetButtonProps {
   children?: React.ReactNode;
 }
 
+/** A quiet round button beside a control that puts it back to its default. */
 export const ResetButton: React.FC<ResetButtonProps> = React.memo(
   ({ onClick, disabled = false, className = "", ariaLabel, children }) => (
     <button
       type="button"
       aria-label={ariaLabel}
-      className={`p-1 rounded-md border border-transparent transition-all duration-150 ${
+      className={`grid size-7 shrink-0 place-items-center rounded-full transition-[background-color,color,transform] duration-150 ${
         disabled
-          ? "opacity-50 cursor-not-allowed text-ink-3"
-          : "hover:bg-logo-primary/20 active:bg-logo-primary/50 active:translate-y-[1px] hover:cursor-pointer hover:border-logo-primary text-text"
+          ? "cursor-not-allowed text-ink-3 opacity-50"
+          : "cursor-pointer text-ink-3 hover:bg-field hover:text-text active:scale-95"
       } ${className}`}
       onClick={onClick}
       disabled={disabled}
     >
-      {children ?? <ResetIcon />}
+      {children ?? <Icon icon={UndoIcon} size={16} />}
     </button>
   ),
 );

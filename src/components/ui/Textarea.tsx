@@ -11,11 +11,11 @@ export const Textarea: React.FC<TextareaProps> = ({
   ...props
 }) => {
   const baseClasses =
-    "px-2 py-1 text-sm font-semibold bg-wash border border-line-strong rounded-md text-start transition-[background-color,border-color] duration-150 hover:bg-logo-primary/10 hover:border-logo-primary focus:outline-none focus:bg-logo-primary/10 focus:border-logo-primary resize-y";
+    "text-[13px] leading-relaxed bg-field rounded-[12px] text-start outline-none select-text placeholder:text-ink-3 transition-[background-color,box-shadow] duration-150 hover:bg-line focus:bg-card focus:shadow-[0_0_0_1.5px_var(--color-primary)] resize-y";
 
   const variantClasses = {
-    default: "px-3 py-2 min-h-[100px]",
-    compact: "px-2 py-1 min-h-[80px]",
+    default: "px-3.5 py-2.5 min-h-[100px]",
+    compact: "px-3 py-2 min-h-[80px]",
   };
 
   return (

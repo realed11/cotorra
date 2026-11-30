@@ -2,7 +2,12 @@ import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { listen } from "@tauri-apps/api/event";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { ExternalLink, TriangleAlert, X } from "lucide-react";
+import {
+  Alert02Icon,
+  ArrowUpRight01Icon,
+  Cancel01Icon,
+} from "@hugeicons/core-free-icons";
+import { Icon } from "./ui/Icon";
 import { commands, type SecureInputStatus } from "@/bindings";
 
 // Detailed remediation steps live in the docs rather than in the banner
@@ -89,28 +94,28 @@ const SecureInputWarning: React.FC = () => {
         : t("secureInput.recorderBlockedNoCulprit");
 
   return (
-    <div className="w-full rounded-lg border border-transparent bg-warning-wash px-3 py-2.5">
+    <div className="w-full rounded-[12px] bg-warning-wash px-3.5 py-2.5">
       <div className="flex items-center gap-3">
-        <TriangleAlert className="h-5 w-5 shrink-0 text-warning" />
-        <p className="min-w-0 flex-1 text-sm font-medium leading-5">
+        <Icon icon={Alert02Icon} size={18} className="shrink-0 text-warning" />
+        <p className="min-w-0 flex-1 text-[13.5px] font-medium leading-5">
           {message}
         </p>
         <div className="flex shrink-0 items-center gap-1">
           <button
             onClick={() => openUrl(SECURE_INPUT_HELP_URL)}
-            className="cursor-pointer whitespace-nowrap rounded px-2 py-1.5 text-sm font-medium text-text hover:text-warning focus:outline-none focus:ring-1 focus:ring-warning"
+            className="cursor-pointer whitespace-nowrap rounded-full px-2 py-1.5 text-[13px] font-medium text-text hover:text-warning focus:outline-none focus-visible:ring-2 focus-visible:ring-warning/40"
           >
             <span className="flex items-center gap-1 border-b border-current leading-4">
               {t("secureInput.learnMore")}
-              <ExternalLink className="h-3.5 w-3.5" />
+              <Icon icon={ArrowUpRight01Icon} size={14} />
             </span>
           </button>
           <button
             onClick={() => setDismissed(true)}
             aria-label={t("secureInput.dismiss")}
-            className="cursor-pointer rounded p-1.5 text-ink-3 hover:bg-warning-wash hover:text-warning focus:outline-none focus:ring-1 focus:ring-warning"
+            className="grid size-7 cursor-pointer place-items-center rounded-full text-ink-3 hover:bg-background/60 hover:text-text focus:outline-none focus-visible:ring-2 focus-visible:ring-warning/40"
           >
-            <X className="h-4 w-4" />
+            <Icon icon={Cancel01Icon} size={14} strokeWidth={2} />
           </button>
         </div>
       </div>

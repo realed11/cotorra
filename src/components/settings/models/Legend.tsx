@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { CircleHelp } from "lucide-react";
+import { HelpCircleIcon } from "@hugeicons/core-free-icons";
+import { Icon } from "@/components/ui/Icon";
 import { GradeChip } from "@/components/shared/GradeChip";
 import { SpeedBars } from "@/components/shared/SpeedBars";
 import { useRubric } from "@/components/shared/modelTable/rubric";
@@ -31,15 +32,15 @@ export const Legend: React.FC<{ tier: "accelerated" | "cpu" }> = ({ tier }) => {
         aria-label={t("settings.models.legend.open")}
         title={t("settings.models.legend.open")}
         onClick={() => setOpen((o) => !o)}
-        className={`grid size-[22px] cursor-pointer place-items-center rounded-full transition-colors focus:outline-none focus-visible:ring-1 focus-visible:ring-logo-primary ${open ? "bg-line text-text" : "text-ink-3 hover:bg-wash hover:text-text"}`}
+        className={`grid size-[22px] cursor-pointer place-items-center rounded-full transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 ${open ? "bg-line text-text" : "text-ink-3 hover:bg-field hover:text-text"}`}
       >
-        <CircleHelp className="size-[15px]" aria-hidden="true" />
+        <Icon icon={HelpCircleIcon} size={16} />
       </button>
       {open && (
         <div
           role="dialog"
           aria-label={t("settings.models.legend.open")}
-          className="absolute end-0 top-[28px] z-30 w-[330px] animate-rise rounded-card border border-line-strong bg-background p-[14px] text-start text-small leading-[1.45] shadow-[0_12px_32px_-12px_rgba(0,0,0,0.35)]"
+          className="absolute end-0 top-[28px] z-30 w-[330px] animate-rise rounded-[14px] bg-card p-[16px] text-start text-small leading-[1.45] shadow-float"
         >
           <p className="font-semibold text-text">{t("modelTable.accuracy")}</p>
           <p className="mt-[2px] text-ink-2">

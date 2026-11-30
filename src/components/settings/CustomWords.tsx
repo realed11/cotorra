@@ -1,3 +1,5 @@
+import { Cancel01Icon } from "@hugeicons/core-free-icons";
+import { Icon } from "../ui/Icon";
 import React, { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { notify } from "@/stores/noticeStore";
@@ -90,9 +92,7 @@ export const CustomWords: React.FC<CustomWordsProps> = React.memo(
           </div>
         </SettingContainer>
         {customWords.length > 0 && (
-          <div
-            className={`px-4 p-2 ${grouped ? "" : "rounded-lg border border-line"} flex flex-wrap gap-1`}
-          >
+          <div className="flex flex-wrap gap-1.5 py-3">
             {customWords.map((word) => (
               <Button
                 key={word}
@@ -104,19 +104,7 @@ export const CustomWords: React.FC<CustomWordsProps> = React.memo(
                 aria-label={t("settings.advanced.customWords.remove", { word })}
               >
                 <span>{word}</span>
-                <svg
-                  className="w-3 h-3"
-                  fill="none"
-                  stroke="currentColor"
-                  viewBox="0 0 24 24"
-                >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    strokeWidth={2}
-                    d="M6 18L18 6M6 6l12 12"
-                  />
-                </svg>
+                <Icon icon={Cancel01Icon} size={11} strokeWidth={2} />
               </Button>
             ))}
           </div>

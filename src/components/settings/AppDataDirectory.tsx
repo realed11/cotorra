@@ -50,17 +50,17 @@ export const AppDataDirectory: React.FC<AppDataDirectoryProps> = ({
 
   if (loading) {
     return (
-      <div className="animate-pulse">
-        <div className="h-4 bg-line rounded w-1/3 mb-2"></div>
-        <div className="h-8 bg-wash rounded"></div>
+      <div className="animate-pulse py-3.5">
+        <div className="mb-2 h-4 w-1/3 rounded-full bg-field"></div>
+        <div className="h-8 rounded-[10px] bg-field"></div>
       </div>
     );
   }
 
   if (error) {
     return (
-      <div className="p-4 bg-error-wash border border-transparent rounded-lg">
-        <p className="text-error text-sm">
+      <div className="my-3 rounded-[12px] bg-error-wash px-3.5 py-3">
+        <p className="text-[13px] text-error">
           {t("errors.loadDirectory", { error })}
         </p>
       </div>

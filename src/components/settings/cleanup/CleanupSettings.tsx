@@ -1,6 +1,7 @@
 import React, { useEffect, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { TrashIcon, XIcon } from "@phosphor-icons/react";
+import { Cancel01Icon, Delete02Icon } from "@hugeicons/core-free-icons";
+import { Icon } from "../../ui/Icon";
 import {
   commands,
   events,
@@ -48,7 +49,7 @@ export const useCleanupModels = () => {
 };
 
 const iconButton =
-  "grid size-[24px] shrink-0 cursor-pointer place-items-center rounded-[6px] text-ink-3 hover:bg-line hover:text-text focus:outline-none focus-visible:ring-1 focus-visible:ring-logo-primary";
+  "grid size-7 shrink-0 cursor-pointer place-items-center rounded-full text-ink-3 transition-colors duration-150 hover:bg-field hover:text-text focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40";
 
 interface ModelRowProps {
   model: CleanupModelInfo;
@@ -124,7 +125,7 @@ const ModelRow: React.FC<ModelRowProps> = ({
           aria-label={t("cleanup.model.cancel", { model: name })}
           className={iconButton}
         >
-          <XIcon size={13} weight="bold" aria-hidden="true" />
+          <Icon icon={Cancel01Icon} size={14} strokeWidth={2} />
         </button>
       </span>
     );
@@ -137,7 +138,7 @@ const ModelRow: React.FC<ModelRowProps> = ({
         aria-label={t("cleanup.model.delete", { model: name })}
         className={iconButton}
       >
-        <TrashIcon size={14} aria-hidden="true" />
+        <Icon icon={Delete02Icon} size={16} />
       </button>
     );
   } else {
@@ -168,23 +169,26 @@ const ModelRow: React.FC<ModelRowProps> = ({
           onSelect();
         }
       }}
-      className="flex cursor-pointer items-center gap-3 px-4 py-2.5 focus:outline-none focus-visible:ring-1 focus-visible:ring-logo-primary"
+      className="flex min-h-[60px] cursor-pointer items-center gap-3 py-3 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
     >
       <Radio checked={selected} />
       <div className="min-w-0 flex-1">
-        <p id={nameId} className="text-sm font-medium">
+        <p id={nameId} className="text-[14px] font-medium leading-snug">
           {name}
           {model.recommended && (
-            <span className="ms-2 text-xs font-normal text-ink-3">
+            <span className="ms-2 text-[12.5px] font-normal text-mint-ink">
               {t("cleanup.model.recommended")}
             </span>
           )}
         </p>
-        <p id={descriptionId} className="text-xs text-ink-3">
+        <p
+          id={descriptionId}
+          className="mt-0.5 text-[12.5px] leading-snug text-ink-2"
+        >
           {t(`cleanup.model.options.${model.id}`)}
         </p>
       </div>
-      <span className="text-xs tabular-nums whitespace-nowrap text-ink-3">
+      <span className="text-[12.5px] tabular-nums whitespace-nowrap text-ink-3">
         {formatModelSize(model.size_bytes / BYTES_PER_MB)}
       </span>
       {action}
@@ -206,8 +210,9 @@ export const CleanupSettings: React.FC = () => {
     enabled && selected !== undefined && !selected.downloaded;
 
   return (
-    <div className="max-w-3xl w-full mx-auto space-y-6">
-      <SettingsGroup title={t("cleanup.title")}>
+    <div className="w-full space-y-8">
+      {/* The modal already says Cleanup: these rows need no label of their own. */}
+      <SettingsGroup>
         <ToggleSwitch
           checked={enabled}
           onChange={(value) => updateSetting("cleanup_enabled", value)}

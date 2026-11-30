@@ -29,15 +29,22 @@ export const Icon: React.FC<IconProps> = ({
 );
 
 /** Wraps a Hugeicon as a component that takes `width`/`height`, for lists of
- *  sections that render `<Icon width height />`. */
+ *  sections that render `<Icon width height />`. A `className` that sets a
+ *  size wins over `width`. */
 export const iconComponent =
   (
     icon: IconSvgElement,
   ): React.FC<{
     width?: number | string;
     height?: number | string;
+    strokeWidth?: number;
     className?: string;
   }> =>
-  ({ width = 18, className }) => (
-    <Icon icon={icon} size={Number(width)} className={className} />
+  ({ width = 18, strokeWidth, className }) => (
+    <Icon
+      icon={icon}
+      size={Number(width)}
+      strokeWidth={strokeWidth}
+      className={className}
+    />
   );
