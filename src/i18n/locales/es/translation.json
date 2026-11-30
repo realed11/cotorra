@@ -17,6 +17,7 @@
     "models": "Modelos",
     "advanced": "Avanzado",
     "postProcessing": "Post proceso",
+    "cleanup": "Limpieza",
     "history": "Historial",
     "debug": "Depuración",
     "about": "Acerca de"
@@ -962,6 +963,8 @@
     "pasteFailed": "No se pudo pegar el texto en la aplicación activa.",
     "pasteBlockedElevatedTitle": "No se puede pegar en apps admin",
     "pasteBlockedElevated": "La aplicación activa se ejecuta como administrador, así que Cotorra no puede pegar en ella. Puedes copiar la transcripción desde Historial.",
+    "cleanupFailedTitle": "Pegado sin limpieza",
+    "cleanupFailed": "El modelo de limpieza no pudo ejecutarse, así que la transcripción se pegó tal cual.",
     "postProcessFailedTitle": "Pegado sin post proceso",
     "postProcessFailed": "El post proceso no terminó, así que la transcripción se pegó tal cual.",
     "filePostProcessFailedTitle": "Transcrito sin post proceso",
@@ -1059,6 +1062,34 @@
       "placeholder": "El término, como quieres que se escriba",
       "cancel": "Cancelar",
       "confirm": "Añadir término"
+    }
+  },
+  "cleanup": {
+    "title": "Limpieza",
+    "enabled": {
+      "label": "Limpiar los dictados",
+      "description": "Un modelo pequeño de IA en este Mac quita muletillas, puntúa y aplica las correcciones que dices en voz alta antes de pegar el texto. Nada sale de tu ordenador."
+    },
+    "context": {
+      "label": "Usar el contexto de la app",
+      "description": "Deja que el modelo sepa en qué app dictas y el texto anterior al cursor, para ajustar el tono y las mayúsculas. Los campos de contraseña nunca se leen."
+    },
+    "model": {
+      "title": "Modelo",
+      "recommended": "Recomendado para este Mac",
+      "options": {
+        "gemma-4-e2b": "La limpieza más cuidada. Usa tu diccionario y da formato a las listas dictadas.",
+        "spokenly-cleanup-1": "Más ligero y rápido. No usa tu diccionario ni da formato a las listas."
+      },
+      "notDownloaded": "Descarga el modelo seleccionado para empezar a limpiar los dictados.",
+      "download": "Descargar",
+      "downloadModel": "Descargar {{model}}",
+      "downloading": "Descargando {{model}}: {{percentage}} %",
+      "verifying": "Verificando",
+      "cancel": "Detener la descarga de {{model}}",
+      "delete": "Eliminar {{model}}",
+      "downloadFailed": "No se pudo descargar {{model}}",
+      "deleteFailed": "No se pudo eliminar {{model}}"
     }
   }
 }

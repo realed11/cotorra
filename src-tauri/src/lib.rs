@@ -6,9 +6,11 @@ pub mod audio_toolkit;
 mod autostart;
 mod catalog;
 mod chinese_script;
+mod cleanup;
 pub mod cli;
 mod clipboard;
 mod commands;
+mod context;
 pub mod engine_supervisor;
 #[cfg(target_os = "macos")]
 mod frontmost_app;
@@ -227,6 +229,14 @@ fn initialize_core_logic(app_handle: &AppHandle) {
     app_handle.manage(model_manager.clone());
     app_handle.manage(transcription_manager.clone());
     app_handle.manage(history_manager.clone());
+    // The dictation pipeline works without it (the transcript is pasted as
+    // it is), so a failure here must not stop the app from starting.
+    match cleanup::CleanupManager::new(app_handle) {
+        Ok(cleanup_manager) => {
+            app_handle.manage(Arc::new(cleanup_manager));
+        }
+        Err(e) => log::error!("Local cleanup is unavailable: {e:#}"),
+    }
     app_handle.manage(tray::TrayState::new());
     app_handle.manage(TranscriptionJobManager::new(app_handle));
 
@@ -845,6 +855,14 @@ pub fn run(cli_args: CliArgs) {
             notices::get_active_notices,
             notices::dismiss_notice,
             notices::dismiss_overlay_notice,
+            commands::cleanup::get_cleanup_models,
+            commands::cleanup::download_cleanup_model,
+            commands::cleanup::cancel_cleanup_model_download,
+            commands::cleanup::delete_cleanup_model,
+            commands::cleanup::change_cleanup_enabled_setting,
+            commands::cleanup::change_cleanup_model_setting,
+            commands::cleanup::change_cleanup_use_context_setting,
+            commands::cleanup::change_cleanup_tone_setting,
         ])
         .events(collect_events![
             managers::history::HistoryUpdatePayload,
@@ -854,6 +872,8 @@ pub fn run(cli_args: CliArgs) {
             transcription_coordinator::RecordingStateEvent,
             actions::TranscriptionCompleteEvent,
             notices::NoticesChanged,
+            cleanup::CleanupModelsChanged,
+            cleanup::CleanupDownloadProgress,
         ]);
 
     // Debug builds regenerate the frontend bindings in the source tree. The
@@ -1260,6 +1280,13 @@ pub fn run(cli_args: CliArgs) {
                 tray::recreate_tray_icon(app);
             }
             show_main_window(app);
+        }
+        // The cleanup model's server is a child process that would outlive
+        // the app. Its watchdog covers a crash; a normal quit stops it here.
+        tauri::RunEvent::Exit => {
+            if let Some(cleanup) = app.try_state::<Arc<cleanup::CleanupManager>>() {
+                cleanup.shutdown();
+            }
         }
         // No transcription teardown on exit: transcribe.cpp runs only in the
         // worker process, which exits by itself as soon as this process's end

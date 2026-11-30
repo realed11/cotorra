@@ -181,6 +181,17 @@ objc2-app-kit = "0.3"
 objc2-service-management = "0.3.2"
 # Encodes the frontmost app's icon for the indicator.
 base64 = "0.22"
+# Accessibility reads for the cleanup model's context: the focused field's
+# text before the cursor, the selection and the window title.
+objc2-core-foundation = "0.3.2"
+objc2-application-services = { version = "0.3.2", default-features = false, features = [
+  "std",
+  "libc",
+  "AXUIElement",
+  "AXValue",
+  "AXError",
+  "HIServices",
+] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 # PRIMARY selection access for Shift+Insert paste (already in the tree via the clipboard plugin).

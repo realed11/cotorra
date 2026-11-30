@@ -18,6 +18,8 @@ use tauri::{AppHandle, Emitter, Manager};
 
 mod download;
 
+pub(crate) use download::{download_resumable, TransferEvent};
+
 use download::{
     HttpDownloadOutcome, RateMeter, DOWNLOAD_STALL_TIMEOUT, PROGRESS_THROTTLE, PROGRESS_TICK,
 };

@@ -1080,6 +1080,64 @@ async dismissNotice(source: NoticeSource, code: NoticeCode) : Promise<void> {
  */
 async dismissOverlayNotice() : Promise<void> {
     await TAURI_INVOKE("dismiss_overlay_notice");
+},
+async getCleanupModels() : Promise<CleanupModelInfo[]> {
+    return await TAURI_INVOKE("get_cleanup_models");
+},
+/**
+ * Resolves once the model is on disk or the download was cancelled;
+ * progress arrives as `CleanupDownloadProgress` events.
+ */
+async downloadCleanupModel(model: CleanupModelId) : Promise<Result<null, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("download_cleanup_model", { model }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async cancelCleanupModelDownload(model: CleanupModelId) : Promise<void> {
+    await TAURI_INVOKE("cancel_cleanup_model_download", { model });
+},
+async deleteCleanupModel(model: CleanupModelId) : Promise<Result<null, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("delete_cleanup_model", { model }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async changeCleanupEnabledSetting(enabled: boolean) : Promise<Result<null, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("change_cleanup_enabled_setting", { enabled }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async changeCleanupModelSetting(model: CleanupModelId) : Promise<Result<null, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("change_cleanup_model_setting", { model }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async changeCleanupUseContextSetting(enabled: boolean) : Promise<Result<null, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("change_cleanup_use_context_setting", { enabled }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async changeCleanupToneSetting(category: AppCategory, tone: CleanupTone) : Promise<Result<null, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("change_cleanup_tone_setting", { category, tone }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
 }
 }
 
@@ -1087,6 +1145,8 @@ async dismissOverlayNotice() : Promise<void> {
 
 
 export const events = __makeEvents__<{
+cleanupDownloadProgress: CleanupDownloadProgress,
+cleanupModelsChanged: CleanupModelsChanged,
 historyUpdatePayload: HistoryUpdatePayload,
 noticesChanged: NoticesChanged,
 recordingStateEvent: RecordingStateEvent,
@@ -1095,6 +1155,8 @@ streamTextEvent: StreamTextEvent,
 transcriptionCompleteEvent: TranscriptionCompleteEvent,
 transcriptionJob: TranscriptionJob
 }>({
+cleanupDownloadProgress: "cleanup-download-progress",
+cleanupModelsChanged: "cleanup-models-changed",
 historyUpdatePayload: "history-update-payload",
 noticesChanged: "notices-changed",
 recordingStateEvent: "recording-state-event",
@@ -1110,6 +1172,7 @@ transcriptionJob: "transcription-job"
 
 /** user-defined types **/
 
+export type AppCategory = "personal" | "work" | "email" | "other"
 /**
  * The container-level `serde(default)` (backed by the `Default` impl below)
  * guarantees every field — including ones added in the future — falls back to
@@ -1197,7 +1260,20 @@ language_detection_window_secs?: number;
 /**
  * Whether the dictation indicator shows: Pill / None.
  */
-overlay_style?: OverlayStyle; overlay_align?: OverlayAlign }
+overlay_style?: OverlayStyle; overlay_align?: OverlayAlign; 
+/**
+ * Clean each dictation with the local model before pasting it.
+ */
+cleanup_enabled?: boolean; 
+/**
+ * Defaults by the Mac's memory; see `cleanup::models::default_model`.
+ */
+cleanup_model?: CleanupModelId; 
+/**
+ * Let the cleanup see the app being dictated into and the text before
+ * the cursor.
+ */
+cleanup_use_context?: boolean; cleanup_tones?: CleanupTones }
 export type AudioDevice = { index: string; name: string; is_default: boolean }
 export type AutoSubmitKey = "enter" | "ctrl_enter" | "cmd_enter"
 export type AutoUnavailableReason = 
@@ -1232,6 +1308,51 @@ export type ChineseScript =
  * Traditional, in Hong Kong's standard forms.
  */
 "traditional_hk"
+export type CleanupDownloadProgress = { model: CleanupModelId; downloaded: number; total: number; 
+/**
+ * The bytes are all here and their hash is being checked.
+ */
+verifying: boolean }
+/**
+ * The local model that cleans a transcript before it is pasted. The registry
+ * (file, size, prompt format) is in `cleanup::models`.
+ */
+export type CleanupModelId = 
+/**
+ * Gemma 4 E2B, a chat model: the better cleaner, and the default on
+ * Macs with 16 GB of RAM or more.
+ */
+"gemma-4-e2b" | 
+/**
+ * Spokenly Cleanup 1, a small fine-tune: lighter and faster, but it takes
+ * no vocabulary and formats no lists.
+ */
+"spokenly-cleanup-1"
+/**
+ * A cleanup model as the settings show it.
+ */
+export type CleanupModelInfo = { id: CleanupModelId; name: string; size_bytes: number; downloaded: boolean; downloading: boolean; 
+/**
+ * The default for this Mac's memory.
+ */
+recommended: boolean }
+/**
+ * A download started, ended, was cancelled, or a model was deleted.
+ */
+export type CleanupModelsChanged = { models: CleanupModelInfo[] }
+/**
+ * How the cleanup writes for one kind of app. It only sets capitalisation
+ * and punctuation; the words stay the speaker's.
+ */
+export type CleanupTone = 
+/**
+ * No tone line: plain cleanup.
+ */
+"none" | "formal" | "casual" | "very_casual"
+/**
+ * The tone for each app category (see `cleanup::apps`).
+ */
+export type CleanupTones = { personal: CleanupTone; work: CleanupTone; email: CleanupTone; other: CleanupTone }
 export type ClipboardHandling = "dont_modify" | "copy_to_clipboard"
 export type CustomSounds = { start: boolean; stop: boolean }
 /**
@@ -1377,7 +1498,12 @@ detail: string | null }
 /**
  * The frontend maps each code to its text in `src/lib/notices.ts`.
  */
-export type NoticeCode = "TranscriptionFailed" | "PasteFailed" | "PasteBlockedElevated" | "NoMicrophone" | "MicrophoneSilent" | "MicPermissionDenied" | "RecordingFailed" | "ModelLoadFailed" | "NoModelSelected" | "PostProcessFailed" | "FileTranscriptionFailed" | "FilePostProcessFailed"
+export type NoticeCode = "TranscriptionFailed" | "PasteFailed" | "PasteBlockedElevated" | "NoMicrophone" | "MicrophoneSilent" | "MicPermissionDenied" | "RecordingFailed" | "ModelLoadFailed" | "NoModelSelected" | "PostProcessFailed" | "FileTranscriptionFailed" | "FilePostProcessFailed" | 
+/**
+ * The local cleanup model could not run; the transcript was pasted as
+ * it was heard.
+ */
+"CleanupFailed"
 export type NoticeLevel = 
 /**
  * Nothing came out, or Handy can't do its job.

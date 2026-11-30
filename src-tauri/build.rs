@@ -1,4 +1,7 @@
 fn main() {
+    // First, so its message is not buried under the other steps' output.
+    require_llama_server();
+
     #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
     build_apple_intelligence_bridge();
 
@@ -37,6 +40,23 @@ fn main() {
     stage_vc_runtime_dlls();
 
     tauri_build::build()
+}
+
+/// The cleanup model runs in `llama-server`, which Tauri bundles as an
+/// external binary. It is built from source by a script and not committed, so
+/// say how to get it rather than let the bundler report a missing resource.
+fn require_llama_server() {
+    let target = std::env::var("TARGET").expect("cargo sets TARGET for build scripts");
+    let sidecar = std::path::Path::new("binaries").join(format!("llama-server-{target}"));
+    println!("cargo:rerun-if-changed={}", sidecar.display());
+    if !sidecar.is_file() {
+        panic!(
+            "\n\nsrc-tauri/{} is missing.\n\
+             It is the llama.cpp server that runs the local cleanup model. Build it once with:\n\n    \
+             scripts/build-llama-server.sh\n\n",
+            sidecar.display()
+        );
+    }
 }
 
 /// Link clang's compiler runtime, which provides `__isPlatformVersionAtLeast`.

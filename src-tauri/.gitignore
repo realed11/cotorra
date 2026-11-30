@@ -11,3 +11,6 @@
 # tauri.windows.conf.json on Windows, into /usr/lib/Handy (deb/rpm) via
 # tauri.conf.json on Linux.
 /transcribe-libs/
+
+# The llama-server sidecar, built by scripts/build-llama-server.sh.
+/binaries/

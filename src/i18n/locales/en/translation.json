@@ -17,6 +17,7 @@
     "models": "Models",
     "advanced": "Advanced",
     "postProcessing": "Post Process",
+    "cleanup": "Cleanup",
     "history": "History",
     "debug": "Debug",
     "about": "About"
@@ -962,6 +963,8 @@
     "pasteFailed": "Text could not be pasted into the active application.",
     "pasteBlockedElevatedTitle": "Can't Paste into Admin Apps",
     "pasteBlockedElevated": "The active application is running as administrator, so Cotorra can't paste into it. You can copy the transcript from History.",
+    "cleanupFailedTitle": "Pasted Without Cleanup",
+    "cleanupFailed": "The cleanup model couldn't run, so the transcript was pasted as is.",
     "postProcessFailedTitle": "Pasted Without Post-Processing",
     "postProcessFailed": "Post Process didn't finish, so the transcript was pasted as is.",
     "filePostProcessFailedTitle": "Transcribed Without Post-Processing",
@@ -1059,6 +1062,34 @@
       "placeholder": "The term, as you want it written",
       "cancel": "Cancel",
       "confirm": "Add term"
+    }
+  },
+  "cleanup": {
+    "title": "Cleanup",
+    "enabled": {
+      "label": "Clean Up Dictations",
+      "description": "A small AI model on this Mac removes filler words, adds punctuation and applies the corrections you say out loud before the text is pasted. Nothing leaves your computer."
+    },
+    "context": {
+      "label": "Use the App's Context",
+      "description": "Lets the model know which app you are dictating into and the text before the cursor, so it matches the tone and the capitalisation. Password fields are never read."
+    },
+    "model": {
+      "title": "Model",
+      "recommended": "Recommended for this Mac",
+      "options": {
+        "gemma-4-e2b": "The most careful cleanup. Uses your dictionary and formats spoken lists.",
+        "spokenly-cleanup-1": "Lighter and faster. Doesn't use your dictionary or format lists."
+      },
+      "notDownloaded": "Download the selected model to start cleaning dictations.",
+      "download": "Download",
+      "downloadModel": "Download {{model}}",
+      "downloading": "Downloading {{model}}: {{percentage}}%",
+      "verifying": "Verifying",
+      "cancel": "Stop the download of {{model}}",
+      "delete": "Delete {{model}}",
+      "downloadFailed": "Couldn't download {{model}}",
+      "deleteFailed": "Couldn't delete {{model}}"
     }
   }
 }

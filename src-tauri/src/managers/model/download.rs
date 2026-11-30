@@ -100,6 +100,50 @@ enum HttpDownloadEvent<'a> {
     VerificationCompleted,
 }
 
+/// What a caller outside the speech-model manager hears about a transfer.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum TransferEvent {
+    Progress {
+        downloaded: u64,
+        total: u64,
+    },
+    /// The bytes are all here and their hash is being checked.
+    Verifying,
+}
+
+/// The resumable downloader for files that are not speech models (the
+/// cleanup models), with a pinned size and hash. The verified bytes are left
+/// in `partial_path`; moving them into place is the caller's job. `Ok(false)`
+/// when cancelled, with the partial kept for the next attempt.
+pub(crate) async fn download_resumable(
+    label: &str,
+    url: &str,
+    partial_path: &Path,
+    expected_size: u64,
+    expected_sha256: &str,
+    cancel_token: &CancellationToken,
+    on_event: &(dyn Fn(TransferEvent) + Send + Sync),
+) -> Result<bool> {
+    let outcome = ModelManager::download_http_resumable_with_events(
+        label,
+        url,
+        partial_path,
+        Some(expected_size),
+        Some(expected_sha256),
+        cancel_token,
+        &|event| match event {
+            HttpDownloadEvent::Progress(progress) => on_event(TransferEvent::Progress {
+                downloaded: progress.downloaded,
+                total: progress.total,
+            }),
+            HttpDownloadEvent::VerificationStarted => on_event(TransferEvent::Verifying),
+            HttpDownloadEvent::VerificationCompleted => {}
+        },
+    )
+    .await?;
+    Ok(matches!(outcome, HttpDownloadOutcome::Completed))
+}
+
 impl ModelManager {
     /// Verifies the SHA256 of `path` against `expected_sha256` (if provided).
     /// On mismatch or read error the partial file is deleted and an error is returned,
