@@ -8,6 +8,7 @@ import { Button } from "../../ui/Button";
 import { AppDataDirectory } from "../AppDataDirectory";
 import { AppLanguageSelector } from "../AppLanguageSelector";
 import { ShowWhatsNewOnUpdate } from "../ShowWhatsNewOnUpdate";
+import { findLatestReleaseNote } from "../../whats-new/releaseNotes";
 import { ThemeSelector } from "../ThemeSelector";
 import { LogDirectory } from "../debug";
 
@@ -57,7 +58,10 @@ export const AboutSettings: React.FC = () => {
           </SettingContainer>
         )}
 
-        <ShowWhatsNewOnUpdate descriptionMode="tooltip" grouped={true} />
+        {/* A switch for notes that do not exist yet would do nothing. */}
+        {findLatestReleaseNote() && (
+          <ShowWhatsNewOnUpdate descriptionMode="tooltip" grouped={true} />
+        )}
 
         <SettingContainer
           title={t("settings.about.sourceCode.title")}

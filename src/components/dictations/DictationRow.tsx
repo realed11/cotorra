@@ -65,7 +65,7 @@ export const DictationRow: React.FC<{
 
   return (
     <li className="group flex items-start gap-4 border-b border-line px-2 py-3.5 transition-colors duration-150 hover:bg-[color-mix(in_srgb,var(--color-mint)_40%,transparent)]">
-      <span className="w-[50px] shrink-0 pt-[3px] text-[12px] tabular-nums text-ink-3">
+      <span className="min-w-[50px] shrink-0 whitespace-nowrap pt-[3px] text-[12px] tabular-nums text-ink-3">
         {when}
       </span>
       {entry.cancelled ? (
