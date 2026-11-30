@@ -1,68 +1,113 @@
-/* The dictation indicator. It is always black with white marks, whatever the
-   app theme: in the notch it has to read as part of the hardware, and the pill
-   keeps the same look so both forms are one object.
+/* The dictation indicator: a small black pill that rises from the screen edge
+   while dictating, and a card that grows from the same edge for notices.
+   Sizes, timings and behaviour follow Willow Voice's bar, measured from a
+   screen recording (see .research/willow-bar). Always black with white marks,
+   whatever the app theme.
 
-   Two forms share the marks (app icon, waveform, spinner, lock, notice):
-   - .notch  the camera housing grows downward into a small island
-   - .pill   rises from the screen edge
-
-   Motion lives in RecordingOverlay.tsx: the shapes move on springs, slow to
-   leave, fast through the middle and slow to settle. This file only animates
-   the marks, and uses the same spring where a mark changes size. */
+   The shapes are moved by RecordingOverlay.tsx; this file styles them and
+   animates the marks inside the pill. */
 
 :root {
   --ind-bg: #000;
   --ind-fg: #fff;
-  --ind-fg-dim: rgb(255 255 255 / 62%);
+  --ind-fg-dim: rgb(255 255 255 / 60%);
   --ind-lock: #ffb224;
+  --ind-info: #3d8bff;
   --ind-warning: #ffb224;
   --ind-error: #ff5d55;
   --ind-font: -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif;
-  /* The opening spring (response 0.45 s, damping 0.68) sampled over 800 ms, so
-     CSS-driven size changes move like the shapes do. */
-  --ind-spring-time: 800ms;
-  --ind-spring: cubic-bezier(0.3, 1.25, 0.45, 1);
+  /* A quick settle with a slight overshoot, for the pill changing width. */
+  --ind-snap: cubic-bezier(0.3, 1.35, 0.5, 1);
 }
 
-@supports (transition-timing-function: linear(0, 1)) {
-  :root {
-    --ind-spring: linear(
-      0,
-      0.058,
-      0.195,
-      0.364,
-      0.534,
-      0.686,
-      0.812,
-      0.908,
-      0.976,
-      1.019,
-      1.043,
-      1.053,
-      1.053,
-      1.048,
-      1.039,
-      1.03,
-      1.021,
-      1.013,
-      1.007,
-      1.003,
-      1,
-      0.998,
-      0.997,
-      0.997,
-      0.997,
-      0.998,
-      0.998,
-      0.999,
-      0.999,
-      0.999,
-      1
-    );
-  }
+/* ---------- Placement ---------- */
+
+/* The window sits flush on the edge it is anchored to; both shapes share one
+   cell and are pushed against that edge. */
+.stage {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  justify-items: center;
+  align-items: end;
 }
 
-/* ---------- Marks ---------- */
+.stage > * {
+  grid-area: 1 / 1;
+}
+
+.stage.at-top {
+  align-items: start;
+}
+
+.stage.align-left {
+  justify-items: start;
+}
+
+.stage.align-right {
+  justify-items: end;
+}
+
+/* ---------- Pill ---------- */
+
+.pill {
+  width: 76px;
+  height: 34px;
+  /* The gap between the settled pill and the screen edge. */
+  margin: 8px;
+  padding: 0 13px;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  border-radius: 17px;
+  background: var(--ind-bg);
+  box-shadow:
+    inset 0 0.5px 0 rgb(255 255 255 / 22%),
+    inset 0 0 0 0.5px rgb(255 255 255 / 10%),
+    0 4px 14px rgb(0 0 0 / 22%);
+  pointer-events: none;
+  cursor: grab;
+  transform-origin: 50% 100%;
+  transition: width 160ms var(--ind-snap);
+}
+
+.at-top .pill {
+  transform-origin: 50% 0;
+}
+
+.pill.is-open {
+  pointer-events: auto;
+}
+
+.pill:active {
+  cursor: grabbing;
+}
+
+.pill.has-app {
+  width: 102px;
+}
+
+/* A hands-free session widens the pill to make room for the lock. */
+.pill.is-hands-free {
+  width: 100px;
+}
+
+.pill.has-app.is-hands-free {
+  width: 127px;
+}
+
+/* The marks arrive just after the shape. */
+.pill > * {
+  opacity: 0;
+  transition: opacity 60ms ease;
+}
+
+.pill.is-open > * {
+  opacity: 1;
+  transition: opacity 90ms ease 50ms;
+}
 
 .ind-app {
   flex: none;
@@ -70,10 +115,12 @@
   height: 16px;
   border-radius: 4px;
   display: block;
+  -webkit-user-drag: none;
 }
 
 /* The waveform and the spinner sit on top of each other and crossfade. */
 .ind-slot {
+  flex: 1;
   display: grid;
   place-items: center;
   height: 16px;
@@ -89,9 +136,8 @@
   gap: 2.5px;
   height: 16px;
   transition:
-    opacity 140ms ease,
-    transform 220ms ease,
-    filter 180ms ease;
+    opacity 90ms ease,
+    transform 100ms ease;
 }
 
 .ind-wave i {
@@ -140,13 +186,11 @@
   );
   opacity: 0;
   scale: 0.6;
-  filter: blur(3px);
   animation: ind-spin 0.8s linear infinite;
   animation-play-state: paused;
   transition:
-    opacity 140ms ease,
-    scale 220ms ease,
-    filter 180ms ease;
+    opacity 90ms ease,
+    scale 100ms ease;
 }
 
 @keyframes ind-spin {
@@ -155,23 +199,19 @@
   }
 }
 
-/* The waveform draws in on itself and blurs out as the spinner blurs in: the
-   blur makes the swap read as one mark changing, not two overlapping. */
+/* The waveform draws in on itself as the spinner takes its place. */
 .is-working .ind-wave {
   opacity: 0;
-  transform: scaleX(0.4);
-  filter: blur(3px);
+  transform: scaleX(0.35);
 }
 
 .is-working .ind-spinner {
   opacity: 1;
   scale: 1;
-  filter: blur(0);
   animation-play-state: running;
   transition:
-    opacity 180ms ease 60ms,
-    scale var(--ind-spring-time) var(--ind-spring) 60ms,
-    filter 200ms ease 60ms;
+    opacity 100ms ease 40ms,
+    scale 140ms var(--ind-snap) 40ms;
 }
 
 /* Hands-free: the recording is locked on. The lock takes no room until then. */
@@ -182,157 +222,138 @@
   margin-left: -18px;
   color: var(--ind-lock);
   filter: drop-shadow(0 0 5px rgb(255 178 36 / 60%));
-  opacity: 0;
   scale: 0.4;
   transition:
-    margin-left 260ms ease,
-    opacity 120ms ease,
-    scale 160ms ease;
+    margin-left 120ms ease,
+    opacity 60ms ease,
+    scale 80ms ease;
 }
 
-.is-open.is-hands-free .ind-lock {
+.pill > .ind-lock,
+.pill.is-open > .ind-lock {
+  opacity: 0;
+}
+
+.pill.is-open.is-hands-free > .ind-lock {
   margin-left: 0;
   opacity: 1;
   scale: 1;
   transition:
-    margin-left var(--ind-spring-time) var(--ind-spring),
-    opacity 180ms ease 80ms,
-    scale var(--ind-spring-time) var(--ind-spring) 80ms;
+    margin-left 160ms var(--ind-snap),
+    opacity 90ms ease 40ms,
+    scale 160ms var(--ind-snap) 40ms;
 }
 
-.ind-notice {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  max-width: 100%;
-  font: 500 12px/1 var(--ind-font);
-  letter-spacing: 0.01em;
-  color: var(--ind-fg);
-  white-space: nowrap;
-}
+/* ---------- Notice card ---------- */
 
-.ind-notice i {
-  flex: none;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--ind-fg-dim);
-}
-
-.ind-notice.level-warning i {
-  background: var(--ind-warning);
-}
-
-.ind-notice.level-error i {
-  background: var(--ind-error);
-}
-
-/* ---------- Notch form ---------- */
-
-.notch,
-.island {
-  position: fixed;
-  inset: 0;
-}
-
-.island-shape {
-  position: absolute;
-  top: 0;
-  left: 0;
-  display: block;
-  overflow: visible;
-  fill: var(--ind-bg);
-  /* A soft shadow under the island lifts it off the window below. It fades
-     with the island, so the closed shape is exactly the camera housing. */
-  filter: drop-shadow(0 5px 9px rgb(0 0 0 / 0%));
-  transition: filter 260ms ease;
-}
-
-.island.is-open .island-shape {
-  filter: drop-shadow(0 5px 9px rgb(0 0 0 / 28%));
-}
-
-.island-content {
-  position: absolute;
-  left: 0;
-  right: 0;
-  padding-bottom: 4px;
+.card {
+  width: 316px;
+  margin: 0 12px;
+  padding: 14px 14px 16px 16px;
   box-sizing: border-box;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 9px;
-  transform-origin: 50% 0;
-}
-
-/* ---------- Pill form ---------- */
-
-.pill-stage {
-  position: fixed;
-  inset: 0;
-  /* The gap between the pill and the screen edge. */
-  padding: 8px;
-  box-sizing: border-box;
-  display: flex;
-  justify-content: center;
-  align-items: flex-end;
-}
-
-.pill-stage.at-top {
-  align-items: flex-start;
-}
-
-.pill {
-  width: 76px;
-  height: 34px;
-  padding: 0 13px;
-  box-sizing: border-box;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 9px;
-  border-radius: 17px;
+  /* Attached to the edge it grew from: only the far corners are round. */
+  border-radius: 22px 22px 0 0;
   background: var(--ind-bg);
-  box-shadow:
-    inset 0 0.5px 0 rgb(255 255 255 / 22%),
-    inset 0 0 0 0.5px rgb(255 255 255 / 10%),
-    0 4px 14px rgb(0 0 0 / 22%);
+  box-shadow: 0 -2px 18px rgb(0 0 0 / 22%);
+  font-family: var(--ind-font);
   pointer-events: none;
   transform-origin: 50% 100%;
-  transition: width var(--ind-spring-time) var(--ind-spring);
 }
 
-.pill-stage.at-top .pill {
+.at-top .card {
+  padding: 16px 14px 14px 16px;
+  border-radius: 0 0 22px 22px;
+  box-shadow: 0 2px 18px rgb(0 0 0 / 22%);
   transform-origin: 50% 0;
 }
 
-.pill.has-app {
-  width: 102px;
-}
-
-/* A hands-free session widens the pill to make room for the lock. */
-.pill.is-hands-free {
-  width: 96px;
-}
-
-.pill.has-app.is-hands-free {
-  width: 124px;
-}
-
-.pill.is-notice {
-  width: auto;
-  max-width: 250px;
-  padding: 0 14px;
-  cursor: pointer;
-}
-
-.pill.is-open.is-notice {
+.card.is-open {
   pointer-events: auto;
 }
 
+.card-body {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.card-icon {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  color: var(--ind-info);
+}
+
+.level-warning .card-icon {
+  color: var(--ind-warning);
+}
+
+.level-error .card-icon {
+  color: var(--ind-error);
+}
+
+.card-text {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 3px;
+  padding-top: 1px;
+}
+
+.card-text strong {
+  font-size: 13px;
+  line-height: 1.25;
+  font-weight: 600;
+  color: var(--ind-fg);
+}
+
+.card-text span {
+  font-size: 12px;
+  line-height: 1.35;
+  color: var(--ind-fg-dim);
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.card-close {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid rgb(255 255 255 / 30%);
+  border-radius: 50%;
+  appearance: none;
+  display: grid;
+  place-items: center;
+  color: rgb(255 255 255 / 75%);
+  background: transparent;
+  cursor: pointer;
+  transition:
+    background-color 120ms ease,
+    color 120ms ease,
+    scale 100ms ease;
+}
+
+.card-close svg {
+  width: 10px;
+  height: 10px;
+  display: block;
+}
+
+.card-close:hover {
+  color: var(--ind-fg);
+  background: rgb(255 255 255 / 14%);
+}
+
+.card-close:active {
+  scale: 0.92;
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .island-shape,
   .pill,
+  .pill > *,
   .ind-lock,
   .ind-wave,
   .ind-wave i,

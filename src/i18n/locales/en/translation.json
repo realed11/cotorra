@@ -511,19 +511,27 @@
       "overlay": {
         "style": {
           "title": "Indicator",
-          "description": "Where the dictation indicator shows. It only appears while you dictate. Notch grows out of the camera housing and becomes a pill on screens without one.",
+          "description": "Show a small pill while you dictate. It only appears during dictation, and you can drag it to any corner or to the middle of the top or bottom edge.",
           "options": {
-            "notch": "Notch",
-            "pill": "Floating pill",
+            "pill": "Shown",
             "none": "Hidden"
           }
         },
         "position": {
-          "title": "Pill position",
-          "description": "Where the floating pill appears on screen.",
+          "title": "Indicator edge",
+          "description": "Which edge of the screen the indicator rises from.",
           "options": {
             "bottom": "Bottom",
             "top": "Top"
+          }
+        },
+        "align": {
+          "title": "Indicator side",
+          "description": "Which third of that edge the indicator sits in.",
+          "options": {
+            "left": "Left",
+            "center": "Centre",
+            "right": "Right"
           }
         }
       },
@@ -985,7 +993,8 @@
     "listening": "Listening",
     "transcribing": "Transcribing",
     "processing": "Polishing",
-    "loadingModel": "Loading model"
+    "loadingModel": "Loading model",
+    "dismiss": "Dismiss"
   },
   "secureInput": {
     "blockedWithCulprit_one": "{{name}} may be blocking 1 shortcut",

@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { Dropdown } from "../ui/Dropdown";
 import { SettingContainer } from "../ui/SettingContainer";
 import { useSettings } from "../../hooks/useSettings";
-import type { OverlayPosition, OverlayStyle } from "@/bindings";
+import type { OverlayAlign, OverlayPosition, OverlayStyle } from "@/bindings";
 
 interface ShowOverlayProps {
   descriptionMode?: "inline" | "tooltip";
@@ -17,10 +17,6 @@ export const ShowOverlay: React.FC<ShowOverlayProps> = React.memo(
 
     const styleOptions = [
       {
-        value: "notch",
-        label: t("settings.advanced.overlay.style.options.notch"),
-      },
-      {
         value: "pill",
         label: t("settings.advanced.overlay.style.options.pill"),
       },
@@ -29,6 +25,13 @@ export const ShowOverlay: React.FC<ShowOverlayProps> = React.memo(
         label: t("settings.advanced.overlay.style.options.none"),
       },
     ];
+
+    const alignOptions = (["left", "center", "right"] as const).map(
+      (value) => ({
+        value,
+        label: t(`settings.advanced.overlay.align.options.${value}`),
+      }),
+    );
 
     const positionOptions = [
       {
@@ -42,7 +45,9 @@ export const ShowOverlay: React.FC<ShowOverlayProps> = React.memo(
     ];
 
     const selectedStyle = (getSetting("overlay_style") ||
-      "notch") as OverlayStyle;
+      "pill") as OverlayStyle;
+    const selectedAlign = (getSetting("overlay_align") ||
+      "center") as OverlayAlign;
     // Only "top" and "bottom" are selectable; anything else (empty, or a legacy
     // "none" from before the position was retired) falls back to "bottom".
     const selectedPosition: OverlayPosition =
@@ -80,6 +85,24 @@ export const ShowOverlay: React.FC<ShowOverlayProps> = React.memo(
                 updateSetting("overlay_position", value as OverlayPosition)
               }
               disabled={isUpdating("overlay_position")}
+            />
+          </SettingContainer>
+        )}
+
+        {selectedStyle === "pill" && (
+          <SettingContainer
+            title={t("settings.advanced.overlay.align.title")}
+            description={t("settings.advanced.overlay.align.description")}
+            descriptionMode={descriptionMode}
+            grouped={grouped}
+          >
+            <Dropdown
+              options={alignOptions}
+              selectedValue={selectedAlign}
+              onSelect={(value) =>
+                updateSetting("overlay_align", value as OverlayAlign)
+              }
+              disabled={isUpdating("overlay_align")}
             />
           </SettingContainer>
         )}

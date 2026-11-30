@@ -511,19 +511,27 @@
       "overlay": {
         "style": {
           "title": "Indicador",
-          "description": "Dónde se muestra el indicador de dictado. Solo aparece mientras dictas. Notch crece desde la cámara y pasa a ser una píldora en pantallas sin notch.",
+          "description": "Muestra una pequeña pastilla mientras dictas. Solo aparece durante el dictado, y puedes arrastrarla a cualquier esquina o al centro del borde superior o inferior.",
           "options": {
-            "notch": "Notch",
-            "pill": "Píldora flotante",
+            "pill": "Visible",
             "none": "Oculto"
           }
         },
         "position": {
-          "title": "Posición de la píldora",
-          "description": "Dónde aparece la píldora flotante en la pantalla.",
+          "title": "Borde del indicador",
+          "description": "De qué borde de la pantalla sale el indicador.",
           "options": {
             "bottom": "Abajo",
             "top": "Arriba"
+          }
+        },
+        "align": {
+          "title": "Lado del indicador",
+          "description": "En qué tercio de ese borde se coloca.",
+          "options": {
+            "left": "Izquierda",
+            "center": "Centro",
+            "right": "Derecha"
           }
         }
       },
@@ -985,7 +993,8 @@
     "listening": "Escuchando",
     "transcribing": "Transcribiendo",
     "processing": "Puliendo",
-    "loadingModel": "Cargando modelo"
+    "loadingModel": "Cargando modelo",
+    "dismiss": "Cerrar"
   },
   "secureInput": {
     "blockedWithCulprit_one": "{{name}} puede estar bloqueando 1 atajo",

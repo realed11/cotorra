@@ -1,16 +1,17 @@
 import { listen } from "@tauri-apps/api/event";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
-  animate,
-  motion,
-  useMotionValue,
-  useTransform,
-  type MotionValue,
-} from "motion/react";
+  InfoIcon,
+  WarningCircleIcon,
+  WarningIcon,
+  XIcon,
+} from "@phosphor-icons/react";
+import { motion } from "motion/react";
 import React, { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import "./RecordingOverlay.css";
 import { commands, events } from "@/bindings";
-import type { Notice } from "@/bindings";
+import type { Notice, OverlayAlign } from "@/bindings";
 import { syncLanguageFromSettings } from "@/i18n";
 import { noticeDisplay } from "@/lib/notices";
 
@@ -24,7 +25,7 @@ type BackendState =
   | "live_notice";
 
 // What the indicator draws: the live waveform, the "working" spinner, or a
-// short message.
+// notice card.
 type Mode = "listening" | "working" | "notice";
 
 const modeOf = (state: BackendState): Mode =>
@@ -33,16 +34,6 @@ const modeOf = (state: BackendState): Mode =>
     : state === "notice" || state === "live_notice"
       ? "notice"
       : "working";
-
-// Sent by the backend right before `show-overlay` when the indicator sits in
-// the camera notch; null when it is the floating pill. Sizes are in points.
-interface NotchGeometry {
-  notch_width: number;
-  height: number;
-  side_width: number;
-  ear_width: number;
-  drop_height: number;
-}
 
 // The app the dictation will go into, sent at the start of each recording.
 interface TargetApp {
@@ -58,25 +49,25 @@ const BARS = 8;
 const BUCKET_FOR_BAR = [6, 4, 2, 0, 1, 3, 5, 7];
 const SHAPE = [0.38, 0.58, 0.8, 1, 1, 0.8, 0.58, 0.38];
 const BAR_MIN = 2;
-const BAR_MAX = 14;
+const BAR_MAX = 12;
 
 // Matches the delay in `hide_recording_overlay`, so a notice can fade out.
 const FADE_MS = 300;
 
-// Springs. A spring starts from rest, so the shape is slow to leave, fast
-// through the middle and slow to settle, which is how Apple's Dynamic Island
-// moves. Opening overshoots by about 5% (response 0.45 s, damping 0.68);
-// closing is critically damped, so the shape slips back behind the camera
-// housing without a wobble. The open-source notch apps use the same response
-// times with a little less bounce.
-const OPEN_SPRING = { type: "spring", stiffness: 195, damping: 19 } as const;
-const CLOSE_SPRING = { type: "spring", stiffness: 195, damping: 28 } as const;
+// After the last window move of a drag, wait this long before snapping.
+const SNAP_AFTER_MS = 180;
 
-// How far the island grows below the camera housing, and how much wider than
-// it, in points.
-const ISLAND_DROP = 34;
-const ISLAND_EXTRA_WIDTH = 22;
-const ISLAND_HANDS_FREE_EXTRA_WIDTH = 46;
+// Timings measured frame by frame from Willow's bar, which this indicator
+// follows (see .research/willow-bar):
+// - the pill starts as a small dome on the screen edge and is in place about
+//   115 ms later, with a slight overshoot that settles by 150 ms;
+// - it leaves on a plain 130 ms fade, with no movement;
+// - a notice card grows out of the edge in about 170 ms and its text fades in
+//   after it.
+const PILL_SPRING = { type: "spring", stiffness: 990, damping: 45 } as const;
+const CARD_SPRING = { type: "spring", stiffness: 520, damping: 36 } as const;
+const PILL_FADE_S = 0.13;
+const CARD_FADE_S = 0.18;
 
 const cx = (...parts: (string | false | null | undefined)[]) =>
   parts.filter(Boolean).join(" ");
@@ -102,129 +93,28 @@ const Lock: React.FC = () => (
   </svg>
 );
 
-/** The outline of the island: a notch with concave top corners that blend
- *  into the menu bar and round bottom corners, centred in a `total`-wide box. */
-const islandPath = (
-  total: number,
-  width: number,
-  height: number,
-  topRadius: number,
-  bottomRadius: number,
-) => {
-  const h = Math.max(height, topRadius + bottomRadius);
-  const left = (total - width) / 2;
-  const right = left + width;
-  return [
-    `M${left - topRadius} 0`,
-    `Q${left} 0 ${left} ${topRadius}`,
-    `L${left} ${h - bottomRadius}`,
-    `Q${left} ${h} ${left + bottomRadius} ${h}`,
-    `L${right - bottomRadius} ${h}`,
-    `Q${right} ${h} ${right} ${h - bottomRadius}`,
-    `L${right} ${topRadius}`,
-    `Q${right} 0 ${right + topRadius} 0`,
-    "Z",
-  ].join(" ");
-};
-
-interface IslandProps {
-  geometry: NotchGeometry;
-  open: boolean;
-  mode: Mode;
-  handsFree: boolean;
-  label: string;
-  children: React.ReactNode;
-}
-
-/** The notch form: the camera housing grows downward into a small island that
- *  holds the marks, and shrinks back into it when done. */
-const NotchIsland: React.FC<IslandProps> = ({
-  geometry,
-  open,
-  mode,
-  handsFree,
-  label,
-  children,
-}) => {
-  const total =
-    geometry.notch_width + 2 * (geometry.side_width + geometry.ear_width);
-  const closed = {
-    width: geometry.notch_width,
-    height: geometry.height,
-    top: 6,
-    bottom: 12,
-  };
-  const target = !open
-    ? closed
+/** A shape that grows out of the screen edge: it starts squashed against the
+ *  edge and springs into place, then leaves on a plain fade. The hidden state
+ *  resets the squash only after the fade, where nobody sees it. */
+const rise = (
+  open: boolean,
+  fromTop: boolean,
+  spring: typeof PILL_SPRING | typeof CARD_SPRING,
+  fade: number,
+  squash: { y: number; scaleX: number; scaleY: number },
+) => ({
+  initial: false as const,
+  animate: open
+    ? { opacity: 1, y: 0, scaleX: 1, scaleY: 1 }
+    : { opacity: 0, ...squash, y: fromTop ? -squash.y : squash.y },
+  transition: open
+    ? { ...spring, opacity: { duration: 0.03 } }
     : {
-        width:
-          mode === "notice"
-            ? geometry.notch_width + 2 * geometry.side_width
-            : geometry.notch_width +
-              (handsFree ? ISLAND_HANDS_FREE_EXTRA_WIDTH : ISLAND_EXTRA_WIDTH),
-        height: geometry.height + ISLAND_DROP,
-        top: 9,
-        bottom: 20,
-      };
-
-  const width = useMotionValue(closed.width);
-  const height = useMotionValue(closed.height);
-  const top = useMotionValue(closed.top);
-  const bottom = useMotionValue(closed.bottom);
-
-  // `animate` retargets a value that is already moving and keeps its
-  // velocity, so a state change mid-flight bends the motion instead of
-  // restarting it.
-  useEffect(() => {
-    const spring = open ? OPEN_SPRING : CLOSE_SPRING;
-    const controls = [
-      animate(width, target.width, spring),
-      animate(height, target.height, spring),
-      animate(top, target.top, spring),
-      animate(bottom, target.bottom, spring),
-    ];
-    return () => controls.forEach((control) => control.stop());
-    // The motion values are stable; only the targets matter.
-  }, [open, target.width, target.height, target.top, target.bottom]);
-
-  const d = useTransform(
-    [width, height, top, bottom] as MotionValue<number>[],
-    ([w, h, t, b]: number[]) => islandPath(total, w, h, t, b),
-  );
-
-  return (
-    <div
-      className={cx("island", open && "is-open")}
-      role="status"
-      aria-label={label}
-    >
-      <svg className="island-shape" width={total} height="100%">
-        <motion.path d={d} />
-      </svg>
-      <motion.div
-        className="island-content"
-        style={{ top: geometry.height, height: ISLAND_DROP }}
-        initial={false}
-        animate={
-          open
-            ? { opacity: 1, scale: 1, filter: "blur(0px)" }
-            : { opacity: 0, scale: 0.86, filter: "blur(5px)" }
-        }
-        transition={
-          open
-            ? {
-                ...OPEN_SPRING,
-                delay: 0.07,
-                opacity: { duration: 0.16, delay: 0.07 },
-              }
-            : { duration: 0.1, ease: "easeOut" }
-        }
-      >
-        {children}
-      </motion.div>
-    </div>
-  );
-};
+        opacity: { duration: fade, ease: "easeOut" as const },
+        // Hold the shape still until the fade is over, then reset it.
+        default: { type: "tween" as const, duration: 0.01, delay: fade },
+      },
+});
 
 const RecordingOverlay: React.FC = () => {
   const { t } = useTranslation();
@@ -239,19 +129,26 @@ const RecordingOverlay: React.FC = () => {
   const [captureReady, setCaptureReady] = useState(false);
   const [levels, setLevels] = useState<number[]>(Array(BARS).fill(0));
   const [notice, setNotice] = useState<Notice | null>(null);
-  const [notch, setNotch] = useState<NotchGeometry | null>(null);
   const [app, setApp] = useState<TargetApp | null>(null);
   const [position, setPosition] = useState<"top" | "bottom">("bottom");
+  const [align, setAlign] = useState<OverlayAlign>("center");
 
   const smoothed = useRef<number[]>(Array(16).fill(0));
   const fadeTimer = useRef<ReturnType<typeof setTimeout>>();
+  const snapTimer = useRef<ReturnType<typeof setTimeout>>();
+  const dragging = useRef(false);
 
   useEffect(() => {
-    const subscriptions = [
-      listen<NotchGeometry | null>("overlay-notch", (event) =>
-        setNotch(event.payload),
-      ),
+    const readPlacement = () =>
+      commands.getAppSettings().then((settings) => {
+        if (settings.status !== "ok") return;
+        setPosition(
+          settings.data.overlay_position === "top" ? "top" : "bottom",
+        );
+        setAlign(settings.data.overlay_align ?? "center");
+      });
 
+    const subscriptions = [
       listen<TargetApp | null>("overlay-app", (event) => setApp(event.payload)),
 
       listen<Notice>("overlay-notice", (event) => {
@@ -274,13 +171,7 @@ const RecordingOverlay: React.FC = () => {
 
         // Fire and forget: neither may hold up the indicator.
         void syncLanguageFromSettings();
-        void commands.getAppSettings().then((settings) => {
-          if (settings.status === "ok") {
-            setPosition(
-              settings.data.overlay_position === "top" ? "top" : "bottom",
-            );
-          }
-        });
+        void readPlacement();
       }),
 
       listen("hide-overlay", () => {
@@ -307,10 +198,22 @@ const RecordingOverlay: React.FC = () => {
         setLocked(payload.phase === "locked");
         setTapped(payload.phase === "tapped");
       }),
+
+      // The pill can be dragged. The system moves the window; once it stops
+      // moving, the backend settles it on the nearest of its six anchors.
+      getCurrentWindow().onMoved(() => {
+        if (!dragging.current) return;
+        clearTimeout(snapTimer.current);
+        snapTimer.current = setTimeout(() => {
+          dragging.current = false;
+          void commands.snapOverlay().then(readPlacement);
+        }, SNAP_AFTER_MS);
+      }),
     ];
 
     return () => {
       clearTimeout(fadeTimer.current);
+      clearTimeout(snapTimer.current);
       subscriptions.forEach((subscription) =>
         subscription.then((unlisten) => unlisten()),
       );
@@ -320,6 +223,7 @@ const RecordingOverlay: React.FC = () => {
   const shownNotice = mode === "notice" ? notice : null;
   const open = shown && !tapped;
   const handsFree = locked && mode === "listening";
+  const fromTop = position === "top";
 
   const label = shownNotice
     ? t(noticeDisplay(shownNotice.code).title)
@@ -327,83 +231,103 @@ const RecordingOverlay: React.FC = () => {
       ? t(polishing ? "overlay.processing" : "overlay.transcribing")
       : t("overlay.listening");
 
-  const marks = shownNotice ? (
-    <span className={cx("ind-notice", `level-${shownNotice.level}`)}>
-      <i />
-      {label}
-    </span>
-  ) : (
-    <>
-      {app?.icon && <img className="ind-app" src={app.icon} alt="" />}
-      {/* The waveform and the spinner share one slot and crossfade, so the
-          indicator keeps its size when the recording ends. */}
-      <div className="ind-slot">
-        <div className={cx("ind-wave", !captureReady && "is-arming")}>
-          {levels.map((level, i) => {
-            const loudness = Math.min(1, Math.pow(level, 0.6) * 2);
-            return (
-              <i
-                key={i}
-                style={{
-                  height: `${BAR_MIN + loudness * SHAPE[i] * (BAR_MAX - BAR_MIN)}px`,
-                }}
-              />
-            );
-          })}
-        </div>
-        <span className="ind-spinner" />
-      </div>
-      <Lock />
-    </>
-  );
+  const startDrag = (event: React.PointerEvent) => {
+    if (event.button !== 0) return;
+    dragging.current = true;
+    void getCurrentWindow().startDragging();
+  };
 
-  const stateClasses = cx(
-    open && "is-open",
-    `is-${mode}`,
-    handsFree && "is-hands-free",
-    app?.icon && "has-app",
-  );
-
-  // The notch form stays mounted while hidden so it can shrink back into the
-  // camera housing; the native window hides once that has played.
-  if (notch) {
-    return (
-      <div className={cx("notch", stateClasses)}>
-        <NotchIsland
-          geometry={notch}
-          open={open}
-          mode={mode}
-          handsFree={handsFree}
-          label={label}
-        >
-          {marks}
-        </NotchIsland>
-      </div>
-    );
-  }
+  // Both shapes stay mounted so each can rise from the edge and fade away;
+  // the notice keeps its content while it fades.
+  const explanation = notice
+    ? (noticeDisplay(notice.code).explanation?.(t) ?? notice.detail)
+    : null;
+  const LevelIcon =
+    notice?.level === "error"
+      ? WarningCircleIcon
+      : notice?.level === "warning"
+        ? WarningIcon
+        : InfoIcon;
 
   return (
-    <div className={cx("pill-stage", `at-${position}`)}>
+    <div className={cx("stage", `at-${position}`, `align-${align}`)}>
       <motion.div
-        className={cx("pill", stateClasses)}
+        className={cx(
+          "pill",
+          open && !shownNotice && "is-open",
+          `is-${mode}`,
+          handsFree && "is-hands-free",
+          app?.icon && "has-app",
+        )}
         role="status"
         aria-label={label}
-        initial={false}
-        animate={
-          open
-            ? { opacity: 1, y: 0, scale: 1 }
-            : { opacity: 0, y: position === "top" ? -14 : 14, scale: 0.82 }
-        }
-        transition={
-          open
-            ? { ...OPEN_SPRING, opacity: { duration: 0.12 } }
-            : { duration: 0.14, ease: "easeOut" }
-        }
-        onClick={
-          shownNotice ? () => commands.dismissOverlayNotice() : undefined
-        }
+        onPointerDown={startDrag}
+        {...rise(open && !shownNotice, fromTop, PILL_SPRING, PILL_FADE_S, {
+          y: 30,
+          scaleX: 0.45,
+          scaleY: 0.7,
+        })}
       >
-        {marks}
+        {app?.icon && <img className="ind-app" src={app.icon} alt="" />}
+        {/* The waveform and the spinner share one slot and crossfade, so the
+            pill keeps its size when the recording ends. */}
+        <div className="ind-slot">
+          <div className={cx("ind-wave", !captureReady && "is-arming")}>
+            {levels.map((level, i) => {
+              const loudness = Math.min(1, Math.pow(level, 0.6) * 2);
+              return (
+                <i
+                  key={i}
+                  style={{
+                    height: `${BAR_MIN + loudness * SHAPE[i] * (BAR_MAX - BAR_MIN)}px`,
+                  }}
+                />
+              );
+            })}
+          </div>
+          <span className="ind-spinner" />
+        </div>
+        <Lock />
+      </motion.div>
+
+      <motion.div
+        className={cx(
+          "card",
+          open && shownNotice && "is-open",
+          notice && `level-${notice.level}`,
+        )}
+        role="alert"
+        {...rise(open && !!shownNotice, fromTop, CARD_SPRING, CARD_FADE_S, {
+          y: 40,
+          scaleX: 0.5,
+          scaleY: 0.4,
+        })}
+      >
+        {notice && (
+          <motion.div
+            className="card-body"
+            initial={false}
+            animate={{ opacity: open && shownNotice ? 1 : 0 }}
+            transition={
+              open && shownNotice
+                ? { duration: 0.16, delay: 0.14 }
+                : { duration: 0.06 }
+            }
+          >
+            <LevelIcon className="card-icon" weight="fill" />
+            <div className="card-text">
+              <strong>{t(noticeDisplay(notice.code).title)}</strong>
+              {explanation && <span>{explanation}</span>}
+            </div>
+            <button
+              className="card-close"
+              aria-label={t("overlay.dismiss")}
+              onClick={() => commands.dismissOverlayNotice()}
+            >
+              <XIcon weight="bold" />
+            </button>
+          </motion.div>
+        )}
       </motion.div>
     </div>
   );
