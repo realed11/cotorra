@@ -570,13 +570,6 @@ async showMainWindowCommand() : Promise<Result<null, string>> {
 async cancelOperation() : Promise<void> {
     await TAURI_INVOKE("cancel_operation");
 },
-/**
- * End the running recording and transcribe it: the "done" button the
- * indicator shows during a hands-free session.
- */
-async finishRecording() : Promise<void> {
-    await TAURI_INVOKE("finish_recording");
-},
 async isPortable() : Promise<boolean> {
     return await TAURI_INVOKE("is_portable");
 },
@@ -1482,7 +1475,11 @@ export type ShortcutActivation =
  */
 "hold_or_double_tap"
 export type ShortcutBinding = { id: string; name: string; description: string; default_binding: string; current_binding: string }
-export type SoundTheme = "marimba" | "pop" | "custom"
+export type SoundTheme = 
+/**
+ * The app's own sounds (`scripts/generate-sounds.py`).
+ */
+"eco" | "marimba" | "pop" | "custom"
 /**
  * Phase of the streaming overlay card, emitted to drive its UI state.
  */

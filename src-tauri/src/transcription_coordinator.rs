@@ -231,11 +231,7 @@ enum Effect {
 /// Commands processed sequentially by the coordinator thread.
 enum Command {
     Input(InputEvent),
-    Cancel {
-        recording_was_active: bool,
-    },
-    /// End the running recording and transcribe it (the indicator's button).
-    Finish,
+    Cancel { recording_was_active: bool },
     ProcessingFinished,
 }
 
@@ -619,17 +615,6 @@ impl CoordinatorState {
         }
     }
 
-    /// End the running recording as if its shortcut had been pressed again.
-    /// Nothing happens unless a recording is running.
-    fn on_finish(&mut self) -> Option<Effect> {
-        let Stage::Recording(binding_id) = &self.stage else {
-            return None;
-        };
-        let binding_id = binding_id.clone();
-        self.pending_release = None;
-        Some(self.begin_processing(binding_id.clone(), binding_id))
-    }
-
     fn on_processing_finished(&mut self) -> Option<Effect> {
         self.stage = Stage::Idle;
         self.hold = None;
@@ -758,11 +743,6 @@ impl TranscriptionCoordinator {
                                 emit_recording_phase(&app, RecordingPhase::Cancelled);
                             }
                         }
-                        Command::Finish => {
-                            if let Some(effect) = state.on_finish() {
-                                run_effect(&app, &mut state, effect);
-                            }
-                        }
                         Command::ProcessingFinished => {
                             if let Some(effect) = state.on_processing_finished() {
                                 run_effect(&app, &mut state, effect);
@@ -853,13 +833,6 @@ impl TranscriptionCoordinator {
             })
             .is_err()
         {
-            warn!("Transcription coordinator channel closed");
-        }
-    }
-
-    /// End the running recording and transcribe it, whatever started it.
-    pub fn finish_active(&self) {
-        if self.tx.send(Command::Finish).is_err() {
             warn!("Transcription coordinator channel closed");
         }
     }
@@ -1460,21 +1433,6 @@ mod tests {
         ));
         assert!(state.on_input(input(mode, false), at + held).is_none());
         state.on_deadline(at + held + RELEASE_GRACE)
-    }
-
-    #[test]
-    fn finish_ends_a_hands_free_session_and_ignores_idle() {
-        let mode = ShortcutActivation::HoldOrDoubleTap;
-        let mut state = CoordinatorState::new();
-        assert!(state.on_finish().is_none(), "nothing to finish while idle");
-
-        let t0 = Instant::now();
-        assert!(tap(&mut state, t0, ms(80)).is_none());
-        assert!(state.on_input(input(mode, true), t0 + ms(250)).is_none());
-        assert!(state.is_recording_locked());
-
-        assert!(matches!(state.on_finish(), Some(Effect::Stop { .. })));
-        assert_eq!(state.stage, Stage::Processing);
     }
 
     #[test]

@@ -97,8 +97,10 @@ const OVERLAY_TOP_OFFSET: f64 = 46.0;
 #[cfg(any(target_os = "windows", target_os = "linux"))]
 const OVERLAY_TOP_OFFSET: f64 = 4.0;
 
+// Flush with the screen edge: the pill rises out of it, and the stylesheet
+// leaves the gap below the pill once it has settled.
 #[cfg(target_os = "macos")]
-const OVERLAY_BOTTOM_OFFSET: f64 = 15.0;
+const OVERLAY_BOTTOM_OFFSET: f64 = 0.0;
 
 #[cfg(any(target_os = "windows", target_os = "linux"))]
 const OVERLAY_BOTTOM_OFFSET: f64 = 40.0;
@@ -564,6 +566,7 @@ fn show_overlay_state_on_main(app_handle: &AppHandle, state: &str) {
         // otherwise this falls through to the regular placement below.
         #[cfg(target_os = "macos")]
         if place_notch_overlay(app_handle, &overlay_window, state) {
+            emit_target_app(&overlay_window, state);
             let _ = overlay_window.emit("show-overlay", state);
             return;
         }
@@ -642,7 +645,16 @@ fn show_overlay_state_on_main(app_handle: &AppHandle, state: &str) {
             );
         }
 
+        emit_target_app(&overlay_window, state);
         let _ = overlay_window.emit("show-overlay", state);
+    }
+}
+
+/// Tells the indicator which app the dictation will go into, at the start of
+/// each recording. Later states of the session keep showing it.
+fn emit_target_app(overlay_window: &tauri::webview::WebviewWindow, state: &str) {
+    if state == "recording" || state == "streaming" {
+        let _ = overlay_window.emit("overlay-app", crate::frontmost_app::current());
     }
 }
 
@@ -852,7 +864,7 @@ fn place_notch_overlay(
 
     let _ = overlay_window.emit("overlay-notch", Some(layout.geometry));
     overlay_notch::set_window_frame(ns_window, layout.window);
-    overlay_notch::update_mouse_passthrough(ns_window, &layout.cancel_hit);
+    overlay_notch::make_click_through(ns_window);
     let _ = overlay_window.show();
 
     let Ok(mut session) = NOTCH_SESSION.lock() else {
@@ -907,12 +919,12 @@ fn track_notch_overlay(app_handle: &AppHandle, id: u64) {
 
     match overlay_notch::layout_for_window_screen(mtm, &session.layout.window) {
         Some(layout) if layout == session.layout => {
-            overlay_notch::update_mouse_passthrough(ns_window, &layout.cancel_hit);
+            overlay_notch::make_click_through(ns_window);
         }
         Some(layout) => {
             let _ = overlay_window.emit("overlay-notch", Some(layout.geometry));
             overlay_notch::set_window_frame(ns_window, layout.window);
-            overlay_notch::update_mouse_passthrough(ns_window, &layout.cancel_hit);
+            overlay_notch::make_click_through(ns_window);
             if let Ok(mut current) = NOTCH_SESSION.lock() {
                 if let Some(current) = current.as_mut().filter(|s| s.tracker == id) {
                     current.layout = layout;

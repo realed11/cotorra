@@ -18,8 +18,10 @@ use objc2_app_kit::{NSEvent, NSScreen, NSWindow};
 use objc2_foundation::{NSPoint, NSRect, NSSize};
 use serde::Serialize;
 
-/// How far the indicator extends past each side of the camera housing.
-pub const SIDE_WIDTH: f64 = 107.5;
+/// How far the indicator can extend past each side of the camera housing: the
+/// width of a side in a hands-free session. The stylesheet opens it less than
+/// this for a plain dictation.
+pub const SIDE_WIDTH: f64 = 72.0;
 /// Concave "ear" that blends each top corner into the menu bar.
 pub const EAR_WIDTH: f64 = 16.0;
 /// Room below the notch that the body grows into to show a notice.
@@ -74,10 +76,6 @@ pub struct NotchGeometry {
 pub struct NotchLayout {
     /// Overlay panel frame.
     pub window: Rect,
-    /// Area where the panel accepts clicks: the side right of the camera
-    /// housing, where the hands-free buttons sit. Everywhere else clicks fall
-    /// through to the menu bar.
-    pub cancel_hit: Rect,
     pub geometry: NotchGeometry,
 }
 
@@ -108,16 +106,8 @@ pub fn layout_for_screen(
         height: height + DROP_HEIGHT,
     };
 
-    let cancel_hit = Rect {
-        x: notch_left + notch_width,
-        y: top - height,
-        width: SIDE_WIDTH,
-        height,
-    };
-
     Some(NotchLayout {
         window,
-        cancel_hit,
         geometry: NotchGeometry {
             notch_width,
             height,
@@ -168,13 +158,10 @@ pub fn set_window_frame(ns_window: &NSWindow, frame: Rect) {
     ns_window.setFrame_display(frame.to_ns(), true);
 }
 
-/// Lets clicks fall through to the menu bar everywhere except the cancel button.
-pub fn update_mouse_passthrough(ns_window: &NSWindow, cancel_hit: &Rect) {
-    let mouse = NSEvent::mouseLocation();
-    let ignore = !cancel_hit.contains(mouse.x, mouse.y);
-    if ns_window.ignoresMouseEvents() != ignore {
-        log::debug!("notch overlay click-through: {ignore}");
-        ns_window.setIgnoresMouseEvents(ignore);
+/// The indicator only shows state: every click falls through to the menu bar.
+pub fn make_click_through(ns_window: &NSWindow) {
+    if !ns_window.ignoresMouseEvents() {
+        ns_window.setIgnoresMouseEvents(true);
     }
 }
 
@@ -235,24 +222,5 @@ mod tests {
         assert_eq!(layout.geometry.notch_width, 185.0);
         assert_eq!(layout.window.y, -200.0 + 982.0 - 32.0 - DROP_HEIGHT);
         assert_eq!(layout.window.x, 3440.0 + 664.0 - SIDE_WIDTH - EAR_WIDTH);
-    }
-
-    #[test]
-    fn click_area_is_the_right_side_of_the_notch() {
-        let layout = layout_for_screen(
-            rect(0.0, 0.0, 1512.0, 982.0),
-            32.0,
-            rect(0.0, 950.0, 664.0, 32.0),
-            rect(849.0, 950.0, 663.0, 32.0),
-        )
-        .unwrap();
-
-        let notch_right = 664.0 + 185.0;
-        let body_right = layout.window.x + layout.window.width - EAR_WIDTH;
-        assert_eq!(layout.cancel_hit.x, notch_right);
-        assert_eq!(layout.cancel_hit.x + layout.cancel_hit.width, body_right);
-        // Only the notch row takes clicks, never the notice area below it.
-        assert_eq!(layout.cancel_hit.y, 982.0 - 32.0);
-        assert_eq!(layout.cancel_hit.height, 32.0);
     }
 }
