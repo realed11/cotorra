@@ -11,6 +11,7 @@ pub mod cli;
 mod clipboard;
 mod commands;
 mod context;
+mod dictate_cli;
 pub mod engine_supervisor;
 #[cfg(target_os = "macos")]
 mod frontmost_app;
@@ -921,8 +922,10 @@ pub fn run(cli_args: CliArgs) {
 
     // The headless path must run as its own instance (see the single-instance
     // note below), not forward to an already-running app.
-    let headless_mode =
-        cli_args.transcribe_file.is_some() || cli_args.list_devices || cli_args.list_models;
+    let headless_mode = cli_args.transcribe_file.is_some()
+        || cli_args.dictate_file.is_some()
+        || cli_args.list_devices
+        || cli_args.list_models;
 
     #[allow(unused_mut)]
     let mut builder = tauri::Builder::default()
@@ -1070,10 +1073,25 @@ pub fn run(cli_args: CliArgs) {
                 app_handle.manage(model_manager);
                 app_handle.manage(transcription_manager);
 
+                if cli_args.dictate_file.is_some() {
+                    match cleanup::CleanupManager::new(&app_handle) {
+                        Ok(cleanup_manager) => {
+                            app_handle.manage(Arc::new(cleanup_manager));
+                        }
+                        Err(e) => log::error!("Local cleanup is unavailable: {e:#}"),
+                    }
+                }
+
                 let handle = app_handle.clone();
                 let args = cli_args.clone();
                 std::thread::spawn(move || {
-                    let code = run_headless_guarded(|| run_headless_transcription(&handle, &args));
+                    let code = run_headless_guarded(|| match &args.dictate_file {
+                        Some(wav) => dictate_cli::run(&handle, wav, &args),
+                        None => run_headless_transcription(&handle, &args),
+                    });
+                    if let Some(cleanup) = handle.try_state::<Arc<cleanup::CleanupManager>>() {
+                        cleanup.shutdown();
+                    }
                     // Drop the loaded engine before exit so its transcription
                     // worker is told to shut down cleanly.
                     if let Some(tm) = handle.try_state::<Arc<TranscriptionManager>>() {

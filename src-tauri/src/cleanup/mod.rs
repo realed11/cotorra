@@ -13,9 +13,11 @@
 //! - [`server`]: the `llama-server` sidecar that runs one.
 //! - [`prompt`]: what the model is told.
 //! - [`guard`]: which transcripts skip the model, and which replies are kept.
-//! - [`split`]: where a long dictation is cut to be cleaned in pieces.
+//! - [`split`]: where a dictation is cut to be cleaned in pieces.
+//! - [`ahead`]: pieces cleaned while the speaker is still talking.
 //! - [`apps`]: which kind of writing an app is for.
 
+pub mod ahead;
 pub mod apps;
 pub mod cli;
 pub mod guard;
@@ -240,6 +242,56 @@ pub async fn clean(
     }
 }
 
+/// The language a dictation is cleaned in: the one it was transcribed in,
+/// or else the one its text reads as.
+pub(crate) fn dictation_language(
+    settings: &AppSettings,
+    transcript: &str,
+    language: Option<&str>,
+) -> Option<String> {
+    language.map(str::to_string).or_else(|| {
+        crate::audio_toolkit::detect_output_language(transcript, &settings.spoken_languages)
+    })
+}
+
+/// For each [`Piece::Text`] of `pieces`, the terms of `dictionary` it may
+/// hold (see [`vocabulary_for`]): a piece is told only about its own words.
+fn piece_vocabularies(pieces: &[Piece<'_>], dictionary: &[String]) -> Vec<Vec<String>> {
+    pieces
+        .iter()
+        .filter_map(|piece| match piece {
+            Piece::Text(text) => Some(vocabulary_for(text, dictionary)),
+            Piece::Gap(_) => None,
+        })
+        .collect()
+}
+
+/// The prompt of each [`Piece::Text`] of `pieces`, cut from `input`: its own
+/// text and dictionary terms (`vocabularies`, from [`piece_vocabularies`]),
+/// and the text before the cursor for the first piece only, which is the
+/// one that continues it.
+fn piece_inputs<'a>(
+    input: &PromptInput<'a>,
+    pieces: &[Piece<'a>],
+    vocabularies: &'a [Vec<String>],
+) -> Vec<PromptInput<'a>> {
+    pieces
+        .iter()
+        .filter_map(|piece| match piece {
+            Piece::Text(text) => Some(*text),
+            Piece::Gap(_) => None,
+        })
+        .zip(vocabularies)
+        .enumerate()
+        .map(|(i, (text, vocabulary))| PromptInput {
+            text,
+            before: input.before.filter(|_| i == 0),
+            vocabulary,
+            ..input.clone()
+        })
+        .collect()
+}
+
 /// How long the cleanup of `text` may take once the model is loaded. Two
 /// seconds, as for a sentence, plus time for the length: the model writes
 /// about 50 tokens a second on one request and about 140 on four at once,
@@ -264,6 +316,9 @@ pub fn needs_model(text: &str) -> bool {
 
 /// Cleans a dictation of any length: cut into pieces (see [`split`]), all
 /// cleaned at once by the server's slots, and joined back together.
+/// `input.vocabulary` is the user's whole dictionary: each piece is told
+/// only the terms it may hold. A piece already cleaned by `ahead` with the
+/// same prompt takes that reply.
 ///
 /// The wait is bounded twice. A model still loading (the first dictation
 /// after the server went idle) is waited for up to [`LOAD_WAIT`]; then the
@@ -277,11 +332,12 @@ pub async fn clean_text(
     launch: Launch,
     format: PromptFormat,
     input: &PromptInput<'_>,
+    ahead: Option<&ahead::WorkAhead>,
 ) -> CleanupOutcome {
     if input.text.chars().count() > MAX_DICTATION_CHARS {
         return CleanupOutcome::Skipped(Skip::Transcript(guard::SkipReason::TooLong));
     }
-    let pieces = split::pieces(input.text);
+    let pieces = release_pieces(input, ahead);
     let asked: Vec<&str> = pieces
         .iter()
         .filter_map(|piece| match piece {
@@ -310,23 +366,129 @@ pub async fn clean_text(
     if pieces.len() > 1 {
         debug!("Cleanup in {} pieces, deadline {deadline:?}", asked.len());
     }
-    let mut first_text = true;
-    let requests = pieces.iter().filter_map(|piece| {
-        let Piece::Text(text) = *piece else {
-            return None;
-        };
-        let piece_input = PromptInput {
-            text,
-            // Only the first piece continues what is before the cursor.
-            before: input.before.filter(|_| first_text),
-            ..input.clone()
-        };
-        first_text = false;
-        let launch = launch.clone();
-        Some(async move { clean(server, launch, format, &piece_input, deadline).await })
-    });
+    let vocabularies = piece_vocabularies(&pieces, input.vocabulary);
+    let ahead_hits = std::sync::atomic::AtomicUsize::new(0);
+    let requests = piece_inputs(input, &pieces, &vocabularies)
+        .into_iter()
+        .map(|piece_input| {
+            let launch = launch.clone();
+            let ahead_hits = &ahead_hits;
+            async move {
+                if let Some(ahead) = ahead {
+                    if let Some(outcome) = ahead.take(&piece_input, deadline).await {
+                        ahead_hits.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                        return outcome;
+                    }
+                }
+                clean(server, launch, format, &piece_input, deadline).await
+            }
+        });
     let outcomes = join_all(requests).await;
+    if ahead.is_some() {
+        debug!(
+            "Cleanup: {} of {} pieces were cleaned while the speaker talked",
+            ahead_hits.into_inner(),
+            asked.len()
+        );
+    }
     assemble(&pieces, outcomes)
+}
+
+/// The pieces a dictation is cleaned in once the key is up: those cleaned
+/// ahead as they were, and the text between them cut into few pieces of
+/// similar length ([`split::balanced`]), which keep more context and fit the
+/// server's slots. Without `ahead`, every line is cut as [`split::balanced`]
+/// cuts it.
+fn release_pieces<'a>(input: &PromptInput<'a>, ahead: Option<&ahead::WorkAhead>) -> Vec<Piece<'a>> {
+    match ahead {
+        Some(ahead) => around_cleaned(
+            input,
+            |piece| ahead.cleaned_head(piece),
+            |piece| ahead.has(piece),
+        ),
+        None => split::balanced(input.text),
+    }
+}
+
+/// [`release_pieces`] around what was cleaned ahead: `cleaned_head` is
+/// [`ahead::WorkAhead::cleaned_head`], `was_cleaned` whether a piece's prompt
+/// was sent ahead.
+fn around_cleaned<'a>(
+    input: &PromptInput<'a>,
+    cleaned_head: impl Fn(&str) -> Option<usize>,
+    was_cleaned: impl Fn(&PromptInput<'_>) -> bool,
+) -> Vec<Piece<'a>> {
+    let text = input.text;
+    let pieces = with_cleaned_heads(split::pieces(text), cleaned_head);
+    let vocabularies = piece_vocabularies(&pieces, input.vocabulary);
+    let cleaned_ahead: Vec<bool> = piece_inputs(input, &pieces, &vocabularies)
+        .iter()
+        .map(&was_cleaned)
+        .collect();
+    // Where `part`, a slice of `text`, starts in it.
+    let offset = |part: &str| part.as_ptr() as usize - text.as_ptr() as usize;
+
+    let mut found = Vec::new();
+    // The text not cleaned ahead since the last piece that was, and the
+    // sentence gap that may separate it from the next piece cleaned ahead.
+    let mut run: Option<(usize, usize)> = None;
+    let mut gap_after_run: Option<&'a str> = None;
+    let flush = |run: &mut Option<(usize, usize)>, found: &mut Vec<Piece<'a>>| {
+        if let Some((start, end)) = run.take() {
+            found.extend(split::balanced(&text[start..end]));
+        }
+    };
+    let mut texts = 0;
+    for piece in pieces {
+        match piece {
+            Piece::Text(part) => {
+                let was_cleaned = cleaned_ahead[texts];
+                texts += 1;
+                let (start, end) = (offset(part), offset(part) + part.len());
+                if was_cleaned {
+                    flush(&mut run, &mut found);
+                    found.extend(gap_after_run.take().map(Piece::Gap));
+                    found.push(piece);
+                } else {
+                    gap_after_run = None;
+                    run = Some((run.map_or(start, |(start, _)| start), end));
+                }
+            }
+            Piece::Gap(gap) if run.is_some() && !gap.contains('\n') => {
+                gap_after_run = Some(gap);
+            }
+            gap => {
+                flush(&mut run, &mut found);
+                found.extend(gap_after_run.take().map(Piece::Gap));
+                found.push(gap);
+            }
+        }
+    }
+    flush(&mut run, &mut found);
+    found.extend(gap_after_run.map(Piece::Gap));
+    found
+}
+
+/// `pieces`, with a piece that grew after a part of it was cleaned ahead
+/// cut where that part ends, if it ends a sentence: the speaker paused
+/// there, and only what they said after is left to clean.
+fn with_cleaned_heads<'a>(
+    pieces: Vec<Piece<'a>>,
+    cleaned_head: impl Fn(&str) -> Option<usize>,
+) -> Vec<Piece<'a>> {
+    let mut cut = Vec::with_capacity(pieces.len());
+    for piece in pieces {
+        match piece {
+            Piece::Text(text) => {
+                match cleaned_head(text).and_then(|head| split::cut_after(text, head)) {
+                    Some(parts) => cut.extend(parts),
+                    None => cut.push(piece),
+                }
+            }
+            gap => cut.push(gap),
+        }
+    }
+    cut
 }
 
 /// Puts the cleaned pieces back together with the gaps between them.
@@ -484,7 +646,7 @@ pub struct CapturedContext {
 /// The context read when a recording started, for the cleanup that follows
 /// it. `generation` keeps a slow read of an earlier recording out.
 #[derive(Default)]
-struct ContextSlot {
+pub(crate) struct ContextSlot {
     generation: u64,
     context: Option<DictationContext>,
     /// How long the read took; set even when no app was in front.
@@ -496,7 +658,9 @@ pub struct CleanupManager {
     server: Arc<LlamaServer>,
     models_dir: PathBuf,
     downloads: Mutex<HashMap<CleanupModelId, CancellationToken>>,
-    context: Mutex<ContextSlot>,
+    context: Arc<Mutex<ContextSlot>>,
+    /// The current recording's pieces cleaned ahead.
+    ahead: Mutex<Option<Arc<ahead::WorkAhead>>>,
 }
 
 impl CleanupManager {
@@ -509,7 +673,8 @@ impl CleanupManager {
             server: LlamaServer::new()?,
             models_dir,
             downloads: Mutex::new(HashMap::new()),
-            context: Mutex::new(ContextSlot::default()),
+            context: Arc::new(Mutex::new(ContextSlot::default())),
+            ahead: Mutex::new(None),
         })
     }
 
@@ -521,6 +686,10 @@ impl CleanupManager {
 
     fn context(&self) -> MutexGuard<'_, ContextSlot> {
         self.context.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn ahead(&self) -> MutexGuard<'_, Option<Arc<ahead::WorkAhead>>> {
+        self.ahead.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     fn launch(&self, model: &CleanupModel) -> Result<Launch> {
@@ -555,8 +724,10 @@ impl CleanupManager {
     }
 
     /// Call when a recording starts: reads the context and, with
-    /// `warm_model`, loads the cleanup model, while the user is still
-    /// speaking, so neither is waited for afterwards. Returns at once.
+    /// `warm_model`, loads the cleanup model and gets ready to clean pieces
+    /// of the dictation while the user is still speaking (see
+    /// [`Self::work_ahead`]), so none of it is waited for afterwards.
+    /// Returns at once.
     ///
     /// The context is read whether or not the cleanup will run: the rules
     /// that join a dictation to the text before the cursor need it too.
@@ -569,6 +740,7 @@ impl CleanupManager {
             slot.generation
         };
         let settings = get_settings(&self.app);
+        self.discard_work_ahead();
 
         if settings.cleanup_use_context {
             let manager = Arc::clone(self);
@@ -603,10 +775,49 @@ impl CleanupManager {
             }
         }
 
-        if !warm_model {
-            return;
+        if warm_model {
+            self.warm_model(&settings);
+            if let Ok(model) = self.usable_model(&settings) {
+                match self.launch(model) {
+                    Ok(launch) => {
+                        *self.ahead() = Some(Arc::new(ahead::WorkAhead::new(
+                            self.app.clone(),
+                            Arc::clone(&self.server),
+                            launch,
+                            model.format,
+                            Arc::clone(&self.context),
+                            generation,
+                        )))
+                    }
+                    Err(e) => warn!("Cleanup will not work ahead: {e:#}"),
+                }
+            }
         }
-        let Ok(model) = self.usable_model(&settings) else {
+    }
+
+    /// The recording's pieces cleaned ahead, to offer it the transcript as
+    /// it grows. `None` when the cleanup will not run for it.
+    pub fn work_ahead(&self) -> Option<Arc<ahead::WorkAhead>> {
+        self.ahead().clone()
+    }
+
+    /// The recording's pieces cleaned ahead, for its cleanup once it ended.
+    /// Takes them: a second call gets nothing.
+    pub fn take_work_ahead(&self) -> Option<Arc<ahead::WorkAhead>> {
+        self.ahead().take()
+    }
+
+    /// Drops whatever was cleaned ahead for the recording: it was cancelled.
+    pub fn discard_work_ahead(&self) {
+        if let Some(ahead) = self.ahead().take() {
+            ahead.close();
+        }
+    }
+
+    /// Loads the cleanup model in the background, when it is enabled and
+    /// downloaded. Returns at once.
+    pub fn warm_model(self: &Arc<Self>, settings: &AppSettings) {
+        let Ok(model) = self.usable_model(settings) else {
             return;
         };
         let manager = Arc::clone(self);
@@ -637,18 +848,29 @@ impl CleanupManager {
 
     /// Cleans the dictation that just ended, with the `context` read when
     /// its recording started. `language` is the code the speech model ran
-    /// in, when it had one.
+    /// in, when it had one. `ahead` holds its pieces cleaned while it was
+    /// spoken, and is closed once done.
     pub async fn clean_dictation(
         &self,
         settings: &AppSettings,
         transcript: &str,
         language: Option<&str>,
         context: &CapturedContext,
+        ahead: Option<&ahead::WorkAhead>,
     ) -> CleanupReport {
         let started = Instant::now();
         let outcome = self
-            .clean_with_context(settings, transcript, language, context.context.as_ref())
+            .clean_with_context(
+                settings,
+                transcript,
+                language,
+                context.context.as_ref(),
+                ahead,
+            )
             .await;
+        if let Some(ahead) = ahead {
+            ahead.close();
+        }
         CleanupReport {
             outcome,
             context_read: context.read_in,
@@ -662,6 +884,7 @@ impl CleanupManager {
         transcript: &str,
         language: Option<&str>,
         context: Option<&DictationContext>,
+        ahead: Option<&ahead::WorkAhead>,
     ) -> CleanupOutcome {
         let model = match self.usable_model(settings) {
             Ok(model) => model,
@@ -673,20 +896,18 @@ impl CleanupManager {
         };
         // A speech model that detects the language itself does not say which
         // one it heard, so read it off the text.
-        let language = language.map(str::to_string).or_else(|| {
-            crate::audio_toolkit::detect_output_language(transcript, &settings.spoken_languages)
-        });
-        let vocabulary = vocabulary_for(transcript, &settings.custom_words);
+        let language = dictation_language(settings, transcript, language);
+        // Each piece is told the dictionary terms it may hold.
         let input = prompt_input(
             transcript,
             language.as_deref(),
             context,
             settings,
-            &vocabulary,
+            &settings.custom_words,
         );
 
         let started = Instant::now();
-        let outcome = clean_text(&self.server, launch, model.format, &input).await;
+        let outcome = clean_text(&self.server, launch, model.format, &input, ahead).await;
         match &outcome {
             CleanupOutcome::Cleaned(_) => {
                 info!("Cleanup with {} took {:?}", model.name, started.elapsed())
@@ -905,6 +1126,87 @@ mod tests {
         );
     }
 
+    #[test]
+    fn each_piece_is_told_only_its_own_terms_and_only_the_first_what_is_before() {
+        let dictionary = vec!["Supabase".to_string(), "Plumify".to_string()];
+        let text = "Hoy he subido la migración a supa base y la he probado con calma en local. Mañana se lo enseño al equipo de plumi fai para que lo revisen.";
+        let input = PromptInput {
+            text,
+            language: Some("es"),
+            vocabulary: &dictionary,
+            before: Some("Hola"),
+            ..PromptInput::default()
+        };
+        let pieces = [
+            Piece::Text(&text[..75]),
+            Piece::Gap(" "),
+            Piece::Text(&text[76..]),
+        ];
+        let vocabularies = piece_vocabularies(&pieces, &dictionary);
+        let inputs = piece_inputs(&input, &pieces, &vocabularies);
+        assert_eq!(inputs.len(), 2);
+        assert_eq!(inputs[0].vocabulary, ["Supabase".to_string()]);
+        assert_eq!(inputs[1].vocabulary, ["Plumify".to_string()]);
+        assert_eq!(inputs[0].before, Some("Hola"));
+        assert_eq!(inputs[1].before, None);
+        assert!(inputs.iter().all(|input| input.language == Some("es")));
+    }
+
+    #[test]
+    fn after_the_release_what_was_not_cleaned_ahead_is_cut_into_few_pieces() {
+        let sentence = |n: usize| {
+            let mut words = vec!["palabra"; n];
+            words[0] = "Esta";
+            format!("{}.", words.join(" "))
+        };
+        // Four pieces of 30 words as it was spoken.
+        let text = [sentence(30), sentence(31), sentence(32), sentence(33)].join(" ");
+        let input = PromptInput {
+            text: &text,
+            ..PromptInput::default()
+        };
+        let sizes = |pieces: &[Piece]| -> Vec<usize> {
+            pieces
+                .iter()
+                .filter_map(|piece| match piece {
+                    Piece::Text(text) => Some(text.split_whitespace().count()),
+                    Piece::Gap(_) => None,
+                })
+                .collect()
+        };
+        let joined = |pieces: &[Piece]| -> String {
+            pieces
+                .iter()
+                .map(|piece| match piece {
+                    Piece::Text(text) | Piece::Gap(text) => *text,
+                })
+                .collect()
+        };
+        // Nothing cleaned ahead: as without working ahead.
+        assert_eq!(
+            around_cleaned(&input, |_| None, |_| false),
+            split::balanced(&text)
+        );
+        // The first two were: the other two are one piece.
+        let cleaned = [sentence(30), sentence(31)];
+        let found = around_cleaned(
+            &input,
+            |_| None,
+            |piece| cleaned.iter().any(|text| text == piece.text),
+        );
+        assert_eq!(joined(&found), text);
+        assert_eq!(sizes(&found), [30, 31, 65]);
+        // The middle two were.
+        let cleaned = [sentence(31), sentence(32)];
+        let found = around_cleaned(
+            &input,
+            |_| None,
+            |piece| cleaned.iter().any(|text| text == piece.text),
+        );
+        assert_eq!(joined(&found), text);
+        assert_eq!(sizes(&found), [30, 31, 32, 33]);
+    }
+
     fn cleaned(text: &str) -> CleanupOutcome {
         CleanupOutcome::Cleaned(text.to_string())
     }
@@ -1029,8 +1331,13 @@ mod tests {
             text: "Eh, bueno, nos vemos mañana a las diez en la oficina.",
             ..PromptInput::default()
         };
-        let outcome =
-            tauri::async_runtime::block_on(clean_text(&server, launch, PromptFormat::Chat, &input));
+        let outcome = tauri::async_runtime::block_on(clean_text(
+            &server,
+            launch,
+            PromptFormat::Chat,
+            &input,
+            None,
+        ));
         assert!(
             matches!(outcome, CleanupOutcome::Fallback(Fallback::Server(_))),
             "{outcome:?}"
@@ -1051,7 +1358,13 @@ mod tests {
             ..PromptInput::default()
         };
         assert_eq!(
-            tauri::async_runtime::block_on(clean_text(&server, launch, PromptFormat::Chat, &input)),
+            tauri::async_runtime::block_on(clean_text(
+                &server,
+                launch,
+                PromptFormat::Chat,
+                &input,
+                None
+            )),
             CleanupOutcome::Skipped(Skip::Transcript(guard::SkipReason::TooLong))
         );
         // Nothing was started for it.
@@ -1184,6 +1497,7 @@ mod tests {
                 launch.clone(),
                 model.format,
                 &input,
+                None,
             ));
             let cleaned = match &outcome {
                 CleanupOutcome::Cleaned(cleaned) => cleaned.as_str(),
@@ -1285,6 +1599,7 @@ mod tests {
                 launch.clone(),
                 model.format,
                 &input,
+                None,
             ));
             let took = started.elapsed();
             let cleaned = match &outcome {

@@ -187,7 +187,7 @@ fn transcribe_and_clean(
             utils::show_processing_overlay(app);
         }
         let report = tauri::async_runtime::block_on(
-            cleanup.clean_dictation(&settings, &spoken, None, &context),
+            cleanup.clean_dictation(&settings, &spoken, None, &context, None),
         );
         if let CleanupOutcome::Cleaned(text) = report.outcome {
             cleaned = Some(text);
