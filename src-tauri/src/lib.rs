@@ -22,6 +22,7 @@ mod learning;
 mod llm_client;
 mod managers;
 mod memory;
+mod mic_monitor;
 mod notices;
 mod output_rules;
 mod overlay;
@@ -242,6 +243,7 @@ fn initialize_core_logic(app_handle: &AppHandle) {
         Err(e) => log::error!("Local cleanup is unavailable: {e:#}"),
     }
     app_handle.manage(tray::TrayState::new());
+    app_handle.manage(mic_monitor::MicMonitor::default());
     app_handle.manage(TranscriptionJobManager::new(app_handle));
 
     // Note: Shortcuts are NOT initialized here.
@@ -836,6 +838,10 @@ pub fn run(cli_args: CliArgs) {
             commands::audio::get_microphone_mode,
             commands::audio::get_windows_microphone_permission_status,
             commands::audio::open_microphone_privacy_settings,
+            commands::audio::open_accessibility_settings,
+            commands::audio::open_keyboard_settings,
+            commands::audio::start_mic_monitor,
+            commands::audio::stop_mic_monitor,
             commands::audio::get_available_microphones,
             commands::audio::set_selected_microphone,
             commands::audio::get_selected_microphone,

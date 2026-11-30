@@ -1,6 +1,7 @@
 use crate::audio_feedback;
 use crate::audio_toolkit::audio::list_output_devices;
 use crate::managers::audio::{AudioRecordingManager, MicrophoneMode};
+use crate::mic_monitor::MicMonitor;
 use crate::settings::{get_settings, write_settings};
 use log::warn;
 use serde::{Deserialize, Serialize};
@@ -135,36 +136,52 @@ pub fn get_windows_microphone_permission_status() -> WindowsMicrophonePermission
     }
 }
 
+/// Opens a pane of System Settings by its URL.
+fn open_system_settings(pane: &str) -> Result<(), String> {
+    std::process::Command::new("open")
+        .arg(format!("x-apple.systempreferences:{pane}"))
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| format!("Failed to open System Settings: {e}"))
+}
+
 #[tauri::command]
 #[specta::specta]
 pub fn open_microphone_privacy_settings() -> Result<(), String> {
-    #[cfg(target_os = "windows")]
-    {
-        use std::process::Command;
-        Command::new("cmd")
-            .args(["/C", "start", "", "ms-settings:privacy-microphone"])
-            .spawn()
-            .map_err(|e| format!("Failed to open Windows microphone privacy settings: {}", e))?;
-        return Ok(());
-    }
+    open_system_settings("com.apple.preference.security?Privacy_Microphone")
+}
 
-    #[cfg(target_os = "macos")]
-    {
-        use std::process::Command;
-        Command::new("open")
-            .arg("x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone")
-            .spawn()
-            .map_err(|e| format!("Failed to open macOS microphone privacy settings: {}", e))?;
-        Ok(())
-    }
+/// Privacy & Security → Accessibility, where the app is switched on.
+#[tauri::command]
+#[specta::specta]
+pub fn open_accessibility_settings() -> Result<(), String> {
+    open_system_settings("com.apple.preference.security?Privacy_Accessibility")
+}
 
-    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
-    {
-        Err(
-            "Opening microphone privacy settings is only supported on Windows and macOS"
-                .to_string(),
-        )
-    }
+/// Keyboard, where "Press 🌐 key to" is set.
+#[tauri::command]
+#[specta::specta]
+pub fn open_keyboard_settings() -> Result<(), String> {
+    open_system_settings("com.apple.Keyboard-Settings.extension")
+}
+
+/// Starts the main window's microphone meter (`mic_monitor`) and returns the
+/// name of the device it listens to.
+#[tauri::command]
+#[specta::specta]
+pub async fn start_mic_monitor(app: AppHandle) -> Result<String, String> {
+    // Opening a device blocks on CoreAudio; keep it off the main run loop.
+    tokio::task::spawn_blocking(move || app.state::<MicMonitor>().start(&app))
+        .await
+        .map_err(|e| format!("audio task join failed: {e}"))?
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn stop_mic_monitor(app: AppHandle) -> Result<(), String> {
+    tokio::task::spawn_blocking(move || app.state::<MicMonitor>().stop())
+        .await
+        .map_err(|e| format!("audio task join failed: {e}"))
 }
 
 #[tauri::command]
