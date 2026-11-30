@@ -1,6 +1,6 @@
 use crate::cleanup::apps::AppCategory;
 use crate::cleanup::{CleanupManager, CleanupModelInfo};
-use crate::settings::{get_settings, write_settings, CleanupModelId, CleanupTone};
+use crate::settings::{get_settings, write_settings, CleanupModelId, CleanupTone, ExcludedApp};
 use log::error;
 use std::sync::Arc;
 use tauri::{AppHandle, State};
@@ -78,6 +78,33 @@ pub fn change_cleanup_use_context_setting(app: AppHandle, enabled: bool) -> Resu
     settings.cleanup_use_context = enabled;
     write_settings(&app, settings);
     Ok(())
+}
+
+/// The apps whose content the context never reads.
+#[tauri::command]
+#[specta::specta]
+pub fn change_context_excluded_apps_setting(
+    app: AppHandle,
+    apps: Vec<ExcludedApp>,
+) -> Result<(), String> {
+    let mut settings = get_settings(&app);
+    let mut apps = apps;
+    apps.dedup_by(|a, b| a.bundle_id.eq_ignore_ascii_case(&b.bundle_id));
+    settings.context_excluded_apps = apps;
+    write_settings(&app, settings);
+    Ok(())
+}
+
+/// The apps open now, for the user to pick one to exclude from the context.
+#[tauri::command]
+#[specta::specta]
+pub async fn get_running_apps(app: AppHandle) -> Result<Vec<ExcludedApp>, String> {
+    let (sender, receiver) = tokio::sync::oneshot::channel();
+    app.run_on_main_thread(move || {
+        let _ = sender.send(crate::context::running_apps());
+    })
+    .map_err(|e| e.to_string())?;
+    receiver.await.map_err(|e| e.to_string())
 }
 
 #[tauri::command]

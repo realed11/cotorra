@@ -13,6 +13,7 @@ import type {
   VadBackend,
   LanguageDetectionMode,
   CleanupModelId,
+  ExcludedApp,
 } from "@/bindings";
 import { commands } from "@/bindings";
 import { notify } from "@/stores/noticeStore";
@@ -232,6 +233,8 @@ const settingUpdaters: {
     commands.changeCleanupModelSetting(value as CleanupModelId),
   cleanup_use_context: (value) =>
     commands.changeCleanupUseContextSetting(value as boolean),
+  context_excluded_apps: (value) =>
+    commands.changeContextExcludedAppsSetting(value as ExcludedApp[]),
   learn_from_corrections: (value) =>
     commands.changeLearnFromCorrectionsSetting(value as boolean),
 };

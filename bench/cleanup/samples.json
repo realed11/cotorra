@@ -310,5 +310,23 @@
     "expected": "De las tres opciones que nos dieron, la segunda es la más barata.",
     "must_contain": ["las tres opciones|las 3 opciones"],
     "must_not_contain": ["las 3:"]
+  },
+  {
+    "id": "es-screen-names",
+    "lang": "es",
+    "names": ["Ainhoa", "Martín", "Londres", "Presupuesto"],
+    "text": "Eh, le he pasado el informe a aina hoa y se lo mando también a Marta mañana.",
+    "expected": "Le he pasado el informe a Ainhoa y se lo mando también a Marta mañana.",
+    "must_contain": ["Ainhoa", "Marta"],
+    "must_not_contain": ["aina hoa", "Martín"]
+  },
+  {
+    "id": "en-screen-names",
+    "lang": "en",
+    "names": ["GitHub", "Siobhan", "Dublin"],
+    "text": "Um, I pushed the fix to git hub and told shiv on about it this morning.",
+    "expected": "I pushed the fix to GitHub and told Siobhan about it this morning.",
+    "must_contain": ["GitHub", "Siobhan"],
+    "must_not_contain": ["git hub", "Dublin"]
   }
 ]

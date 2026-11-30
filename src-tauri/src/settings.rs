@@ -398,6 +398,14 @@ pub enum CleanupTone {
     VeryCasual,
 }
 
+/// An app the user keeps out of the dictation's context.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, Type)]
+pub struct ExcludedApp {
+    pub bundle_id: String,
+    /// As the app names itself, for the settings list.
+    pub name: String,
+}
+
 /// The tone for each app category (see `cleanup::apps`).
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Type)]
 #[serde(default)]
@@ -618,6 +626,10 @@ pub struct AppSettings {
     pub cleanup_use_context: bool,
     #[serde(default)]
     pub cleanup_tones: CleanupTones,
+    /// Apps whose content the context never reads: only their name is used
+    /// (see `context::is_excluded`, which adds the password managers).
+    #[serde(default)]
+    pub context_excluded_apps: Vec<ExcludedApp>,
     /// Phrases the user says that stand for a longer text.
     #[serde(default)]
     pub text_shortcuts: Vec<crate::text_shortcuts::TextShortcut>,
@@ -1120,6 +1132,7 @@ pub fn get_default_settings() -> AppSettings {
         cleanup_model: default_cleanup_model(),
         cleanup_use_context: default_cleanup_use_context(),
         cleanup_tones: CleanupTones::default(),
+        context_excluded_apps: Vec::new(),
         text_shortcuts: Vec::new(),
         dictionary_corrections: Vec::new(),
         voice_press_enter: false,

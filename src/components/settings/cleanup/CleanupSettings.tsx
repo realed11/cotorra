@@ -16,6 +16,7 @@ import { ProgressRing } from "../../shared/ProgressRing";
 import { useSettings } from "../../../hooks/useSettings";
 import { notify } from "@/stores/noticeStore";
 import { BYTES_PER_MB, formatModelSize } from "@/lib/utils/format";
+import { ExcludedApps } from "./ExcludedApps";
 
 type ProgressByModel = Partial<Record<CleanupModelId, CleanupDownloadProgress>>;
 
@@ -242,6 +243,8 @@ export const CleanupSettings: React.FC = () => {
           grouped={true}
         />
       </SettingsGroup>
+
+      {useContext && <ExcludedApps disabled={!useContext} />}
 
       <SettingsGroup
         title={t("cleanup.model.title")}

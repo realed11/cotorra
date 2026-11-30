@@ -78,6 +78,9 @@ fn follow(app: &AppHandle, session: u64, pasted: &str) {
     let Some(target) = crate::context::frontmost_identity(app) else {
         return;
     };
+    if crate::context::is_excluded(&target.bundle_id, &get_settings(app).context_excluded_apps) {
+        return debug!("Not learning from edits in {}: excluded", target.bundle_id);
+    }
     if apps::is_code_app(&target.bundle_id) {
         debug!(
             "Not learning from edits in {}: a code app",

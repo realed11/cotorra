@@ -259,22 +259,36 @@ pub(crate) fn dictation_language(
     })
 }
 
-/// For each [`Piece::Text`] of `pieces`, the terms of `dictionary` it may
-/// hold (see [`vocabulary_for`]): a piece is told only about its own words.
-fn piece_vocabularies(pieces: &[Piece<'_>], dictionary: &[String]) -> Vec<Vec<String>> {
+/// For each [`Piece::Text`] of `pieces`, the words worth telling the model
+/// about: the terms of `input.vocabulary` (the user's dictionary) it may
+/// hold (see [`vocabulary_for`]), then the names seen around the cursor that
+/// it may have said and spelled otherwise (see [`names_for`]). A piece is
+/// told only about its own words, and never more than the prompt's cap.
+fn piece_vocabularies(pieces: &[Piece<'_>], input: &PromptInput<'_>) -> Vec<Vec<String>> {
     pieces
         .iter()
         .filter_map(|piece| match piece {
-            Piece::Text(text) => Some(vocabulary_for(text, dictionary)),
+            Piece::Text(text) => {
+                let mut terms = vocabulary_for(text, input.vocabulary);
+                for name in names_for(text, input.names) {
+                    if terms.len() == prompt::MAX_VOCABULARY_TERMS {
+                        break;
+                    }
+                    if !terms.iter().any(|term| term.eq_ignore_ascii_case(&name)) {
+                        terms.push(name);
+                    }
+                }
+                Some(terms)
+            }
             Piece::Gap(_) => None,
         })
         .collect()
 }
 
 /// The prompt of each [`Piece::Text`] of `pieces`, cut from `input`: its own
-/// text and dictionary terms (`vocabularies`, from [`piece_vocabularies`]),
-/// and the text before the cursor for the first piece only, which is the
-/// one that continues it.
+/// text and words (`vocabularies`, from [`piece_vocabularies`]), and the
+/// text before the cursor for the first piece only, which is the one that
+/// continues it.
 fn piece_inputs<'a>(
     input: &PromptInput<'a>,
     pieces: &[Piece<'a>],
@@ -292,6 +306,7 @@ fn piece_inputs<'a>(
             text,
             before: input.before.filter(|_| i == 0),
             vocabulary,
+            names: &[],
             ..input.clone()
         })
         .collect()
@@ -385,7 +400,7 @@ pub(crate) async fn clean_pieces(
     if pieces.len() > 1 {
         debug!("Cleanup in {} pieces, deadline {deadline:?}", asked.len());
     }
-    let vocabularies = piece_vocabularies(&pieces, input.vocabulary);
+    let vocabularies = piece_vocabularies(&pieces, input);
     let ahead_hits = std::sync::atomic::AtomicUsize::new(0);
     let requests = piece_inputs(input, &pieces, &vocabularies)
         .into_iter()
@@ -439,7 +454,7 @@ fn around_cleaned<'a>(
 ) -> Vec<Piece<'a>> {
     let text = input.text;
     let pieces = with_cleaned_heads(split::pieces(text), cleaned_head);
-    let vocabularies = piece_vocabularies(&pieces, input.vocabulary);
+    let vocabularies = piece_vocabularies(&pieces, input);
     let cleaned_ahead: Vec<bool> = piece_inputs(input, &pieces, &vocabularies)
         .iter()
         .map(&was_cleaned)
@@ -583,8 +598,33 @@ pub fn vocabulary_for(transcript: &str, custom_words: &[String]) -> Vec<String> 
     )
 }
 
+/// How close a run of transcript words must be to a name seen around the
+/// cursor for the name to be offered. Stricter than for the dictionary,
+/// which the user chose: the screen holds many names, and a loose match
+/// would offer "Martín" for a "Marta" that was said.
+const NAMES_MATCH_THRESHOLD: f64 = 0.25;
+
+/// The names of `names` that `transcript` may have said and spelled
+/// otherwise. A name it already holds as written needs no help.
+pub fn names_for(transcript: &str, names: &[String]) -> Vec<String> {
+    let said: Vec<&str> = transcript
+        .split(|c: char| !(c.is_alphanumeric() || c == '_' || c == '.'))
+        .map(|word| word.trim_matches('.'))
+        .collect();
+    crate::audio_toolkit::custom_words_in(
+        transcript,
+        names,
+        NAMES_MATCH_THRESHOLD,
+        prompt::MAX_VOCABULARY_TERMS,
+    )
+    .into_iter()
+    .filter(|name| !said.contains(&name.as_str()))
+    .collect()
+}
+
 /// What the model is told about one dictation: the app and its tone when the
-/// context is known, and `vocabulary` (see [`vocabulary_for`]).
+/// context is known, `vocabulary` (see [`vocabulary_for`]) and the names
+/// around the cursor (see [`names_for`]).
 pub fn prompt_input<'a>(
     transcript: &'a str,
     language: Option<&'a str>,
@@ -604,6 +644,7 @@ pub fn prompt_input<'a>(
         before: context
             .and_then(|context| context.text_before_cursor.as_deref())
             .and_then(context::continuation),
+        names: context.map_or(&[], |context| context.names.as_slice()),
     }
 }
 
@@ -771,14 +812,20 @@ impl CleanupManager {
                     let read_in = started.elapsed();
                     // What was found, never the text itself.
                     match &context {
+                        Some(context) if context.excluded => debug!(
+                            "Dictation context: {} ({}), excluded: nothing read",
+                            context.app_name,
+                            context.bundle_id,
+                        ),
                         Some(context) => debug!(
-                            "Dictation context: {} ({}), window title {}, {} chars before the cursor{}, {} selected{}",
+                            "Dictation context: {} ({}), window title {}, {} chars before the cursor{}, {} selected, {} names{}",
                             context.app_name,
                             context.bundle_id,
                             if context.window_title.is_some() { "read" } else { "unknown" },
                             context.text_before_cursor.as_deref().map_or(0, |text| text.chars().count()),
                             if context.at_field_start { " (start of the field)" } else { "" },
                             context.selected_text.as_deref().map_or(0, |text| text.chars().count()),
+                            context.names.len(),
                             if context.secure_field { ", secure field skipped" } else { "" },
                         ),
                         None => debug!("Dictation context: no app in front"),
@@ -1067,6 +1114,8 @@ mod tests {
             selected_text: None,
             at_field_start: false,
             secure_field: false,
+            names: vec!["Ainhoa".to_string()],
+            excluded: false,
         }
     }
 
@@ -1088,6 +1137,56 @@ mod tests {
         assert_eq!(input.before, Some("Creo que"));
         assert_eq!(input.vocabulary, ["Rumbo".to_string()]);
         assert_eq!(input.language, Some("es"));
+    }
+
+    #[test]
+    fn a_name_seen_around_the_cursor_reaches_only_the_piece_that_said_it() {
+        let names: Vec<String> = ["Ainhoa", "Londres", "García", "GitHub", "Martín"]
+            .iter()
+            .map(|name| name.to_string())
+            .collect();
+        let dictionary = vec!["Plumify".to_string()];
+        let text = "Le he pasado a aina hoa el informe de plumi fai. Mañana lo subo a git hub y se lo mando a Marta.";
+        let input = PromptInput {
+            text,
+            vocabulary: &dictionary,
+            names: &names,
+            ..PromptInput::default()
+        };
+        let cut = text.find(". ").expect("two sentences") + 1;
+        let pieces = [
+            Piece::Text(&text[..cut]),
+            Piece::Gap(" "),
+            Piece::Text(&text[cut + 1..]),
+        ];
+        let vocabularies = piece_vocabularies(&pieces, &input);
+        // The dictionary first; a name said as it is written needs no help,
+        // and "Marta" does not bring "Martín".
+        assert_eq!(
+            vocabularies[0],
+            ["Plumify".to_string(), "Ainhoa".to_string()]
+        );
+        assert_eq!(vocabularies[1], ["GitHub".to_string()]);
+        let inputs = piece_inputs(&input, &pieces, &vocabularies);
+        assert!(inputs.iter().all(|input| input.names.is_empty()));
+    }
+
+    #[test]
+    fn names_already_written_as_said_are_not_offered() {
+        let names = vec!["Londres".to_string(), "Ainhoa".to_string()];
+        assert!(names_for("Vamos a abrir una oficina en Londres.", &names).is_empty());
+        assert!(names_for("Nos vemos mañana a las diez.", &names).is_empty());
+    }
+
+    #[test]
+    fn the_context_names_reach_the_prompt_input() {
+        let settings = get_default_settings();
+        let context = slack();
+        let input = prompt_input("hola a todos", None, Some(&context), &settings, &[]);
+        assert_eq!(input.names, ["Ainhoa".to_string()]);
+        assert!(prompt_input("hola", None, None, &settings, &[])
+            .names
+            .is_empty());
     }
 
     #[test]
@@ -1161,7 +1260,7 @@ mod tests {
             Piece::Gap(" "),
             Piece::Text(&text[76..]),
         ];
-        let vocabularies = piece_vocabularies(&pieces, &dictionary);
+        let vocabularies = piece_vocabularies(&pieces, &input);
         let inputs = piece_inputs(&input, &pieces, &vocabularies);
         assert_eq!(inputs.len(), 2);
         assert_eq!(inputs[0].vocabulary, ["Supabase".to_string()]);
@@ -1792,6 +1891,7 @@ mod tests {
                     tone: sample["tone"].as_str().map(tone),
                     vocabulary: &vocabulary,
                     before: sample["before"].as_str(),
+                    names: &[],
                 };
 
                 let started = Instant::now();

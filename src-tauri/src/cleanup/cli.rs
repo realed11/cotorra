@@ -58,6 +58,9 @@ struct Sample {
     #[serde(default)]
     vocabulary: Vec<String>,
     before: Option<String>,
+    /// Names seen around the cursor, as the context would give them.
+    #[serde(default)]
+    names: Vec<String>,
     #[serde(default)]
     must_contain: Vec<String>,
     #[serde(default)]
@@ -199,6 +202,7 @@ async fn clean_sample(
         tone: sample.tone.as_deref().map(tone),
         vocabulary: &sample.vocabulary,
         before: sample.before.as_deref(),
+        names: &sample.names,
     };
     let started = Instant::now();
     let outcome = if pieces {

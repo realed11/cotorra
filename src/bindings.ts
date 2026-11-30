@@ -1194,6 +1194,28 @@ async changeCleanupUseContextSetting(enabled: boolean) : Promise<Result<null, st
     else return { status: "error", error: e  as any };
 }
 },
+/**
+ * The apps whose content the context never reads.
+ */
+async changeContextExcludedAppsSetting(apps: ExcludedApp[]) : Promise<Result<null, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("change_context_excluded_apps_setting", { apps }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * The apps open now, for the user to pick one to exclude from the context.
+ */
+async getRunningApps() : Promise<Result<ExcludedApp[], string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("get_running_apps") };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
 async changeLearnFromCorrectionsSetting(enabled: boolean) : Promise<Result<null, string>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("change_learn_from_corrections_setting", { enabled }) };
@@ -1356,6 +1378,11 @@ cleanup_model?: CleanupModelId;
  */
 cleanup_use_context?: boolean; cleanup_tones?: CleanupTones; 
 /**
+ * Apps whose content the context never reads: only their name is used
+ * (see `context::is_excluded`, which adds the password managers).
+ */
+context_excluded_apps?: ExcludedApp[]; 
+/**
  * Phrases the user says that stand for a longer text.
  */
 text_shortcuts?: TextShortcut[]; 
@@ -1471,6 +1498,14 @@ wrong: string;
  * What it should write.
  */
 right: string }
+/**
+ * An app the user keeps out of the dictation's context.
+ */
+export type ExcludedApp = { bundle_id: string; 
+/**
+ * As the app names itself, for the settings list.
+ */
+name: string }
 export type GpuDeviceOption = { id: string; name: string; total_vram_mb: number }
 export type HistoryEntry = { id: number; file_name: string; timestamp: number; saved: boolean; title: string; transcription_text: string; post_processed_text: string | null; post_process_prompt: string | null; post_process_requested: boolean; 
 /**

@@ -1037,7 +1037,7 @@
     },
     "context": {
       "label": "Use the App's Context",
-      "description": "Lets Cotorra know which app you are dictating into and the text before the cursor, so the tone, the spacing and the capitalisation fit. Password fields are never read."
+      "description": "Lets Cotorra know which app you are dictating into, the text around the cursor, and the names there and on the clipboard, so the tone, the spacing and the spelling of names fit. Nothing leaves your Mac, and password fields are never read."
     },
     "learn": {
       "label": "Learn words from my corrections",
@@ -1059,6 +1059,12 @@
       "delete": "Delete {{model}}",
       "downloadFailed": "Couldn't download {{model}}",
       "deleteFailed": "Couldn't delete {{model}}"
+    },
+    "excluded": {
+      "title": "Apps never read",
+      "description": "Cotorra reads nothing from these apps, only their name. Password managers are never read.",
+      "add": "Add an app",
+      "remove": "Read {{app}} again"
     }
   },
   "style": {
