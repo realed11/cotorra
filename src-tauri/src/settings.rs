@@ -532,6 +532,14 @@ pub struct AppSettings {
     pub log_level: LogLevel,
     #[serde(default)]
     pub custom_words: Vec<String>,
+    /// The terms of `custom_words` that were learned from the user's own
+    /// corrections, so the dictionary can mark them.
+    #[serde(default)]
+    pub learned_words: Vec<String>,
+    /// Add a name or term to `custom_words` when the user corrects it right
+    /// after a paste. Reads the field only while `cleanup_use_context` is on.
+    #[serde(default = "default_learn_from_corrections")]
+    pub learn_from_corrections: bool,
     #[serde(default)]
     pub model_unload_timeout: ModelUnloadTimeout,
     #[serde(default = "default_word_correction_threshold")]
@@ -805,6 +813,10 @@ fn default_cleanup_model() -> CleanupModelId {
 }
 
 fn default_cleanup_use_context() -> bool {
+    true
+}
+
+fn default_learn_from_corrections() -> bool {
     true
 }
 
@@ -1143,6 +1155,8 @@ pub fn get_default_settings() -> AppSettings {
         debug_mode: false,
         log_level: default_log_level(),
         custom_words: Vec::new(),
+        learned_words: Vec::new(),
+        learn_from_corrections: default_learn_from_corrections(),
         model_unload_timeout: ModelUnloadTimeout::default(),
         word_correction_threshold: default_word_correction_threshold(),
         history_limit: default_history_limit(),

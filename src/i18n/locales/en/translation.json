@@ -978,7 +978,13 @@
     "filePostProcessFailedTitle": "Transcribed Without Post-Processing",
     "filePostProcessFailed": "Post Process didn't finish, so the transcript was saved as is.",
     "fileTranscriptionFailedTitle": "File Transcription Failed",
-    "transcriptionFailedTitle": "Transcription Failed"
+    "transcriptionFailedTitle": "Transcription Failed",
+    "noTextFieldTitle": "No text field was selected",
+    "noTextField": "Copied, paste it with ⌘V.",
+    "wordLearnedTitle": "Added to the dictionary: {{detail}}",
+    "dictationCancelledTitle": "Dictation cancelled. Not on purpose?",
+    "microphoneChangedTitle": "Using {{detail}}",
+    "microphoneChanged": "Cotorra will use this microphone for dictation"
   },
   "notices": {
     "errorOne": "{{n}} error",
@@ -1005,7 +1011,8 @@
     "transcribing": "Transcribing",
     "processing": "Polishing",
     "loadingModel": "Loading model",
-    "dismiss": "Dismiss"
+    "dismiss": "Dismiss",
+    "undo": "Undo"
   },
   "secureInput": {
     "blockedWithCulprit_one": "{{name}} may be blocking 1 shortcut",
@@ -1066,7 +1073,10 @@
       "more": "Show older",
       "play": "Play the recording",
       "stop": "Stop",
-      "retry": "Transcribe again"
+      "retry": "Transcribe again",
+      "cancelled": "Cancelled. Click to recover",
+      "recovering": "Recovering…",
+      "recoverFailed": "Couldn't recover the dictation"
     },
     "cleanup": {
       "title": "One step left: the AI cleanup",
@@ -1104,7 +1114,8 @@
         "rightPlaceholder": "The right text",
         "confirm": "Add correction"
       }
-    }
+    },
+    "learned": "Learned from your corrections"
   },
   "cleanup": {
     "title": "Cleanup",
@@ -1115,6 +1126,10 @@
     "context": {
       "label": "Use the App's Context",
       "description": "Lets Cotorra know which app you are dictating into and the text before the cursor, so the tone, the spacing and the capitalisation fit. Password fields are never read."
+    },
+    "learn": {
+      "label": "Learn words from my corrections",
+      "description": "When you fix a name or a term right after a dictation, Cotorra adds it to your dictionary. Never in terminals or code editors, and only while it may use the app's context."
     },
     "model": {
       "title": "Model",

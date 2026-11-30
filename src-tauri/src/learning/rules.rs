@@ -1,0 +1,325 @@
+//! Which words of a correction are worth adding to the dictionary.
+//!
+//! The input is what Cotorra pasted and what the user turned it into. Only
+//! substitutions count (one or two words replaced by one or two words), and
+//! only when the new words look like a name or a term:
+//!
+//! - an inner capital or a digit next to letters (`iPhone`, `macOS`, `API`,
+//!   `GPT4`), or
+//! - a capital in the middle of a sentence (`Marta`, `Cotorra`), or
+//! - a word the system spell checker doesn't know in any of the user's
+//!   languages (`kubectl`).
+//!
+//! How far the new word is from the old one is not a gate: a misheard name
+//! (`Katora` for `Cotorra`) and a typo fix (`Cotora`) are both worth learning
+//! once the new word passes the test above. A capitalised common word at the
+//! start of a sentence, or a common word swapped for another, is a rewording
+//! and is never learned.
+
+/// Words compared at most; a longer dictation is not followed.
+pub const MAX_WORDS: usize = 300;
+
+/// Most substitutions one correction may make before it counts as rewriting.
+const MAX_SUBSTITUTIONS: usize = 3;
+
+/// Longest term kept, in characters.
+const MAX_TERM_CHARS: usize = 40;
+
+/// A word of the text: as written, and without the punctuation around it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Word<'a> {
+    raw: &'a str,
+    core: &'a str,
+}
+
+fn words(text: &str) -> Vec<Word<'_>> {
+    text.split_whitespace()
+        .map(|raw| Word {
+            raw,
+            core: raw.trim_matches(|c: char| !c.is_alphanumeric()),
+        })
+        .filter(|word| !word.core.is_empty())
+        .collect()
+}
+
+/// A run of original words the user replaced with a run of new ones; either
+/// may be empty.
+#[derive(Debug, PartialEq, Eq)]
+struct Hunk {
+    old: std::ops::Range<usize>,
+    new: std::ops::Range<usize>,
+}
+
+/// Word-level differences between `old` and `new`, from their longest common
+/// subsequence.
+fn hunks(old: &[Word], new: &[Word]) -> Vec<Hunk> {
+    let (n, m) = (old.len(), new.len());
+    // lcs[i][j]: common words of old[i..] and new[j..].
+    let mut lcs = vec![vec![0u16; m + 1]; n + 1];
+    for i in (0..n).rev() {
+        for j in (0..m).rev() {
+            lcs[i][j] = if old[i].core == new[j].core {
+                lcs[i + 1][j + 1] + 1
+            } else {
+                lcs[i + 1][j].max(lcs[i][j + 1])
+            };
+        }
+    }
+
+    let mut hunks = Vec::new();
+    let (mut i, mut j) = (0, 0);
+    let mut start: Option<(usize, usize)> = None;
+    while i < n || j < m {
+        if i < n && j < m && old[i].core == new[j].core {
+            if let Some((si, sj)) = start.take() {
+                hunks.push(Hunk {
+                    old: si..i,
+                    new: sj..j,
+                });
+            }
+            i += 1;
+            j += 1;
+            continue;
+        }
+        start.get_or_insert((i, j));
+        if j < m && (i == n || lcs[i][j + 1] >= lcs[i + 1][j]) {
+            j += 1;
+        } else {
+            i += 1;
+        }
+    }
+    if let Some((si, sj)) = start {
+        hunks.push(Hunk {
+            old: si..n,
+            new: sj..m,
+        });
+    }
+    hunks
+}
+
+/// Whether the word at `index` of `words` begins a sentence. The first word
+/// does unless the text it was pasted after left a sentence open.
+fn starts_sentence(words: &[Word], index: usize, continues_sentence: bool) -> bool {
+    match index.checked_sub(1) {
+        None => !continues_sentence,
+        Some(previous) => words[previous]
+            .raw
+            .trim_end_matches(['"', '\'', ')', '»', '”', '’'])
+            .ends_with(['.', '!', '?', '…', ':']),
+    }
+}
+
+/// Text that is code, an address or a path rather than a word.
+fn looks_like_code(word: &str) -> bool {
+    word.contains(['@', '/', '\\', '=', '<', '>', '{', '}', '_', '#', '$', '%'])
+}
+
+/// Whether `word` looks like a name or a term; see the module docs.
+/// `is_common` says whether the spell checker knows a word.
+fn looks_like_term(word: &str, at_sentence_start: bool, is_common: &dyn Fn(&str) -> bool) -> bool {
+    let letters = word.chars().filter(|c| c.is_alphabetic()).count();
+    if letters == 0 || looks_like_code(word) {
+        return false;
+    }
+    let has_digit = word.chars().any(|c| c.is_numeric());
+    let inner_capital = word.chars().skip(1).any(char::is_uppercase);
+    let capitalised = word.chars().next().is_some_and(char::is_uppercase);
+    if has_digit || inner_capital || (capitalised && !at_sentence_start) {
+        return true;
+    }
+    !is_common(word) && !is_common(&word.to_lowercase())
+}
+
+/// The terms worth learning from turning `original` into `edited`.
+///
+/// `continues_sentence`: the text before the paste left a sentence open, so
+/// the first word is mid-sentence. `known` are the dictionary's terms, which
+/// are skipped whatever their case.
+pub fn learnable_terms(
+    original: &str,
+    edited: &str,
+    continues_sentence: bool,
+    known: &[String],
+    is_common: &dyn Fn(&str) -> bool,
+) -> Vec<String> {
+    let old = words(original);
+    let new = words(edited);
+    if old.is_empty() || old.len() > MAX_WORDS || new.len() > MAX_WORDS * 2 {
+        return Vec::new();
+    }
+
+    let hunks = hunks(&old, &new);
+    // Words added after the dictation (the user kept typing) are insertions,
+    // and so is a sentence added in the middle; neither says anything.
+    let changes: Vec<&Hunk> = hunks.iter().filter(|hunk| !hunk.old.is_empty()).collect();
+    let replaced: usize = changes.iter().map(|hunk| hunk.old.len()).sum();
+    if changes.len() > MAX_SUBSTITUTIONS || replaced > (old.len() / 2).max(2) {
+        return Vec::new();
+    }
+
+    let mut terms: Vec<String> = Vec::new();
+    for hunk in changes {
+        if !(1..=2).contains(&hunk.old.len()) || !(1..=2).contains(&hunk.new.len()) {
+            continue;
+        }
+        let all_terms = hunk.new.clone().all(|index| {
+            let at_start =
+                index == hunk.new.start && starts_sentence(&new, index, continues_sentence);
+            looks_like_term(new[index].core, at_start, is_common)
+        });
+        if !all_terms {
+            continue;
+        }
+        let term = new[hunk.new.clone()]
+            .iter()
+            .map(|word| word.core)
+            .collect::<Vec<_>>()
+            .join(" ");
+        let count = term.chars().count();
+        if !(2..=MAX_TERM_CHARS).contains(&count) {
+            continue;
+        }
+        let already = |list: &[String]| {
+            list.iter()
+                .any(|known| known.to_lowercase() == term.to_lowercase())
+        };
+        if already(known) || already(&terms) {
+            continue;
+        }
+        terms.push(term);
+    }
+    terms
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A spell checker that knows a handful of words.
+    fn common(word: &str) -> bool {
+        [
+            "the", "meeting", "with", "send", "it", "to", "tomorrow", "is", "at", "we", "parrot",
+            "cotorra", "hola", "monday", "and", "parakeet", "cat", "dog",
+        ]
+        .contains(&word)
+    }
+
+    fn learn(original: &str, edited: &str) -> Vec<String> {
+        learnable_terms(original, edited, false, &[], &common)
+    }
+
+    #[test]
+    fn a_name_fixed_mid_sentence_is_learned() {
+        assert_eq!(
+            learn("Send it to marta tomorrow.", "Send it to Marta tomorrow."),
+            vec!["Marta"]
+        );
+        assert_eq!(
+            learn(
+                "The meeting with Catora is at noon",
+                "The meeting with Cotorra is at noon"
+            ),
+            vec!["Cotorra"]
+        );
+    }
+
+    #[test]
+    fn a_misheard_pair_of_words_becomes_one_term() {
+        assert_eq!(
+            learn("We use cube control daily", "We use kubectl daily"),
+            vec!["kubectl"]
+        );
+        assert_eq!(
+            learn("Open the i phone app", "Open the iPhone app"),
+            vec!["iPhone"]
+        );
+        assert_eq!(
+            learn("Ask Ana Belen now", "Ask Ana Belén now"),
+            vec!["Belén"]
+        );
+    }
+
+    #[test]
+    fn inner_capitals_and_digits_count_even_at_a_sentence_start() {
+        assert_eq!(learn("Mac os is fine", "macOS is fine"), vec!["macOS"]);
+        assert_eq!(learn("Gpt four is out", "GPT4 is out"), vec!["GPT4"]);
+    }
+
+    #[test]
+    fn a_capital_at_a_sentence_start_is_just_grammar() {
+        assert!(learn("parrot is here", "Parrot is here").is_empty());
+        assert!(learn("It works. parrot is here", "It works. Parrot is here").is_empty());
+    }
+
+    #[test]
+    fn a_dictation_that_continues_a_sentence_has_no_start() {
+        assert_eq!(
+            learnable_terms("parrot is here", "Cotorra is here", true, &[], &common),
+            vec!["Cotorra"]
+        );
+    }
+
+    #[test]
+    fn common_words_swapped_for_common_words_are_rewording() {
+        assert!(learn("Send it to the cat", "Send it to the dog").is_empty());
+        assert!(learn("The parakeet is here", "The parrot is here").is_empty());
+    }
+
+    #[test]
+    fn insertions_deletions_and_rewrites_teach_nothing() {
+        assert!(learn("Send it", "Send it to Marta").is_empty());
+        assert!(learn("Send it to Marta", "Send it").is_empty());
+        assert!(learn(
+            "We meet with the team on monday at noon",
+            "Nos vemos con Ana, Pedro y Luis el Lunes"
+        )
+        .is_empty());
+        // Three words for one is not a substitution.
+        assert!(learn("Ask the big cat now", "Ask Kubernetes now").is_empty());
+    }
+
+    #[test]
+    fn known_terms_and_code_are_skipped() {
+        let known = vec!["marta".to_string()];
+        assert!(learnable_terms(
+            "Send it to marta",
+            "Send it to Marta",
+            false,
+            &known,
+            &common
+        )
+        .is_empty());
+        assert!(learn("Mail dani at home", "Mail dani@example.com at home").is_empty());
+        assert!(learn("Open the file", "Open the src/main.rs").is_empty());
+    }
+
+    #[test]
+    fn several_fixes_are_learned_once_each() {
+        assert_eq!(
+            learn(
+                "send it to marta and then to pedro and marta again",
+                "send it to Marta and then to Pedro and Marta again"
+            ),
+            vec!["Marta", "Pedro"]
+        );
+    }
+
+    #[test]
+    fn hunks_pair_replaced_runs() {
+        let old = words("a b c d");
+        let new = words("a x c d e");
+        assert_eq!(
+            hunks(&old, &new),
+            vec![
+                Hunk {
+                    old: 1..2,
+                    new: 1..2
+                },
+                Hunk {
+                    old: 4..4,
+                    new: 4..5
+                },
+            ]
+        );
+    }
+}

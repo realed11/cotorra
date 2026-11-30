@@ -77,6 +77,17 @@ pub fn retry_history_entry_transcription(jobs: State<'_, Arc<TranscriptionJobMan
     jobs.retry(id);
 }
 
+/// Transcribes and cleans a dictation the user cancelled, making it an
+/// ordinary entry; the entry arrives updated as a `HistoryUpdatePayload`.
+#[tauri::command]
+#[specta::specta]
+pub async fn recover_cancelled_dictation(app: AppHandle, id: i64) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || crate::recovery::recover(&app, id, false))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| format!("{e:#}"))
+}
+
 /// Stops the entry's background transcription: a queued one is dropped, a
 /// running one stops after the chunk it is on. The entry keeps the text it
 /// had before.

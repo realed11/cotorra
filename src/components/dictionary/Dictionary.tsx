@@ -3,8 +3,10 @@ import {
   ArrowRight02Icon,
   Cancel01Icon,
   Search01Icon,
+  SparklesIcon,
 } from "@hugeicons/core-free-icons";
 import { Icon } from "../ui/Icon";
+import { Tooltip } from "../ui/Tooltip";
 import React, { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { DictionaryCorrection } from "@/bindings";
@@ -33,6 +35,7 @@ export const Dictionary: React.FC = () => {
   const first = useRef<HTMLInputElement>(null);
 
   const terms = getSetting("custom_words") ?? [];
+  const learned = getSetting("learned_words") ?? [];
   const corrections: DictionaryCorrection[] =
     getSetting("dictionary_corrections") ?? [];
   const needle = query.trim().toLowerCase();
@@ -141,7 +144,20 @@ export const Dictionary: React.FC = () => {
               key={`term:${term}`}
               className="group flex items-center justify-between gap-2 rounded-[14px] bg-card shadow-soft px-3.5 py-2.5 text-[14.5px] transition-colors duration-150 hover:bg-[color-mix(in_srgb,var(--color-mint)_45%,transparent)]"
             >
-              <span className="min-w-0 select-text truncate">{term}</span>
+              <span className="flex min-w-0 items-center gap-1.5">
+                <span className="min-w-0 select-text truncate">{term}</span>
+                {learned.includes(term) && (
+                  <Tooltip text={t("dictionary.learned")}>
+                    <span
+                      tabIndex={0}
+                      aria-label={t("dictionary.learned")}
+                      className="shrink-0 rounded-full text-mint-ink outline-none focus-visible:ring-1 focus-visible:ring-primary"
+                    >
+                      <Icon icon={SparklesIcon} size={13} />
+                    </span>
+                  </Tooltip>
+                )}
+              </span>
               <button
                 type="button"
                 aria-label={t("dictionary.remove", { term })}

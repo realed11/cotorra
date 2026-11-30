@@ -568,7 +568,7 @@ pub(crate) async fn process_transcription_output(
 /// transcript when nothing cleaned it; `spoken` is the transcript. It goes
 /// through the output rules, then the user's hook, and last is joined to
 /// what is before the cursor in `context`.
-async fn output_text(
+pub(crate) async fn output_text(
     app: &AppHandle,
     text: &str,
     spoken: &str,
@@ -617,18 +617,19 @@ fn paste_steps(actions: Vec<OutputAction>) -> Vec<PasteStep> {
 }
 
 /// Runs a dictation's actions in the focused app, in order. Call from a
-/// worker thread, like [`utils::paste`]. Stops at the first step that fails
-/// or is blocked: a key pressed after a paste that did not land would act on
-/// whatever was there before.
-fn run_output_actions(
+/// worker thread, like [`utils::paste`]. Stops at the first step that fails,
+/// is blocked or found no text field: a key pressed after a paste that did
+/// not land would act on whatever was there before.
+pub(crate) fn run_output_actions(
     actions: Vec<OutputAction>,
     app: &AppHandle,
 ) -> Result<utils::PasteOutcome, String> {
     for step in paste_steps(actions) {
         match step {
             PasteStep::Paste { text, then_press } => {
-                if utils::paste(text, then_press, app.clone())? == utils::PasteOutcome::Blocked {
-                    return Ok(utils::PasteOutcome::Blocked);
+                let outcome = utils::paste(text, then_press, app.clone())?;
+                if outcome != utils::PasteOutcome::Pasted {
+                    return Ok(outcome);
                 }
             }
             PasteStep::Press(key) => utils::press_key(key, app)?,
@@ -1156,6 +1157,14 @@ impl ShortcutAction for TranscribeAction {
                                                     };
                                                     (TranscriptionOutcome::Typed, notice)
                                                 }
+                                                // The text is on the clipboard.
+                                                Ok(utils::PasteOutcome::Copied) => (
+                                                    TranscriptionOutcome::Typed,
+                                                    Some(Notice::new(
+                                                        NoticeCode::NoTextField,
+                                                        NoticeSource::Dictation,
+                                                    )),
+                                                ),
                                                 Ok(utils::PasteOutcome::Blocked) => (
                                                     TranscriptionOutcome::Failed,
                                                     Some(Notice::new(
@@ -1315,6 +1324,7 @@ fn paste_last_transcript(app: &AppHandle) {
             let notice = match run_output_actions(output_rules::compose(text, false), &app) {
                 Ok(utils::PasteOutcome::Pasted) => return debug!("Pasted the last transcript"),
                 Ok(utils::PasteOutcome::Blocked) => NoticeCode::PasteBlockedElevated,
+                Ok(utils::PasteOutcome::Copied) => NoticeCode::NoTextField,
                 Err(e) => {
                     error!("Failed to paste the last transcript: {e}");
                     NoticeCode::PasteFailed

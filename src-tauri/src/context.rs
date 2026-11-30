@@ -19,7 +19,7 @@ use tauri::AppHandle;
 
 /// How long one read waits for the other app. The system's default is six
 /// seconds, which a hung app would spend in full on every attribute.
-const MESSAGING_TIMEOUT: f32 = 0.3;
+pub(crate) const MESSAGING_TIMEOUT: f32 = 0.3;
 
 /// How long to wait for the main thread to name the frontmost app.
 const FRONTMOST_TIMEOUT: Duration = Duration::from_millis(500);
@@ -56,13 +56,7 @@ pub struct DictationContext {
 /// other app is in front. Without the Accessibility permission, or in an app
 /// that exposes nothing, only the app's name and bundle id are filled in.
 pub fn capture(app: &AppHandle) -> Option<DictationContext> {
-    // AppKit names the frontmost app, and AppKit belongs to the main thread.
-    let (sender, receiver) = std::sync::mpsc::channel();
-    app.run_on_main_thread(move || {
-        let _ = sender.send(frontmost_app::identity());
-    })
-    .ok()?;
-    let identity = receiver.recv_timeout(FRONTMOST_TIMEOUT).ok()??;
+    let identity = frontmost_identity(app)?;
 
     let focus = read_focus(identity.pid);
     Some(DictationContext {
@@ -74,6 +68,76 @@ pub fn capture(app: &AppHandle) -> Option<DictationContext> {
         at_field_start: focus.at_field_start,
         secure_field: focus.secure_field,
     })
+}
+
+/// The app in front, unless it is this one. AppKit names it, and AppKit
+/// belongs to the main thread, so this waits for the main thread: call it from
+/// a worker.
+pub fn frontmost_identity(app: &AppHandle) -> Option<frontmost_app::AppIdentity> {
+    let (sender, receiver) = std::sync::mpsc::channel();
+    app.run_on_main_thread(move || {
+        let _ = sender.send(frontmost_app::identity());
+    })
+    .ok()?;
+    receiver.recv_timeout(FRONTMOST_TIMEOUT).ok()?
+}
+
+/// Whether the focused element of an app can take a paste.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PasteTarget {
+    /// A text field, or something inside one.
+    Editable,
+    /// Nothing has the focus, or what has it holds no text.
+    NotEditable,
+    /// Accessibility could not tell.
+    Unknown,
+}
+
+/// Text-editing roles. Anything else counts as editable only if it reports a
+/// text selection.
+const TEXT_ROLES: &[&str] = &["AXTextField", "AXTextArea", "AXComboBox"];
+
+/// How many parents of the focused element are asked, for a focus that lands
+/// on a part of a text field rather than the field itself.
+const EDITABLE_ANCESTORS: usize = 8;
+
+/// Where a paste into the app `pid` would land. Never reads the text itself.
+pub fn paste_target(pid: i32) -> PasteTarget {
+    // SAFETY: as in `read_focus`.
+    let app = unsafe { AXUIElement::new_application(pid) };
+    // SAFETY: `app` is a valid element.
+    unsafe { app.set_messaging_timeout(MESSAGING_TIMEOUT) };
+    let mut element = match copy_attribute_or_error(&app, "AXFocusedUIElement") {
+        Ok(value) => match value.downcast::<AXUIElement>() {
+            Ok(element) => element,
+            Err(_) => return PasteTarget::Unknown,
+        },
+        Err(AXError::NoValue) => return PasteTarget::NotEditable,
+        Err(_) => return PasteTarget::Unknown,
+    };
+    for _ in 0..=EDITABLE_ANCESTORS {
+        // SAFETY: `element` is a valid element.
+        unsafe { element.set_messaging_timeout(MESSAGING_TIMEOUT) };
+        let role = string_attribute(&element, "AXRole");
+        // Past the field's own window nothing is a field any more, and an
+        // application element may answer for its whole UI (Finder reports a
+        // text selection on itself while a file list has the focus).
+        if matches!(role.as_deref(), Some("AXWindow" | "AXApplication")) {
+            break;
+        }
+        if role
+            .as_deref()
+            .is_some_and(|role| TEXT_ROLES.contains(&role))
+            || selected_range(&element).is_some()
+        {
+            return PasteTarget::Editable;
+        }
+        match element_attribute(&element, "AXParent") {
+            Some(parent) => element = parent,
+            None => break,
+        }
+    }
+    PasteTarget::NotEditable
 }
 
 #[derive(Default)]
@@ -145,27 +209,42 @@ fn is_placeholder(placeholder: Option<&str>, value: Option<&str>) -> bool {
     }
 }
 
-fn copy_attribute(element: &AXUIElement, name: &'static str) -> Option<CFRetained<CFType>> {
+pub(crate) fn copy_attribute(
+    element: &AXUIElement,
+    name: &'static str,
+) -> Option<CFRetained<CFType>> {
+    copy_attribute_or_error(element, name).ok()
+}
+
+pub(crate) fn copy_attribute_or_error(
+    element: &AXUIElement,
+    name: &'static str,
+) -> Result<CFRetained<CFType>, AXError> {
     let attribute = CFString::from_static_str(name);
     let mut value: *const CFType = std::ptr::null();
     // SAFETY: `value` is a valid place for the result, and on success the
     // function hands back a retained object ("copy" rule).
     let error = unsafe { element.copy_attribute_value(&attribute, NonNull::from(&mut value)) };
     if error != AXError::Success {
-        return None;
+        return Err(error);
     }
     // SAFETY: on success `value` is a +1 reference this function now owns.
-    NonNull::new(value.cast_mut()).map(|value| unsafe { CFRetained::from_raw(value) })
+    NonNull::new(value.cast_mut())
+        .map(|value| unsafe { CFRetained::from_raw(value) })
+        .ok_or(AXError::NoValue)
 }
 
-fn string_attribute(element: &AXUIElement, name: &'static str) -> Option<String> {
+pub(crate) fn string_attribute(element: &AXUIElement, name: &'static str) -> Option<String> {
     let value = copy_attribute(element, name)?;
     value
         .downcast_ref::<CFString>()
         .map(|text| text.to_string())
 }
 
-fn element_attribute(element: &AXUIElement, name: &'static str) -> Option<CFRetained<AXUIElement>> {
+pub(crate) fn element_attribute(
+    element: &AXUIElement,
+    name: &'static str,
+) -> Option<CFRetained<AXUIElement>> {
     copy_attribute(element, name)?
         .downcast::<AXUIElement>()
         .ok()
@@ -173,7 +252,7 @@ fn element_attribute(element: &AXUIElement, name: &'static str) -> Option<CFReta
 
 /// The selection as UTF-16 offsets into the field's text; a bare cursor is an
 /// empty range.
-fn selected_range(field: &AXUIElement) -> Option<CFRange> {
+pub(crate) fn selected_range(field: &AXUIElement) -> Option<CFRange> {
     let value = copy_attribute(field, "AXSelectedTextRange")?;
     let value = value.downcast_ref::<AXValue>()?;
     let mut range = CFRange {

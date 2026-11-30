@@ -1062,6 +1062,18 @@ async retryHistoryEntryTranscription(id: number) : Promise<void> {
     await TAURI_INVOKE("retry_history_entry_transcription", { id });
 },
 /**
+ * Transcribes and cleans a dictation the user cancelled, making it an
+ * ordinary entry; the entry arrives updated as a `HistoryUpdatePayload`.
+ */
+async recoverCancelledDictation(id: number) : Promise<Result<null, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("recover_cancelled_dictation", { id }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
  * Stops the entry's background transcription: a queued one is dropped, a
  * running one stops after the chunk it is on. The entry keeps the text it
  * had before.
@@ -1127,6 +1139,12 @@ async dismissNotice(source: NoticeSource, code: NoticeCode) : Promise<void> {
 async dismissOverlayNotice() : Promise<void> {
     await TAURI_INVOKE("dismiss_overlay_notice");
 },
+/**
+ * The button on an informational notice's card was pressed.
+ */
+async runNoticeAction(action: NoticeAction) : Promise<void> {
+    await TAURI_INVOKE("run_notice_action", { action });
+},
 async getCleanupModels() : Promise<CleanupModelInfo[]> {
     return await TAURI_INVOKE("get_cleanup_models");
 },
@@ -1172,6 +1190,14 @@ async changeCleanupModelSetting(model: CleanupModelId) : Promise<Result<null, st
 async changeCleanupUseContextSetting(enabled: boolean) : Promise<Result<null, string>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("change_cleanup_use_context_setting", { enabled }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async changeLearnFromCorrectionsSetting(enabled: boolean) : Promise<Result<null, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("change_learn_from_corrections_setting", { enabled }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -1264,7 +1290,17 @@ selected_channel?: number | null; clamshell_microphone?: string | null; selected
  * Every language the person dictates in (codes, e.g. ["en", "zh"]),
  * picked during onboarding. Empty until then.
  */
-spoken_languages?: string[]; overlay_position?: OverlayPosition; debug_mode?: boolean; log_level?: LogLevel; custom_words?: string[]; model_unload_timeout?: ModelUnloadTimeout; word_correction_threshold?: number; history_limit?: number; recording_retention_period?: RecordingRetentionPeriod; paste_method?: PasteMethod; clipboard_handling?: ClipboardHandling; auto_submit?: boolean; auto_submit_key?: AutoSubmitKey; post_process_enabled?: boolean; post_process_provider_id?: string; post_process_providers?: PostProcessProvider[]; post_process_api_keys?: SecretMap; post_process_models?: Partial<{ [key in string]: string }>; post_process_prompts?: LLMPrompt[]; post_process_selected_prompt_id?: string | null; mute_while_recording?: boolean; append_trailing_space?: boolean; app_language?: string; theme?: Theme; experimental_enabled?: boolean; lazy_stream_close?: boolean; 
+spoken_languages?: string[]; overlay_position?: OverlayPosition; debug_mode?: boolean; log_level?: LogLevel; custom_words?: string[]; 
+/**
+ * The terms of `custom_words` that were learned from the user's own
+ * corrections, so the dictionary can mark them.
+ */
+learned_words?: string[]; 
+/**
+ * Add a name or term to `custom_words` when the user corrects it right
+ * after a paste. Reads the field only while `cleanup_use_context` is on.
+ */
+learn_from_corrections?: boolean; model_unload_timeout?: ModelUnloadTimeout; word_correction_threshold?: number; history_limit?: number; recording_retention_period?: RecordingRetentionPeriod; paste_method?: PasteMethod; clipboard_handling?: ClipboardHandling; auto_submit?: boolean; auto_submit_key?: AutoSubmitKey; post_process_enabled?: boolean; post_process_provider_id?: string; post_process_providers?: PostProcessProvider[]; post_process_api_keys?: SecretMap; post_process_models?: Partial<{ [key in string]: string }>; post_process_prompts?: LLMPrompt[]; post_process_selected_prompt_id?: string | null; mute_while_recording?: boolean; append_trailing_space?: boolean; app_language?: string; theme?: Theme; experimental_enabled?: boolean; lazy_stream_close?: boolean; 
 /**
  * Experimental, macOS only: move a Bluetooth headset (AirPods) to this
  * Mac while recording, so its microphone does not return silence while
@@ -1450,7 +1486,12 @@ language: string | null;
 /**
  * How that language was chosen; `None` before it was recorded.
  */
-language_source: LanguageSource | null }
+language_source: LanguageSource | null; 
+/**
+ * A dictation the user cancelled, kept untranscribed so they can
+ * recover it.
+ */
+cancelled: boolean }
 export type HistoryUpdatePayload = { action: "added"; entry: HistoryEntry } | { action: "updated"; entry: HistoryEntry } | { action: "deleted"; id: number } | { action: "toggled"; id: number }
 /**
  * Result of changing keyboard implementation
@@ -1567,7 +1608,23 @@ export type Notice = { code: NoticeCode; level: NoticeLevel; source: NoticeSourc
 /**
  * What only Rust knows, such as a model name or a raw error.
  */
-detail: string | null }
+detail: string | null; 
+/**
+ * The card's button, for an informational notice.
+ */
+action: NoticeAction | null }
+/**
+ * What the button on an informational notice does.
+ */
+export type NoticeAction = 
+/**
+ * Undo learning these words: take them out of the dictionary again.
+ */
+{ kind: "forget_words"; words: string[] } | 
+/**
+ * Undo a cancel: transcribe the kept recording and paste it.
+ */
+{ kind: "recover_dictation"; entry_id: number }
 /**
  * The frontend maps each code to its text in `src/lib/notices.ts`.
  */
@@ -1576,7 +1633,25 @@ export type NoticeCode = "TranscriptionFailed" | "PasteFailed" | "PasteBlockedEl
  * The local cleanup model could not run; the transcript was pasted as
  * it was heard.
  */
-"CleanupFailed"
+"CleanupFailed" | 
+/**
+ * No text field had the focus, so the text was left on the clipboard.
+ */
+"NoTextField" | 
+/**
+ * A word from the user's correction went into the dictionary; `detail`
+ * is the word.
+ */
+"WordLearned" | 
+/**
+ * A recording was cancelled and kept in history in case it was a slip.
+ */
+"DictationCancelled" | 
+/**
+ * The recording microphone changed without the user choosing it;
+ * `detail` is its name.
+ */
+"MicrophoneChanged"
 export type NoticeLevel = 
 /**
  * Nothing came out, or Handy can't do its job.
@@ -1585,7 +1660,11 @@ export type NoticeLevel =
 /**
  * The user got a result, but not the one they set up.
  */
-"warning"
+"warning" | 
+/**
+ * Nothing went wrong; see [`inform`].
+ */
+"info"
 /**
  * Each source has one slot in the store. Only dictation notices use the
  * overlay: a file job finishes while the user is doing something else, and

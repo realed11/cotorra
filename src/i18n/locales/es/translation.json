@@ -978,7 +978,13 @@
     "filePostProcessFailedTitle": "Transcrito sin post proceso",
     "filePostProcessFailed": "El post proceso no terminó, así que la transcripción se guardó tal cual.",
     "fileTranscriptionFailedTitle": "Error al transcribir el archivo",
-    "transcriptionFailedTitle": "Error de transcripción"
+    "transcriptionFailedTitle": "Error de transcripción",
+    "noTextFieldTitle": "No había ningún campo de texto seleccionado",
+    "noTextField": "Lo hemos copiado: pégalo con ⌘V.",
+    "wordLearnedTitle": "Añadido al diccionario: {{detail}}",
+    "dictationCancelledTitle": "Dictado cancelado. ¿Ha sido sin querer?",
+    "microphoneChangedTitle": "Usando {{detail}}",
+    "microphoneChanged": "Cotorra usará este micrófono para dictar"
   },
   "notices": {
     "errorOne": "{{n}} error",
@@ -1005,7 +1011,8 @@
     "transcribing": "Transcribiendo",
     "processing": "Puliendo",
     "loadingModel": "Cargando modelo",
-    "dismiss": "Cerrar"
+    "dismiss": "Cerrar",
+    "undo": "Deshacer"
   },
   "secureInput": {
     "blockedWithCulprit_one": "{{name}} puede estar bloqueando 1 atajo",
@@ -1066,7 +1073,10 @@
       "more": "Ver anteriores",
       "play": "Reproducir la grabación",
       "stop": "Parar",
-      "retry": "Volver a transcribir"
+      "retry": "Volver a transcribir",
+      "cancelled": "Cancelado. Haz clic para recuperarlo",
+      "recovering": "Recuperando…",
+      "recoverFailed": "No se ha podido recuperar el dictado"
     },
     "cleanup": {
       "title": "Falta un paso: la limpieza con IA",
@@ -1104,7 +1114,8 @@
         "rightPlaceholder": "El texto correcto",
         "confirm": "Añadir corrección"
       }
-    }
+    },
+    "learned": "Aprendido de tus correcciones"
   },
   "cleanup": {
     "title": "Limpieza",
@@ -1115,6 +1126,10 @@
     "context": {
       "label": "Usar el contexto de la app",
       "description": "Deja que Cotorra sepa en qué app dictas y el texto anterior al cursor, para ajustar el tono, los espacios y las mayúsculas. Los campos de contraseña nunca se leen."
+    },
+    "learn": {
+      "label": "Aprender palabras de mis correcciones",
+      "description": "Si corriges un nombre o un término justo después de dictar, Cotorra lo añade a tu diccionario. Nunca en terminales ni editores de código, y solo si puede usar el contexto de la app."
     },
     "model": {
       "title": "Modelo",

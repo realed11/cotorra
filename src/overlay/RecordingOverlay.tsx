@@ -13,7 +13,7 @@ import "./RecordingOverlay.css";
 import { commands, events } from "@/bindings";
 import type { Notice, OverlayAlign } from "@/bindings";
 import { syncLanguageFromSettings } from "@/i18n";
-import { noticeDisplay } from "@/lib/notices";
+import { noticeDisplay, noticeTitle } from "@/lib/notices";
 
 // What the backend asks the indicator to show.
 type BackendState =
@@ -53,6 +53,12 @@ const BAR_MAX = 12;
 
 // Matches the delay in `hide_recording_overlay`, so a notice can fade out.
 const FADE_MS = 300;
+
+// How long a notice card waits before it dismisses itself, shown by the ring
+// around its close button. One with a button waits longer, to be read and
+// acted on. The pointer over the card holds it.
+const NOTICE_HOLD_MS = 4000;
+const NOTICE_WITH_ACTION_HOLD_MS = 6000;
 
 // After the last window move of a drag, wait this long before snapping.
 const SNAP_AFTER_MS = 180;
@@ -129,6 +135,11 @@ const RecordingOverlay: React.FC = () => {
   const [captureReady, setCaptureReady] = useState(false);
   const [levels, setLevels] = useState<number[]>(Array(BARS).fill(0));
   const [notice, setNotice] = useState<Notice | null>(null);
+  // Bumped by each notice, so one like the last still restarts the countdown.
+  const [noticeSeq, setNoticeSeq] = useState(0);
+  // The pointer is over the card: its countdown waits.
+  const [held, setHeld] = useState(false);
+  const holdLeft = useRef(0);
   const [app, setApp] = useState<TargetApp | null>(null);
   const [position, setPosition] = useState<"top" | "bottom">("bottom");
   const [align, setAlign] = useState<OverlayAlign>("center");
@@ -154,6 +165,8 @@ const RecordingOverlay: React.FC = () => {
       listen<Notice>("overlay-notice", (event) => {
         clearTimeout(fadeTimer.current);
         setNotice(event.payload);
+        setNoticeSeq((seq) => seq + 1);
+        setHeld(false);
       }),
 
       listen<BackendState>("show-overlay", (event) => {
@@ -222,11 +235,32 @@ const RecordingOverlay: React.FC = () => {
 
   const shownNotice = mode === "notice" ? notice : null;
   const open = shown && !tapped;
+  const hold = notice?.action ? NOTICE_WITH_ACTION_HOLD_MS : NOTICE_HOLD_MS;
+  const counting = open && !!shownNotice;
+
+  // A new notice starts its countdown in full.
+  useEffect(() => {
+    holdLeft.current = hold;
+  }, [noticeSeq, hold]);
+
+  // Dismisses the card when its countdown runs out, pausing while it's held.
+  useEffect(() => {
+    if (!counting || held) return;
+    const started = Date.now();
+    const timer = setTimeout(
+      () => void commands.dismissOverlayNotice(),
+      holdLeft.current,
+    );
+    return () => {
+      clearTimeout(timer);
+      holdLeft.current = Math.max(0, holdLeft.current - (Date.now() - started));
+    };
+  }, [counting, held, noticeSeq]);
   const handsFree = locked && mode === "listening";
   const fromTop = position === "top";
 
   const label = shownNotice
-    ? t(noticeDisplay(shownNotice.code).title)
+    ? noticeTitle(t, shownNotice)
     : mode === "working"
       ? t(polishing ? "overlay.processing" : "overlay.transcribing")
       : t("overlay.listening");
@@ -242,12 +276,14 @@ const RecordingOverlay: React.FC = () => {
   const explanation = notice
     ? (noticeDisplay(notice.code).explanation?.(t) ?? notice.detail)
     : null;
+  const action = notice?.action ?? null;
   const LevelIcon =
-    notice?.level === "error"
+    (notice && noticeDisplay(notice.code).icon) ??
+    (notice?.level === "error"
       ? WarningCircleIcon
       : notice?.level === "warning"
         ? WarningIcon
-        : InfoIcon;
+        : InfoIcon);
 
   return (
     <div className={cx("stage", `at-${position}`, `align-${align}`)}>
@@ -295,8 +331,11 @@ const RecordingOverlay: React.FC = () => {
           "card",
           open && shownNotice && "is-open",
           notice && `level-${notice.level}`,
+          held && "is-held",
         )}
         role="alert"
+        onPointerEnter={() => setHeld(true)}
+        onPointerLeave={() => setHeld(false)}
         {...rise(open && !!shownNotice, fromTop, CARD_SPRING, CARD_FADE_S, {
           y: 40,
           scaleX: 0.5,
@@ -316,8 +355,17 @@ const RecordingOverlay: React.FC = () => {
           >
             <LevelIcon className="card-icon" weight="fill" />
             <div className="card-text">
-              <strong>{t(noticeDisplay(notice.code).title)}</strong>
-              {explanation && <span>{explanation}</span>}
+              <strong>{noticeTitle(t, notice)}</strong>
+              {action ? (
+                <button
+                  className="card-action"
+                  onClick={() => commands.runNoticeAction(action)}
+                >
+                  {t("overlay.undo")}
+                </button>
+              ) : (
+                explanation && <span>{explanation}</span>
+              )}
             </div>
             <button
               className="card-close"
@@ -325,6 +373,21 @@ const RecordingOverlay: React.FC = () => {
               onClick={() => commands.dismissOverlayNotice()}
             >
               <XIcon weight="bold" />
+              {/* The countdown to the card dismissing itself. */}
+              <svg
+                key={noticeSeq}
+                className="card-ring"
+                viewBox="0 0 22 22"
+                aria-hidden="true"
+              >
+                <circle
+                  cx="11"
+                  cy="11"
+                  r="10.5"
+                  pathLength={100}
+                  style={{ animationDuration: `${hold}ms` }}
+                />
+              </svg>
             </button>
           </motion.div>
         )}

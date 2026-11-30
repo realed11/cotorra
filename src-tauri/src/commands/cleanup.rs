@@ -82,6 +82,15 @@ pub fn change_cleanup_use_context_setting(app: AppHandle, enabled: bool) -> Resu
 
 #[tauri::command]
 #[specta::specta]
+pub fn change_learn_from_corrections_setting(app: AppHandle, enabled: bool) -> Result<(), String> {
+    let mut settings = get_settings(&app);
+    settings.learn_from_corrections = enabled;
+    write_settings(&app, settings);
+    Ok(())
+}
+
+#[tauri::command]
+#[specta::specta]
 pub fn change_cleanup_tone_setting(
     app: AppHandle,
     category: AppCategory,

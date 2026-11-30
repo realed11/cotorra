@@ -8,7 +8,7 @@ use crate::audio_toolkit::{
 };
 use crate::helpers::clamshell;
 use crate::managers::transcription::StreamRouter;
-use crate::notices::NoticeCode;
+use crate::notices::{self, Notice, NoticeCode, NoticeSource};
 use crate::settings::{get_settings, write_settings, AppSettings, VadBackend};
 use crate::utils;
 use handy_recorder::{Channels, EndReason, ErrorKind, Recorder, RecorderConfig, StartError};
@@ -319,6 +319,12 @@ pub fn recording_notice_code(error: &anyhow::Error) -> NoticeCode {
     }
 }
 
+/// Whether opening `current` after `previous` is a change the user did not
+/// make themselves.
+fn microphone_changed_on_its_own(previous: Option<&str>, current: &str, user_chose: bool) -> bool {
+    !user_chose && previous.is_some_and(|previous| previous != current)
+}
+
 /* ──────────────────────────────────────────────────────────────── */
 
 /// A fresh detector for `backend`, without Handy's smoothing: what a
@@ -513,6 +519,12 @@ pub struct AudioRecordingManager {
     cached_device: Arc<Mutex<Option<(String, String)>>>,
     /// The last recording was all-zero samples, not just audio without speech.
     last_input_silent: Arc<AtomicBool>,
+    /// The name of the microphone the last stream opened, to tell the user
+    /// when the next one is a different device they did not pick.
+    last_device_name: Arc<Mutex<Option<String>>>,
+    /// The user changed the microphone setting since the last open, so a new
+    /// device is their choice and needs no notice.
+    device_choice_changed: Arc<AtomicBool>,
 }
 
 impl AudioRecordingManager {
@@ -555,6 +567,8 @@ impl AudioRecordingManager {
             capture_generation: Arc::new(AtomicU64::new(0)),
             cached_device: Arc::new(Mutex::new(None)),
             last_input_silent: Arc::new(AtomicBool::new(false)),
+            last_device_name: Arc::new(Mutex::new(None)),
+            device_choice_changed: Arc::new(AtomicBool::new(false)),
         };
 
         // Always-on?  Open immediately.
@@ -677,6 +691,28 @@ impl AudioRecordingManager {
                 "value": "Default"
             }),
         );
+    }
+
+    /// Remembers which microphone the stream opened. When it is not the one
+    /// the last stream used and the user didn't change the setting (AirPods
+    /// that connected and became the default, or a chosen microphone that is
+    /// gone), the indicator says which one is listening now. The first open
+    /// after launch only sets the baseline.
+    fn note_microphone(&self, name: String) {
+        let user_chose = self.device_choice_changed.swap(false, Ordering::AcqRel);
+        let previous = self.last_device_name.lock().unwrap().replace(name.clone());
+        if microphone_changed_on_its_own(previous.as_deref(), &name, user_chose) {
+            info!(
+                "Recording from '{}' instead of '{}'",
+                name,
+                previous.unwrap_or_default()
+            );
+            notices::inform(
+                &self.app_handle,
+                Notice::new(NoticeCode::MicrophoneChanged, NoticeSource::Dictation)
+                    .with_detail(name),
+            );
+        }
     }
 
     fn schedule_lazy_close(&self) {
@@ -900,9 +936,11 @@ impl AudioRecordingManager {
             vad_elapsed,
             open_started.elapsed()
         );
+        let device_name = microphone.recorder.info().device.name.clone();
         *self.recorder.lock().unwrap() = Some(microphone);
 
         *open_flag = true;
+        self.note_microphone(device_name);
         if let Some(unavailable_name) = resolution.unavailable_selected_microphone {
             // Do this only after the default stream opened successfully. A
             // failed fallback must not erase the user's microphone preference.
@@ -1151,6 +1189,7 @@ impl AudioRecordingManager {
     pub fn update_selected_device(&self) -> Result<(), anyhow::Error> {
         // Device settings changed; re-enumerate the device and restart capture.
         self.invalidate_device_cache();
+        self.device_choice_changed.store(true, Ordering::Release);
         let was_open = *self.is_open.lock().unwrap();
         if was_open {
             self.close_generation.fetch_add(1, Ordering::SeqCst);
@@ -1323,8 +1362,9 @@ impl AudioRecordingManager {
         self.recording_active.load(Ordering::SeqCst)
     }
 
-    /// Cancel any ongoing recording without returning audio samples
-    pub fn cancel_recording(&self) {
+    /// Cancel any ongoing recording. Returns what it captured, so a cancel
+    /// that was a slip can be recovered; `None` when nothing was recording.
+    pub fn cancel_recording(&self) -> Option<Vec<f32>> {
         self.invalidate_recording_readiness();
         self.cancel_generation.fetch_add(1, Ordering::AcqRel);
         let mut state = self.state.lock().unwrap();
@@ -1334,9 +1374,12 @@ impl AudioRecordingManager {
                 self.set_state(&mut state, RecordingState::Idle);
                 drop(state);
 
-                if let Some(microphone) = self.recorder.lock().unwrap().as_ref() {
-                    let _ = self.collect_recording(microphone); // Discard the result
-                }
+                let samples = self
+                    .recorder
+                    .lock()
+                    .unwrap()
+                    .as_ref()
+                    .map(|microphone| self.collect_recording(microphone));
 
                 *self.is_recording.lock().unwrap() = false;
 
@@ -1348,11 +1391,13 @@ impl AudioRecordingManager {
                         self.stop_microphone_stream();
                     }
                 }
+                samples
             }
             RecordingState::Stopping => {
                 debug!("Cancellation requested while recording is stopping");
+                None
             }
-            RecordingState::Idle => {}
+            RecordingState::Idle => None,
         }
     }
 }
@@ -1395,6 +1440,26 @@ mod tests {
             recording_notice_code(&anyhow::anyhow!("Already recording")),
             NoticeCode::RecordingFailed
         );
+    }
+
+    #[test]
+    fn only_a_device_change_the_user_did_not_make_is_reported() {
+        assert!(microphone_changed_on_its_own(
+            Some("MacBook Pro Microphone"),
+            "AirPods Pro",
+            false
+        ));
+        assert!(!microphone_changed_on_its_own(None, "AirPods Pro", false));
+        assert!(!microphone_changed_on_its_own(
+            Some("AirPods Pro"),
+            "AirPods Pro",
+            false
+        ));
+        assert!(!microphone_changed_on_its_own(
+            Some("MacBook Pro Microphone"),
+            "AirPods Pro",
+            true
+        ));
     }
 
     #[test]

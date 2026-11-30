@@ -1,11 +1,15 @@
 import type { TFunction } from "i18next";
 import { platform } from "@tauri-apps/plugin-os";
-import type { NoticeCode } from "@/bindings";
+import { MicrophoneIcon, type Icon } from "@phosphor-icons/react";
+import type { Notice, NoticeCode } from "@/bindings";
 
 interface NoticeDisplay {
+  // Can name the notice's detail as {{detail}}.
   title: string;
   // Without one, the Live overlay shows the notice's detail instead.
   explanation?: (t: TFunction) => string;
+  // The indicator's card shows the level's icon unless one is given here.
+  icon?: Icon;
 }
 
 // See "Error notices" in AGENTS.md for how to add a code.
@@ -62,6 +66,27 @@ const NOTICE_DISPLAY: Record<NoticeCode, NoticeDisplay> = {
     title: "errors.cleanupFailedTitle",
     explanation: (t) => t("errors.cleanupFailed"),
   },
+  NoTextField: {
+    title: "errors.noTextFieldTitle",
+    explanation: (t) => t("errors.noTextField"),
+  },
+  // Informational: shown on the indicator only. These two carry an Undo,
+  // which takes the place of the explanation.
+  WordLearned: {
+    title: "errors.wordLearnedTitle",
+  },
+  DictationCancelled: {
+    title: "errors.dictationCancelledTitle",
+  },
+  MicrophoneChanged: {
+    title: "errors.microphoneChangedTitle",
+    explanation: (t) => t("errors.microphoneChanged"),
+    icon: MicrophoneIcon,
+  },
 };
 
 export const noticeDisplay = (code: NoticeCode) => NOTICE_DISPLAY[code];
+
+/** A notice's title, with its detail where the title names it. */
+export const noticeTitle = (t: TFunction, notice: Notice) =>
+  t(NOTICE_DISPLAY[notice.code].title, { detail: notice.detail ?? "" });

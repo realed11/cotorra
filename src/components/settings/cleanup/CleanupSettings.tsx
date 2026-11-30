@@ -199,6 +199,7 @@ export const CleanupSettings: React.FC = () => {
 
   const enabled = getSetting("cleanup_enabled") ?? true;
   const useContext = getSetting("cleanup_use_context") ?? true;
+  const learn = getSetting("learn_from_corrections") ?? true;
   const selectedId = getSetting("cleanup_model");
   const selected = models.find((model) => model.id === selectedId);
   const needsDownload =
@@ -222,6 +223,16 @@ export const CleanupSettings: React.FC = () => {
           isUpdating={isUpdating("cleanup_use_context")}
           label={t("cleanup.context.label")}
           description={t("cleanup.context.description")}
+          descriptionMode="tooltip"
+          grouped={true}
+        />
+        <ToggleSwitch
+          checked={learn}
+          onChange={(value) => updateSetting("learn_from_corrections", value)}
+          isUpdating={isUpdating("learn_from_corrections")}
+          disabled={!useContext}
+          label={t("cleanup.learn.label")}
+          description={t("cleanup.learn.description")}
           descriptionMode="tooltip"
           grouped={true}
         />

@@ -130,6 +130,88 @@ pub fn category_for(bundle_id: &str, window_title: Option<&str>) -> AppCategory 
     }
 }
 
+/// Terminals and code editors. Corrections there are code, not words worth
+/// learning, so the auto-dictionary never follows a paste into them.
+const CODE_APPS: &[&str] = &[
+    "com.apple.Terminal",
+    "com.googlecode.iterm2",
+    "dev.warp.Warp-Stable",
+    "com.mitchellh.ghostty",
+    "net.kovidgoyal.kitty",
+    "org.alacritty",
+    "io.alacritty",
+    "com.github.wez.wezterm",
+    "co.zeit.hyper",
+    "dev.commandline.waveterm",
+    "org.tabby",
+    "com.microsoft.VSCode",
+    "com.microsoft.VSCodeInsiders",
+    "com.vscodium",
+    "com.todesktop.230313mzl4w4u92",
+    "com.exafunction.windsurf",
+    "dev.zed.Zed",
+    "dev.zed.Zed-Preview",
+    "com.sublimetext.3",
+    "com.sublimetext.4",
+    "com.apple.dt.Xcode",
+    "com.panic.Nova",
+    "com.barebones.bbedit",
+    "com.google.android.studio",
+    "org.vim.MacVim",
+    "com.neovide.neovide",
+];
+
+/// Bundle id prefixes of whole families of code editors.
+const CODE_APP_PREFIXES: &[&str] = &["com.jetbrains."];
+
+/// Apps whose Accessibility focus can't be trusted to say whether a text
+/// field has the cursor: Electron and Chromium apps, GPU-drawn terminals and
+/// editors, and the ones Willow keeps on its own bypass list. A paste into
+/// them always goes ahead.
+const UNRELIABLE_FOCUS: &[&str] = &[
+    "com.apple.iWork.Pages",
+    "com.apple.iWork.Numbers",
+    "com.apple.iWork.Keynote",
+    "com.microsoft.teams",
+    "com.microsoft.teams2",
+    "com.microsoft.onenote.mac",
+    "com.citrix.receiver.nomas",
+    "com.tinyspeck.slackmacgap",
+    "com.hnc.Discord",
+    "notion.id",
+    "md.obsidian",
+    "com.figma.Desktop",
+    "com.linear",
+    "com.spotify.client",
+    "ru.keepcoder.Telegram",
+    "org.telegram.desktop",
+    "org.whispersystems.signal-desktop",
+    "com.superhuman.electron",
+    "com.electron.lark",
+    "com.mattermost.desktop",
+];
+
+fn listed_in(list: &[&str], bundle_id: &str) -> bool {
+    list.iter().any(|id| id.eq_ignore_ascii_case(bundle_id))
+}
+
+/// Whether the app is a terminal or a code editor.
+pub fn is_code_app(bundle_id: &str) -> bool {
+    listed_in(CODE_APPS, bundle_id)
+        || CODE_APP_PREFIXES
+            .iter()
+            .any(|prefix| bundle_id.starts_with(prefix))
+}
+
+/// Whether the app's Accessibility focus is too unreliable to decide that
+/// nothing can take a paste: the apps above, every browser and every code
+/// app.
+pub fn has_unreliable_focus(bundle_id: &str) -> bool {
+    listed_in(UNRELIABLE_FOCUS, bundle_id)
+        || listed_in(BROWSERS, bundle_id)
+        || is_code_app(bundle_id)
+}
+
 fn web_app_category(title: &str) -> Option<AppCategory> {
     let title = title.to_lowercase();
     WEB_APPS
@@ -225,6 +307,25 @@ mod tests {
             category_for(chrome, Some("Telegramas antiguos")),
             AppCategory::Other
         );
+    }
+
+    #[test]
+    fn terminals_and_editors_are_code_apps() {
+        assert!(is_code_app("com.apple.Terminal"));
+        assert!(is_code_app("com.microsoft.VSCode"));
+        assert!(is_code_app("com.jetbrains.rustrover"));
+        assert!(!is_code_app("com.apple.TextEdit"));
+        assert!(!is_code_app("com.apple.mail"));
+    }
+
+    #[test]
+    fn electron_apps_browsers_and_editors_bypass_the_focus_check() {
+        assert!(has_unreliable_focus("com.tinyspeck.slackmacgap"));
+        assert!(has_unreliable_focus("company.thebrowser.Browser"));
+        assert!(has_unreliable_focus("dev.zed.Zed"));
+        assert!(has_unreliable_focus("com.microsoft.teams2"));
+        assert!(!has_unreliable_focus("com.apple.TextEdit"));
+        assert!(!has_unreliable_focus("com.apple.finder"));
     }
 
     #[test]

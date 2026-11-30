@@ -322,6 +322,7 @@
 }
 
 .card-close {
+  position: relative;
   flex: none;
   width: 22px;
   height: 22px;
@@ -355,7 +356,72 @@
   scale: 0.92;
 }
 
+/* The countdown to the card dismissing itself: a light ring over the close
+   button's border that empties clockwise from the top, and waits while the
+   pointer is over the card. */
+.card-close .card-ring {
+  position: absolute;
+  inset: -1px;
+  width: 22px;
+  height: 22px;
+  overflow: visible;
+  rotate: -90deg;
+  pointer-events: none;
+}
+
+.card-ring circle {
+  fill: none;
+  stroke: rgb(255 255 255 / 78%);
+  stroke-width: 1.5;
+  stroke-dasharray: 100;
+  stroke-dashoffset: 0;
+  animation: ind-countdown 4s linear forwards;
+}
+
+.card.is-held .card-ring circle {
+  animation-play-state: paused;
+}
+
+@keyframes ind-countdown {
+  to {
+    stroke-dashoffset: -100;
+  }
+}
+
+/* The button of a notice that can be undone, in the close button's style. */
+.card-action {
+  justify-self: start;
+  height: 24px;
+  margin-top: 5px;
+  padding: 0 11px;
+  border: 1px solid rgb(255 255 255 / 30%);
+  border-radius: 12px;
+  appearance: none;
+  font: 600 12px/1 var(--ind-font);
+  color: rgb(255 255 255 / 85%);
+  background: transparent;
+  cursor: pointer;
+  transition:
+    background-color 120ms ease,
+    color 120ms ease,
+    scale 100ms ease;
+}
+
+.card-action:hover {
+  color: var(--ind-fg);
+  background: rgb(255 255 255 / 14%);
+}
+
+.card-action:active {
+  scale: 0.96;
+}
+
 @media (prefers-reduced-motion: reduce) {
+  /* The card still dismisses itself; the ring just stays full. */
+  .card-ring circle {
+    animation: none;
+  }
+
   .pill,
   .pill > *,
   .ind-lock,

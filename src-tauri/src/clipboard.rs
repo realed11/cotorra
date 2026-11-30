@@ -885,6 +885,9 @@ pub enum PasteOutcome {
     Pasted,
     /// The focused window takes no input from Handy, so nothing arrived.
     Blocked,
+    /// No text field had the focus, so the text was put on the clipboard
+    /// for the user to paste instead of being pasted into nothing.
+    Copied,
 }
 
 /// Whether `paste_method` works by sending keystrokes to the focused window.
@@ -932,8 +935,22 @@ pub fn paste(
     // paste still runs as usual; only what Handy reports changes.
     let blocked =
         sends_keys(settings.paste_method) && crate::utils::foreground_window_is_elevated();
-    let result = paste_as_configured(text, submit, app_handle, settings);
+
+    // A paste with nothing to take it would lose the text: leave it on the
+    // clipboard instead (Willow does the same).
+    if sends_keys(settings.paste_method) && nothing_to_paste_into(&app_handle) {
+        write_text_to_clipboard(&app_handle, &text)?;
+        return Ok(PasteOutcome::Copied);
+    }
+
+    let pasted = text.clone();
+    // A paste followed by Enter sent the text away: nothing left to follow.
+    let follow = sends_keys(settings.paste_method) && submit.is_none();
+    let result = paste_as_configured(text, submit, app_handle.clone(), settings);
     if !blocked {
+        if result.is_ok() && follow {
+            crate::learning::follow_paste(&app_handle, pasted);
+        }
         return result.map(|()| PasteOutcome::Pasted);
     }
     if let Err(e) = result {
@@ -954,6 +971,23 @@ pub fn press_key(key: OutputKey, app_handle: &AppHandle) -> Result<(), String> {
         return Ok(());
     };
     with_enigo(app_handle, move |enigo| send_return_key(enigo, key))
+}
+
+/// Whether the frontmost app definitely has no text field focused. Fails
+/// open: an app whose focus Accessibility can't be trusted about, this app, or
+/// an answer Accessibility can't give all paste as usual.
+fn nothing_to_paste_into(app_handle: &AppHandle) -> bool {
+    use crate::context::{frontmost_identity, paste_target, PasteTarget};
+
+    let Some(identity) = frontmost_identity(app_handle) else {
+        return false;
+    };
+    if crate::cleanup::apps::has_unreliable_focus(&identity.bundle_id) {
+        return false;
+    }
+    let target = paste_target(identity.pid);
+    log::debug!("Paste target in {}: {:?}", identity.bundle_id, target);
+    target == PasteTarget::NotEditable
 }
 
 fn paste_as_configured(

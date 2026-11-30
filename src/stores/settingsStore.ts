@@ -235,6 +235,8 @@ const settingUpdaters: {
     commands.changeCleanupModelSetting(value as CleanupModelId),
   cleanup_use_context: (value) =>
     commands.changeCleanupUseContextSetting(value as boolean),
+  learn_from_corrections: (value) =>
+    commands.changeLearnFromCorrectionsSetting(value as boolean),
 };
 
 export const useSettingsStore = create<SettingsStore>()(

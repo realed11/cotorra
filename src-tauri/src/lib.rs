@@ -18,6 +18,7 @@ mod helpers;
 mod input;
 mod language_detection;
 mod languages;
+mod learning;
 mod llm_client;
 mod managers;
 mod memory;
@@ -28,6 +29,7 @@ mod paste_tx;
 pub mod portable;
 #[cfg(target_os = "linux")]
 mod primary_selection;
+mod recovery;
 mod secure_input;
 mod settings;
 mod shortcut;
@@ -853,6 +855,7 @@ pub fn run(cli_args: CliArgs) {
             commands::history::get_audio_file_path,
             commands::history::delete_history_entry,
             commands::history::retry_history_entry_transcription,
+            commands::history::recover_cancelled_dictation,
             commands::history::cancel_history_entry_transcription,
             commands::history::transcribe_file,
             commands::history::update_history_limit,
@@ -861,6 +864,7 @@ pub fn run(cli_args: CliArgs) {
             notices::get_active_notices,
             notices::dismiss_notice,
             notices::dismiss_overlay_notice,
+            notices::run_notice_action,
             commands::cleanup::get_cleanup_models,
             commands::cleanup::download_cleanup_model,
             commands::cleanup::cancel_cleanup_model_download,
@@ -868,6 +872,7 @@ pub fn run(cli_args: CliArgs) {
             commands::cleanup::change_cleanup_enabled_setting,
             commands::cleanup::change_cleanup_model_setting,
             commands::cleanup::change_cleanup_use_context_setting,
+            commands::cleanup::change_learn_from_corrections_setting,
             commands::cleanup::change_cleanup_tone_setting,
         ])
         .events(collect_events![
