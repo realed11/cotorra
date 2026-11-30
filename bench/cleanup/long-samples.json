@@ -7,7 +7,7 @@
       "martes",
       "formulario de contacto",
       "cinco segundos",
-      "desde las nueve",
+      "desde las nueve|desde las 9",
       "1. ",
       "3. "
     ],
@@ -16,7 +16,9 @@
       "eh,",
       "o sea",
       "perdón",
-      "lunes"
+      "lunes",
+      "Bueno, a ver",
+      "Pues"
     ]
   },
   {
@@ -30,7 +32,7 @@
       "Marta",
       "Luis",
       "Pablo",
-      "martes que viene a las diez",
+      "martes que viene a las diez|martes que viene a las 10",
       "1. ",
       "3. "
     ],
@@ -39,7 +41,9 @@
       "eh,",
       "o sea",
       "perdón",
-      "jueves"
+      "jueves",
+      "Bueno, a ver",
+      "Pues"
     ]
   },
   {
@@ -58,7 +62,58 @@
       "eh,",
       "o sea",
       "Nueva línea",
-      "nueva línea"
+      "nueva línea",
+      "Pues",
+      "Bueno"
     ]
+  },
+  {
+    "id": "es-times-and-fillers",
+    "lang": "es",
+    "text": "Buenos días a todos. Os cuento cómo va el proyecto de la nueva web. Eh, esta semana hemos terminado el diseño de la página principal y ya está en revisión con el cliente. Pues, la reunión de seguimiento será el martes, no, perdón, el miércoles a las diez y media. Para esa reunión necesito tres cosas. Primero, el informe de tráfico del último mes. Segundo, la lista de errores que quedan abiertos. Y tercero, una estimación de lo que falta para la versión móvil. O sea, si alguien no puede tenerlo a tiempo, que me avise antes del lunes, por favor. Bueno, la publicación se retrasa a la semana que viene, porque falta la revisión legal. Ah, y el viernes cerramos la oficina a las tres, así que organizad bien la semana. Gracias.",
+    "must_contain": [
+      "miércoles a las 10:30",
+      "informe de tráfico",
+      "versión móvil",
+      "lunes",
+      "se retrasa a la semana que viene",
+      "a las 3",
+      "1. ",
+      "3. "
+    ],
+    "must_not_contain": [
+      "Eh",
+      "Pues",
+      "O sea",
+      "Bueno",
+      "perdón",
+      "diez y media",
+      "a las tres"
+    ],
+    "list_item_period": false
+  },
+  {
+    "id": "en-times-and-fillers",
+    "lang": "en",
+    "text": "Good morning everyone. Here is where the new website stands. Um, this week we finished the design of the home page and it is now in review with the client. So, the follow-up meeting will be on Tuesday, no wait, on Wednesday at ten thirty. For that meeting I need three things. First, the traffic report for last month. Second, the list of bugs that are still open. And third, an estimate of what is left for the mobile version. Uh, if anyone cannot have it in time, let me know before Monday, please. Well, the release slips to next week, because the legal review is still pending. Oh, and on Friday we close the office at three p.m., so plan your week accordingly. Thanks.",
+    "must_contain": [
+      "Wednesday at 10:30",
+      "traffic report",
+      "mobile version",
+      "Monday",
+      "slips to next week",
+      "3 p.m.|3 PM|3 pm",
+      "1. ",
+      "3. "
+    ],
+    "must_not_contain": [
+      "Um",
+      "Uh",
+      "So,",
+      "Tuesday",
+      "ten thirty",
+      "three p.m."
+    ],
+    "list_item_period": false
   }
 ]

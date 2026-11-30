@@ -75,6 +75,17 @@ pub struct CliArgs {
     #[arg(long, value_name = "MS")]
     pub speak_ms: Option<u64>,
 
+    /// For --clean-text: cut the text as a dictation is cut while it is
+    /// spoken (pieces of about 25 words, each cleaned on its own), instead of
+    /// as it is cut after the release.
+    #[arg(long)]
+    pub pieces: bool,
+
+    /// For --clean-text: the cleanup model to run (`gemma-4-e2b` or
+    /// `spokenly-cleanup-1`; default: the default for this Mac).
+    #[arg(long, value_name = "ID")]
+    pub cleanup_model: Option<String>,
+
     /// Debug builds: dictate this WAV (16 kHz mono) as if it were being
     /// spoken: its audio goes through the recording's voice detection at
     /// real-time pace, then the key is released and the dictation runs as in

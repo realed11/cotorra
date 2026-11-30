@@ -236,9 +236,14 @@ pub async fn clean(
         Some(before) => guard::strip_repeated_before(before, input.text, &cleaned),
         None => &cleaned,
     };
+    let cleaned = &guard::restore_dropped_prepositions(input.text, cleaned);
     match guard::rejection(input.text, cleaned, input.vocabulary) {
-        Some(rejection) => CleanupOutcome::Fallback(Fallback::Rejected(rejection)),
-        None => CleanupOutcome::Cleaned(cleaned.to_string()),
+        Some(rejection) => {
+            // Which guard, never the text.
+            debug!("Cleanup reply refused: {rejection:?}");
+            CleanupOutcome::Fallback(Fallback::Rejected(rejection))
+        }
+        None => CleanupOutcome::Cleaned(crate::output_rules::cleaned(cleaned, input.language)),
     }
 }
 
@@ -338,6 +343,20 @@ pub async fn clean_text(
         return CleanupOutcome::Skipped(Skip::Transcript(guard::SkipReason::TooLong));
     }
     let pieces = release_pieces(input, ahead);
+    clean_pieces(server, launch, format, input, pieces, ahead).await
+}
+
+/// [`clean_text`] with the cut already made: `pieces` joined back together
+/// are `input.text`. The benchmark (`--clean-text` on a samples file) cuts a
+/// dictation as it would be cut while it is spoken, through this.
+pub(crate) async fn clean_pieces(
+    server: &Arc<LlamaServer>,
+    launch: Launch,
+    format: PromptFormat,
+    input: &PromptInput<'_>,
+    pieces: Vec<Piece<'_>>,
+    ahead: Option<&ahead::WorkAhead>,
+) -> CleanupOutcome {
     let asked: Vec<&str> = pieces
         .iter()
         .filter_map(|piece| match piece {
@@ -1609,7 +1628,7 @@ mod tests {
             let pasted = output_rules::rewrite(cleaned, &spoken, &rules);
             let missing: Vec<String> = strings(sample, "must_contain")
                 .into_iter()
-                .filter(|needle| !has(&pasted, needle))
+                .filter(|needle| !needle.split('|').any(|alt| has(&pasted, alt)))
                 .collect();
             let forbidden: Vec<String> = strings(sample, "must_not_contain")
                 .into_iter()

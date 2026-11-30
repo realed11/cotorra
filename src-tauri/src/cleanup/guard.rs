@@ -3,9 +3,10 @@
 //! A small model sometimes answers a dictated question, obeys a dictated
 //! instruction, says the text twice or gets stuck repeating a word.
 //! [`skip_reason`] decides which transcripts never reach it, [`tidy`] removes
-//! harmless wrapping from its reply, and [`rejection`] refuses a reply that
-//! no longer reads as the transcript. A refused reply costs nothing: the raw
-//! transcript is pasted.
+//! harmless wrapping from its reply, [`restore_dropped_prepositions`] puts
+//! back a preposition it lost, and [`rejection`] refuses a reply that no
+//! longer reads as the transcript: one that drifts, or that holds a clause
+//! nobody said. A refused reply costs nothing: the raw transcript is pasted.
 //!
 //! [`strip_leaked_tags`] and [`is_looping`] are also run on whatever is about
 //! to be pasted (see `output_rules`), so text that came from the other
@@ -61,6 +62,9 @@ pub enum Rejection {
     EchoedPrompt,
     /// Most of its words were never said.
     Drift,
+    /// A run of words that were never said, in a reply that otherwise
+    /// follows the transcript: a clause the model made up.
+    Invented,
 }
 
 /// Removes what a model wraps a good reply in: a reasoning block, leaked
@@ -429,9 +433,190 @@ pub fn rejection(original: &str, cleaned: &str, vocabulary: &[String]) -> Option
         if invented * 2 > cleaned_words.len() {
             return Some(Rejection::Drift);
         }
+        if invents_a_clause(&original_words, &cleaned_words, &said, &joined) {
+            return Some(Rejection::Invented);
+        }
     }
 
     None
+}
+
+/// The longest run of words of a reply, in a row, that the transcript does
+/// not account for, at which the reply counts as having made something up.
+/// A cleanup rewrites at most a word or two in a row ("gonna" → "going to");
+/// the clause Gemma once made up was twelve.
+const INVENTED_RUN_WORDS: usize = 4;
+
+/// How many words of such a run must never have been said at all: a run
+/// made only of words said elsewhere is a phrase the model moved.
+const INVENTED_RUN_NEW_WORDS: usize = 2;
+
+/// Above this many word pairs the alignment is not worth its time; the
+/// drift count above still applies.
+const MAX_ALIGNED_PAIRS: usize = 1_500_000;
+
+/// Which words of `cleaned` are matched, in order, with words of `original`
+/// (a longest common subsequence), as the index of the original word each
+/// one matches. `None` when the texts are too long to align.
+fn align(original: &[String], cleaned: &[String]) -> Option<Vec<Option<usize>>> {
+    let (n, m) = (original.len(), cleaned.len());
+    if n.saturating_mul(m) > MAX_ALIGNED_PAIRS {
+        return None;
+    }
+    // lengths[i][j]: the longest common subsequence of original[i..] and
+    // cleaned[j..].
+    let width = m + 1;
+    let mut lengths = vec![0u16; (n + 1) * width];
+    for i in (0..n).rev() {
+        for j in (0..m).rev() {
+            lengths[i * width + j] = if original[i] == cleaned[j] {
+                lengths[(i + 1) * width + j + 1].saturating_add(1)
+            } else {
+                lengths[(i + 1) * width + j].max(lengths[i * width + j + 1])
+            };
+        }
+    }
+    let mut matched = vec![None; m];
+    let (mut i, mut j) = (0, 0);
+    while i < n && j < m {
+        if original[i] == cleaned[j] {
+            matched[j] = Some(i);
+            i += 1;
+            j += 1;
+        } else if lengths[(i + 1) * width + j] >= lengths[i * width + j + 1] {
+            i += 1;
+        } else {
+            j += 1;
+        }
+    }
+    Some(matched)
+}
+
+/// Whether `cleaned` holds a run of [`INVENTED_RUN_WORDS`] words that follow
+/// no word of `original` in order and are not digits or terms joined from
+/// what was said, [`INVENTED_RUN_NEW_WORDS`] of them never said at all.
+///
+/// The drift count alone misses this: a made-up clause of common words
+/// ("así que se puede hacer un poco de la provincia la próxima vez") in a
+/// long piece is a small share of its words, and most of them ("de", "la",
+/// "un") were said somewhere. In order, they were not.
+fn invents_a_clause(
+    original: &[String],
+    cleaned: &[String],
+    said: &HashSet<String>,
+    joined: &HashSet<String>,
+) -> bool {
+    let Some(matched) = align(original, cleaned) else {
+        return false;
+    };
+    let mut run = 0;
+    let mut new = 0;
+    for (word, matched) in cleaned.iter().zip(&matched) {
+        let accounted =
+            matched.is_some() || joined.contains(word) || word.chars().all(|c| c.is_ascii_digit());
+        if accounted {
+            run = 0;
+            new = 0;
+            continue;
+        }
+        run += 1;
+        new += usize::from(!said.contains(word));
+        if run >= INVENTED_RUN_WORDS && new >= INVENTED_RUN_NEW_WORDS {
+            return true;
+        }
+    }
+    false
+}
+
+/// Prepositions a small model sometimes drops ("se retrasa a la semana" →
+/// "se retrasa la semana"), which change what is said when they go.
+const PREPOSITIONS: &[&str] = &[
+    "a", "al", "de", "del", "en", "con", "por", "para", "sin", "sobre", "hasta", "desde", "hacia",
+    "to", "of", "in", "on", "at", "for", "with", "from", "by", "about", "into",
+];
+
+/// The words of `text` with where each one is, folded as [`words`] folds
+/// them.
+fn word_spans(text: &str) -> Vec<(String, usize, usize)> {
+    let mut spans = Vec::new();
+    let mut start = None;
+    for (index, c) in text.char_indices() {
+        if c.is_alphanumeric() {
+            start.get_or_insert(index);
+        } else if let Some(from) = start.take() {
+            spans.push((
+                text[from..index].chars().flat_map(fold_char).collect(),
+                from,
+                index,
+            ));
+        }
+    }
+    if let Some(from) = start {
+        spans.push((
+            text[from..].chars().flat_map(fold_char).collect(),
+            from,
+            text.len(),
+        ));
+    }
+    spans
+}
+
+/// `cleaned` with a preposition it dropped put back: one said between two
+/// words the reply kept side by side, with only a space between them, and
+/// not a repetition ("a a"). Nothing else a cleanup removes is a lone
+/// preposition between two kept words: fillers, false starts and
+/// corrections go in runs ("a ver", "a las cuatro, no").
+pub fn restore_dropped_prepositions(original: &str, cleaned: &str) -> String {
+    let said = word_spans(original);
+    let kept = word_spans(cleaned);
+    let said_words: Vec<String> = said.iter().map(|(word, _, _)| word.clone()).collect();
+    let kept_words: Vec<String> = kept.iter().map(|(word, _, _)| word.clone()).collect();
+    let Some(matched) = align(&said_words, &kept_words) else {
+        return cleaned.to_string();
+    };
+    let mut inserts: Vec<(usize, &str)> = Vec::new();
+    for j in 1..kept.len() {
+        let (Some(before), Some(after)) = (matched[j - 1], matched[j]) else {
+            continue;
+        };
+        if after != before + 2 {
+            continue;
+        }
+        let dropped = &said_words[before + 1];
+        let repeated = *dropped == said_words[before] || *dropped == said_words[after];
+        // "pienso de que" → "pienso que" is a fix, not a loss.
+        let dequeismo = dropped == "de" && said_words[after] == "que";
+        let gap = &cleaned[kept[j - 1].2..kept[j].1];
+        let between_said = &original[said[before].2..said[after].1];
+        // Only across a plain space, in both texts: a comma or a stop there
+        // means the model rebuilt the sentence.
+        let plain = gap.chars().all(|c| c == ' ') && !gap.is_empty();
+        let plain_said = between_said
+            .chars()
+            .all(|c| c.is_alphanumeric() || c == ' ');
+        if PREPOSITIONS.contains(&dropped.as_str())
+            && !repeated
+            && !dequeismo
+            && plain
+            && plain_said
+        {
+            let (_, start, end) = &said[before + 1];
+            inserts.push((kept[j].1, &original[*start..*end]));
+        }
+    }
+    if inserts.is_empty() {
+        return cleaned.to_string();
+    }
+    let mut out = String::with_capacity(cleaned.len() + 8 * inserts.len());
+    let mut at = 0;
+    for (position, word) in inserts {
+        out.push_str(&cleaned[at..position]);
+        out.push_str(word);
+        out.push(' ');
+        at = position;
+    }
+    out.push_str(&cleaned[at..]);
+    out
 }
 
 #[cfg(test)]
@@ -703,6 +888,100 @@ mod tests {
             ),
             Some(Rejection::Drift)
         );
+    }
+
+    #[test]
+    fn a_clause_nobody_said_is_rejected() {
+        // The reply Gemma gave on a dictation of synthetic speech: a made-up
+        // clause between two real sentences, of words mostly said elsewhere.
+        let original = "Eh, esta semana hemos terminado el diseño de la página principal y ya está en revisión con el cliente. Pues, la reunión de seguimiento será el miércoles a las diez y media, así que preparad lo que tengáis. Para esa reunión necesito un poco de ayuda con la lista de errores.";
+        let invented = "Esta semana hemos terminado el diseño de la página principal y ya está en revisión con el cliente, así que se puede hacer un poco de la provincia la próxima vez. La reunión de seguimiento será el miércoles a las diez y media, así que preparad lo que tengáis. Para esa reunión necesito un poco de ayuda con la lista de errores.";
+        assert_eq!(check(original, invented), Some(Rejection::Invented));
+        // A shorter one, in English.
+        assert_eq!(
+            check(
+                "So the launch is on Friday and the team is ready for it. We tested everything twice last week.",
+                "The launch is on Friday and the team is ready for it, which the board approved yesterday. We tested everything twice last week."
+            ),
+            Some(Rejection::Invented)
+        );
+    }
+
+    #[test]
+    fn rewrites_a_cleanup_makes_are_not_invention() {
+        // Fillers out, a correction applied, numbers in figures, a list
+        // made, a vocabulary term, a phrase moved: nothing invented.
+        for (original, cleaned) in [
+            (
+                "Nos vemos el martes a las cuatro, no, espera, mejor a las cinco y media en la oficina de siempre.",
+                "Nos vemos el martes a las 17:30 en la oficina de siempre.",
+            ),
+            (
+                "Para mañana necesito tres cosas, primero, revisar el contrato, segundo, llamar al gestor y, tercero, enviar la factura.",
+                "Para mañana necesito tres cosas:\n1. Revisar el contrato\n2. Llamar al gestor\n3. Enviar la factura",
+            ),
+            (
+                "I'm gonna send it tomorrow morning, um, before the meeting with the client.",
+                "I'm going to send it tomorrow morning, before the meeting with the client.",
+            ),
+            (
+                "Trae el portátil con la presentación por favor y nos vemos el jueves.",
+                "Por favor, trae el portátil con la presentación y nos vemos el jueves.",
+            ),
+            (
+                "El error que sale es, eh, connection refused on port five four three two, y pasa solo en local.",
+                "El error que sale es \"connection refused on port 5432\", y pasa solo en local.",
+            ),
+        ] {
+            assert_eq!(check(original, cleaned), None, "{cleaned}");
+        }
+    }
+
+    #[test]
+    fn a_dropped_preposition_is_put_back() {
+        assert_eq!(
+            restore_dropped_prepositions(
+                "Eh, el lanzamiento se retrasa a la semana que viene.",
+                "El lanzamiento se retrasa la semana que viene."
+            ),
+            "El lanzamiento se retrasa a la semana que viene."
+        );
+        assert_eq!(
+            restore_dropped_prepositions(
+                "Uh, the launch moves to next week.",
+                "The launch moves next week."
+            ),
+            "The launch moves to next week."
+        );
+    }
+
+    #[test]
+    fn what_a_cleanup_removes_on_purpose_stays_removed() {
+        for (original, cleaned) in [
+            // A filler, a false start, a correction, a repetition.
+            (
+                "Bueno, a ver, te cuento lo de ayer.",
+                "Te cuento lo de ayer.",
+            ),
+            (
+                "Mándale el presupuesto a Laura, perdón, a Marta, y ponme en copia.",
+                "Mándale el presupuesto a Marta y ponme en copia.",
+            ),
+            ("Voy a a la oficina mañana.", "Voy a la oficina mañana."),
+            ("Pienso de que es mejor así.", "Pienso que es mejor así."),
+            // The model rebuilt the sentence around a comma.
+            (
+                "Lo hablamos en, eh, la reunión.",
+                "Lo hablamos, la reunión.",
+            ),
+            ("It's kind of slow on the phone.", "It's slow on the phone."),
+        ] {
+            assert_eq!(
+                restore_dropped_prepositions(original, cleaned),
+                cleaned,
+                "{original}"
+            );
+        }
     }
 
     #[test]
