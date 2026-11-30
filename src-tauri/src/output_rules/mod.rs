@@ -11,16 +11,24 @@
 //!    on the transcript ([`voice_commands`]). A "press enter" comes off its
 //!    end and line commands become line breaks, so the model never sees a
 //!    command. Shown one, it tends to obey it or to drop it as noise.
-//! 2. [`rewrite`], after the cleanup: leaked tags are stripped and a looping
+//! 2. [`cleaned`], on each reply of the cleanup model that was kept: the
+//!    conventions the model does not hold to on its own, the same however
+//!    the dictation was cut ([`numbers`], [`fillers`], [`lists`], list
+//!    items in [`punctuation`]). A transcript pasted without the cleanup keeps what
+//!    was said.
+//! 3. [`rewrite`], after the cleanup: leaked tags are stripped and a looping
 //!    text gives way to the transcript (both from `cleanup::guard`),
 //!    dictionary [`corrections`] and text shortcuts are applied, and doubled
 //!    [`punctuation`] is collapsed.
-//! 3. [`Rules::join`]: the text meets what is before the cursor.
-//! 4. [`compose`]: the result is a list of [`OutputAction`]s, so "press
+//! 4. [`Rules::join`]: the text meets what is before the cursor.
+//! 5. [`compose`]: the result is a list of [`OutputAction`]s, so "press
 //!    Enter" is a step of its own and never text.
 
 pub mod corrections;
+pub mod fillers;
 pub mod join;
+pub mod lists;
+pub mod numbers;
 pub mod punctuation;
 pub mod voice_commands;
 
@@ -139,6 +147,18 @@ pub fn dictated(transcript: &str, press_enter: bool, rules: &Rules) -> Dictated 
         text: voice_commands::apply_line_breaks(without_enter.unwrap_or(transcript), &rules.casing),
         press_enter: without_enter.is_some(),
     }
+}
+
+/// A reply of the cleanup model, once the guard kept it, with the rules the
+/// model was asked to follow and does not reliably: clock times and
+/// percentages in figures, no filler opening a sentence, a list spoken a
+/// sentence per item numbered, list items without a final stop. `language` is the dictation's code, when known.
+pub fn cleaned(reply: &str, language: Option<&str>) -> String {
+    let text = numbers::in_figures(reply, language);
+    let text = fillers::strip_hesitations(&text);
+    let text = fillers::strip_openers(&text);
+    let text = lists::sentences_to_lists(&text);
+    punctuation::list_items_without_period(&text)
 }
 
 /// The line breaks `text` opens and closes with.

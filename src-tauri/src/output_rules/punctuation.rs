@@ -122,9 +122,81 @@ pub fn collapse_doubled(text: &str) -> String {
     out
 }
 
+/// The text of a list item on `line` ("1. Pan", "2) Leche", "- Café"), after
+/// its marker.
+fn list_item(line: &str) -> Option<&str> {
+    let trimmed = line.trim_start();
+    let digits = trimmed.chars().take_while(char::is_ascii_digit).count();
+    let rest = &trimmed[digits..];
+    if digits > 0 {
+        return rest.strip_prefix(". ").or_else(|| rest.strip_prefix(") "));
+    }
+    ["- ", "• ", "* "]
+        .iter()
+        .find_map(|marker| trimmed.strip_prefix(marker))
+}
+
+/// The items of a numbered or bulleted list end without a full stop, as the
+/// cleanup prompt's example writes them ("1. Pan"). The model was not
+/// consistent: a list cleaned whole had one, the same list cleaned in a
+/// piece had none, and some lists had it on some items only. An item of two
+/// sentences keeps its stops, and so does one that ends in "etc." or "…".
+pub fn list_items_without_period(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for (index, line) in text.split('\n').enumerate() {
+        if index > 0 {
+            out.push('\n');
+        }
+        let trailing = line.len() - line.trim_end().len();
+        let body = &line[..line.len() - trailing];
+        let strip = list_item(body).is_some_and(|item| {
+            let item = item.trim_end();
+            item.ends_with('.')
+                && !item.ends_with("..")
+                && !ends_in_abbreviation(&item[..item.len() - 1])
+                && !item[..item.len() - 1].contains(['.', '?', '!'])
+        });
+        if strip {
+            out.push_str(&body[..body.len() - 1]);
+            out.push_str(&line[body.len()..]);
+        } else {
+            out.push_str(line);
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn list_items_lose_their_final_stop() {
+        assert_eq!(
+            list_items_without_period(
+                "Hay que hacer tres cosas:\n1. Terminar el formulario.\n2. Revisar los textos\n3. Preparar el entorno.\nGracias."
+            ),
+            "Hay que hacer tres cosas:\n1. Terminar el formulario\n2. Revisar los textos\n3. Preparar el entorno\nGracias."
+        );
+        assert_eq!(
+            list_items_without_period("- Pan.\n- Leche."),
+            "- Pan\n- Leche"
+        );
+    }
+
+    #[test]
+    fn list_items_of_two_sentences_or_abbreviations_keep_their_stops() {
+        for text in [
+            "1. Revisar el contrato. Luego firmarlo.",
+            "1. Comprar pan, leche, etc.",
+            "1. Esperar...",
+            "1. ¿Quién viene?",
+            "El año 2024. Fue bien.",
+            "Nos vemos a las 3 p.m.",
+        ] {
+            assert_eq!(list_items_without_period(text), text, "{text}");
+        }
+    }
 
     #[test]
     fn a_doubled_mark_becomes_the_first_one() {

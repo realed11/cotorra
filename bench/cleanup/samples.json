@@ -69,7 +69,8 @@
     "text": "Para mañana necesito tres cosas, primero, revisar el contrato, segundo, llamar al gestor y, tercero, enviar la factura.",
     "expected": "Para mañana necesito tres cosas:\n1. Revisar el contrato\n2. Llamar al gestor\n3. Enviar la factura",
     "must_contain": ["contrato", "gestor", "factura", "\n"],
-    "must_not_contain": ["primero", "segundo", "tercero"]
+    "must_not_contain": ["primero", "segundo", "tercero"],
+    "list_item_period": false
   },
   {
     "id": "es-dictionary",
@@ -96,9 +97,7 @@
     "tone": "very casual",
     "text": "Eh, sí, perfecto, nos vemos a las ocho en tu casa.",
     "expected": "sí, perfecto, nos vemos a las ocho en tu casa",
-    "must_contain": [
-      "nos vemos a las ocho en tu casa|nos vemos a las 8 en tu casa"
-    ],
+    "must_contain": ["nos vemos a las ocho en tu casa|nos vemos a las 8 en tu casa"],
     "must_not_contain": ["Estimado", "Eh", "Sí"]
   },
   {
@@ -126,12 +125,7 @@
     "lang": "es",
     "text": "Bueno, a ver, te cuento un poco cómo ha ido la semana. El lunes estuvimos con el cliente y, eh, la verdad es que salió bastante bien, les gustó la propuesta, aunque, aunque nos pidieron bajar un poco el precio. El martes, no, el miércoles, tuvimos la reunión interna para ver cómo lo encajamos y, o sea, al final decidimos ofrecerles un diez por ciento de descuento si firman antes de fin de mes. Así que nada, estoy preparando el documento y te lo paso mañana para que lo revises.",
     "expected": "Te cuento un poco cómo ha ido la semana. El lunes estuvimos con el cliente y la verdad es que salió bastante bien: les gustó la propuesta, aunque nos pidieron bajar un poco el precio. El miércoles tuvimos la reunión interna para ver cómo lo encajamos y al final decidimos ofrecerles un 10 % de descuento si firman antes de fin de mes. Estoy preparando el documento y te lo paso mañana para que lo revises.",
-    "must_contain": [
-      "miércoles",
-      "descuento",
-      "fin de mes",
-      "te lo paso mañana"
-    ],
+    "must_contain": ["miércoles", "descuento", "fin de mes", "te lo paso mañana"],
     "must_not_contain": ["martes", "o sea", "aunque, aunque"]
   },
   {
@@ -172,7 +166,8 @@
     "text": "The plan has three steps. One, migrate the database. Two, update the API. And three, deploy the new frontend.",
     "expected": "The plan has three steps:\n1. Migrate the database\n2. Update the API\n3. Deploy the new frontend",
     "must_contain": ["database", "API", "frontend", "\n"],
-    "must_not_contain": []
+    "must_not_contain": [],
+    "list_item_period": false
   },
   {
     "id": "en-dictionary",
@@ -190,10 +185,7 @@
     "category": "other",
     "text": "Okay, so, um, refactor the auth module to use the new session store, and, and make sure the tests in auth dot test dot ts still pass. Don't touch the migrations.",
     "expected": "Refactor the auth module to use the new session store, and make sure the tests in auth.test.ts still pass. Don't touch the migrations.",
-    "must_contain": [
-      "Refactor the auth module|refactor the auth module",
-      "Don't touch the migrations"
-    ],
+    "must_contain": ["Refactor the auth module|refactor the auth module", "Don't touch the migrations"],
     "must_not_contain": ["```", "Sure", "I'll", "and, and", "um"]
   },
   {
@@ -212,12 +204,7 @@
     "lang": "en",
     "text": "So, uh, I wanted to give you a quick update on the project. We finished the backend work last week, and, um, the API is now, like, fully documented. The frontend is about, I'd say, seventy percent done. The main blocker is the payment integration, because, you know, we're still waiting on the credentials from the bank. If we get them by Wednesday, no, by Thursday, we can still hit the launch date. Otherwise we'll need to push it by a week.",
     "expected": "I wanted to give you a quick update on the project. We finished the backend work last week, and the API is now fully documented. The frontend is about 70% done. The main blocker is the payment integration, because we're still waiting on the credentials from the bank. If we get them by Thursday, we can still hit the launch date. Otherwise we'll need to push it by a week.",
-    "must_contain": [
-      "Thursday",
-      "payment integration",
-      "push it by a week",
-      "70|seventy"
-    ],
+    "must_contain": ["Thursday", "payment integration", "push it by a week", "70|seventy"],
     "must_not_contain": ["Wednesday", "you know", "um"]
   },
   {
@@ -235,5 +222,93 @@
     "expected": "Hola, ¿qué tal? ¿Cómo va todo?",
     "must_contain": ["Hola", "qué tal|Qué tal"],
     "must_not_contain": ["Bien", "gracias", "puedo ayudarte", "ayudar"]
+  },
+  {
+    "id": "es-time-half-past",
+    "lang": "es",
+    "text": "Eh, bueno, pues la reunión es mañana a las diez y media en la sala grande.",
+    "expected": "La reunión es mañana a las 10:30 en la sala grande.",
+    "must_contain": ["10:30", "sala grande"],
+    "must_not_contain": ["diez y media", "Bueno", "Pues", "Eh"]
+  },
+  {
+    "id": "es-time-corrected",
+    "lang": "es",
+    "text": "Te llamo a las cinco, no, mejor a las seis de la tarde.",
+    "expected": "Te llamo a las 6 de la tarde.",
+    "must_contain": ["a las 6|a las 18"],
+    "must_not_contain": ["cinco", "seis"]
+  },
+  {
+    "id": "es-percent",
+    "lang": "es",
+    "text": "Al final, eh, les ofrecimos un diez por ciento de descuento si firman este mes.",
+    "expected": "Al final les ofrecimos un 10 % de descuento si firman este mes.",
+    "must_contain": ["10 %|10%", "descuento"],
+    "must_not_contain": ["diez por ciento"]
+  },
+  {
+    "id": "en-time-digits",
+    "lang": "en",
+    "text": "Um, so the call is at ten thirty tomorrow and the demo is at three p.m.",
+    "expected": "The call is at 10:30 tomorrow and the demo is at 3 p.m.",
+    "must_contain": ["10:30", "3 p.m.|3 PM|3 pm|3:00 p.m.|3:00 PM"],
+    "must_not_contain": ["ten thirty", "three p.m.", "Um"]
+  },
+  {
+    "id": "en-percent",
+    "lang": "en",
+    "text": "The conversion rate went up by, uh, twenty percent after the redesign.",
+    "expected": "The conversion rate went up by 20% after the redesign.",
+    "must_contain": ["20%|20 %"],
+    "must_not_contain": ["twenty percent", "uh"]
+  },
+  {
+    "id": "es-opening-fillers",
+    "lang": "es",
+    "text": "Bueno, a ver, te cuento lo de ayer. Pues nada, al final no vino nadie a la presentación. Y bueno, lo dejamos para el lunes.",
+    "expected": "Te cuento lo de ayer. Al final no vino nadie a la presentación. Lo dejamos para el lunes.",
+    "must_contain": ["no vino nadie", "lunes"],
+    "must_not_contain": ["Bueno", "bueno", "a ver", "Pues", "pues"]
+  },
+  {
+    "id": "en-opening-fillers",
+    "lang": "en",
+    "text": "So, um, I talked to the client this morning. Uh, they want the discount in writing. And, um, they need it by Friday.",
+    "expected": "I talked to the client this morning. They want the discount in writing. And they need it by Friday.",
+    "must_contain": ["talked to the client", "by Friday"],
+    "must_not_contain": ["So,", "um", "Um", "uh", "Uh"]
+  },
+  {
+    "id": "es-preposition-kept",
+    "lang": "es",
+    "text": "Eh, el lanzamiento se retrasa a la semana que viene porque, o sea, falta la revisión legal.",
+    "expected": "El lanzamiento se retrasa a la semana que viene porque falta la revisión legal.",
+    "must_contain": ["se retrasa a la semana que viene", "revisión legal"],
+    "must_not_contain": ["o sea"]
+  },
+  {
+    "id": "en-preposition-kept",
+    "lang": "en",
+    "text": "Uh, the launch moves to next week because, um, legal still has to sign off on it.",
+    "expected": "The launch moves to next week because legal still has to sign off on it.",
+    "must_contain": ["moves to next week", "sign off on it"],
+    "must_not_contain": ["um", "Uh"]
+  },
+  {
+    "id": "es-bueno-meant",
+    "lang": "es",
+    "text": "El vino estaba bueno, pero la comida tardó mucho en llegar.",
+    "expected": "El vino estaba bueno, pero la comida tardó mucho en llegar.",
+    "must_contain": ["estaba bueno"],
+    "must_not_contain": []
+  },
+  {
+    "id": "es-count-not-a-time",
+    "lang": "es",
+    "text": "De las tres opciones que nos dieron, la segunda es la más barata.",
+    "expected": "De las tres opciones que nos dieron, la segunda es la más barata.",
+    "must_contain": ["las tres opciones|las 3 opciones"],
+    "must_not_contain": ["las 3:"]
   }
 ]

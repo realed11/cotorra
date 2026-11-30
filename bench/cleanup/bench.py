@@ -9,6 +9,12 @@ again after changing prompt.py or adding a model to see what moved.
     python3 bench/cleanup/bench.py --only qwen35-0.8b,spokenly --out /tmp/run.json
 
 Needs `llama-server` on PATH (`brew install llama.cpp`). Standard library only.
+
+This asks the bare model. The app runs code after it (figures for clock
+times, fillers that open a sentence, list items; see `output_rules`), so the
+samples for those fail here by design: score the real path with a debug
+build's `cotorra --clean-text bench/cleanup/samples.json` (`--pieces` for the
+cut made while the user speaks, `--cleanup-model spokenly-cleanup-1`).
 """
 
 from __future__ import annotations

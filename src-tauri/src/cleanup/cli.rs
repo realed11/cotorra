@@ -4,19 +4,33 @@
 //! long the cleanup took. No microphone, no paste, no window.
 //!
 //! It starts its own `llama-server` on a free port and stops it on exit,
-//! with the default model for this Mac from the app's models folder (only
-//! read; `COTORRA_CLEANUP_MODELS` points elsewhere). Settings are the
-//! defaults: the user's are never read or written.
+//! with the default model for this Mac (`--cleanup-model` for another) from
+//! the app's models folder (only read; `COTORRA_CLEANUP_MODELS` points
+//! elsewhere). Settings are the defaults: the user's are never read or
+//! written.
 //!
 //! The model starts loading when the "recording" starts, as in the app; the
 //! transcript arrives `--speak-ms` later (default 0, the worst case after an
 //! idle unload). `--repeat N` cleans it again N-1 times on the loaded model.
+//!
+//! A `.json` file is a list of benchmark samples instead (the format of
+//! `bench/cleanup/samples.json`): each goes through the same path with its
+//! own context (app, tone, vocabulary, text before the cursor), is checked
+//! against its `must_contain`, `must_not_contain` and `lines`, and a score
+//! is printed at the end. `--pieces` cuts every text as a dictation is cut
+//! while it is spoken, each piece cleaned on its own, as when every piece
+//! was cleaned ahead; without it, as after the release. `--json` prints one
+//! line per sample.
 
-use super::{clean_text, deadline_for, models, sidecar_path, warm, CleanupOutcome};
+use super::{
+    clean_pieces, clean_text, deadline_for, models, sidecar_path, split, warm, CleanupOutcome,
+};
+use crate::cleanup::apps::AppCategory;
 use crate::cleanup::prompt::PromptInput;
 use crate::cli::CliArgs;
 use crate::output_rules::{self, Rules};
-use crate::settings::get_default_settings;
+use crate::settings::{get_default_settings, CleanupModelId, CleanupTone};
+use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -32,14 +46,80 @@ fn models_dir() -> Option<PathBuf> {
         })
 }
 
+/// One benchmark sample, as `bench/cleanup/*.json` holds them.
+#[derive(Deserialize)]
+struct Sample {
+    id: String,
+    lang: Option<String>,
+    text: String,
+    app: Option<String>,
+    category: Option<String>,
+    tone: Option<String>,
+    #[serde(default)]
+    vocabulary: Vec<String>,
+    before: Option<String>,
+    #[serde(default)]
+    must_contain: Vec<String>,
+    #[serde(default)]
+    must_not_contain: Vec<String>,
+    lines: Option<usize>,
+    /// Whether the items of a numbered or bulleted list end in a period.
+    list_item_period: Option<bool>,
+}
+
+/// One sample's result.
+#[derive(Serialize)]
+struct Scored {
+    id: String,
+    passed: bool,
+    outcome: String,
+    ms: u128,
+    missing: Vec<String>,
+    forbidden: Vec<String>,
+    lines: Option<usize>,
+    pasted: String,
+}
+
+/// Whole words for a plain needle, so "eh" does not match "hecho"; any
+/// substring otherwise. A `must_contain` entry may list alternatives: `diez|10`.
+pub(crate) fn has(out: &str, needle: &str) -> bool {
+    if needle.chars().all(|c| c.is_alphanumeric() || c == ' ') {
+        out.match_indices(needle).any(|(start, matched)| {
+            let before = out[..start].chars().next_back();
+            let after = out[start + matched.len()..].chars().next();
+            !before.is_some_and(char::is_alphanumeric) && !after.is_some_and(char::is_alphanumeric)
+        })
+    } else {
+        out.contains(needle)
+    }
+}
+
+fn category(name: &str) -> AppCategory {
+    match name {
+        "personal" => AppCategory::Personal,
+        "work" => AppCategory::Work,
+        "email" => AppCategory::Email,
+        _ => AppCategory::Other,
+    }
+}
+
+fn tone(name: &str) -> CleanupTone {
+    match name {
+        "formal" => CleanupTone::Formal,
+        "casual" => CleanupTone::Casual,
+        "very casual" => CleanupTone::VeryCasual,
+        _ => CleanupTone::None,
+    }
+}
+
 /// Runs `--clean-text`; the process exit code.
 pub fn run(file: &Path, args: &CliArgs) -> i32 {
     if !cfg!(debug_assertions) {
         eprintln!("error: --clean-text is only available in debug builds");
         return 2;
     }
-    let transcript = match std::fs::read_to_string(file) {
-        Ok(text) => text.trim().to_string(),
+    let contents = match std::fs::read_to_string(file) {
+        Ok(text) => text,
         Err(e) => {
             eprintln!("error: cannot read {}: {e}", file.display());
             return 1;
@@ -49,7 +129,17 @@ pub fn run(file: &Path, args: &CliArgs) -> i32 {
         eprintln!("error: no models folder");
         return 1;
     };
-    let model = models::model(models::default_model());
+    let id = match args.cleanup_model.as_deref() {
+        None => models::default_model(),
+        Some(name) => match serde_json::from_value::<CleanupModelId>(name.into()) {
+            Ok(id) => id,
+            Err(_) => {
+                eprintln!("error: no cleanup model {name}");
+                return 2;
+            }
+        },
+    };
+    let model = models::model(id);
     if !model.is_downloaded_in(&models_dir) {
         eprintln!("error: {} is not in {}", model.name, models_dir.display());
         return 1;
@@ -74,11 +164,173 @@ pub fn run(file: &Path, args: &CliArgs) -> i32 {
         }
     };
 
+    let code = if file.extension().is_some_and(|ext| ext == "json") {
+        match serde_json::from_str::<Vec<Sample>>(&contents) {
+            Ok(samples) => bench(&server, &launch, model, &samples, args),
+            Err(e) => {
+                eprintln!("error: {} is not a list of samples: {e}", file.display());
+                2
+            }
+        }
+    } else {
+        one(&server, &launch, model, contents.trim(), args)
+    };
+    server.stop();
+    code
+}
+
+/// Cleans one sample's text as a dictation would, with its context.
+async fn clean_sample(
+    server: &std::sync::Arc<super::LlamaServer>,
+    launch: &super::Launch,
+    model: &models::CleanupModel,
+    sample: &Sample,
+    pieces: bool,
+) -> (String, CleanupOutcome, Duration) {
+    let settings = get_default_settings();
+    let rules = Rules::new(&settings, None, sample.lang.as_deref());
+    let spoken = output_rules::dictated(&sample.text, settings.voice_press_enter, &rules).text;
+    let category = sample.category.as_deref().map(category);
+    let input = PromptInput {
+        text: &spoken,
+        language: sample.lang.as_deref(),
+        app: sample.app.as_deref(),
+        category,
+        tone: sample.tone.as_deref().map(tone),
+        vocabulary: &sample.vocabulary,
+        before: sample.before.as_deref(),
+    };
+    let started = Instant::now();
+    let outcome = if pieces {
+        let cut = split::pieces(&spoken);
+        clean_pieces(server, launch.clone(), model.format, &input, cut, None).await
+    } else {
+        clean_text(server, launch.clone(), model.format, &input, None).await
+    };
+    let took = started.elapsed();
+    let cleaned = match &outcome {
+        CleanupOutcome::Cleaned(text) => text.as_str(),
+        _ => spoken.as_str(),
+    };
+    (
+        output_rules::rewrite(cleaned, &spoken, &rules),
+        outcome,
+        took,
+    )
+}
+
+fn bench(
+    server: &std::sync::Arc<super::LlamaServer>,
+    launch: &super::Launch,
+    model: &models::CleanupModel,
+    samples: &[Sample],
+    args: &CliArgs,
+) -> i32 {
+    let runs = args.repeat.unwrap_or(1).max(1);
+    tauri::async_runtime::block_on(async {
+        if let Err(e) = warm(server, launch.clone(), model.format).await {
+            eprintln!("error: the server did not start: {e:#}");
+            return 1;
+        }
+        let mut passed = 0;
+        let mut total = 0;
+        let mut times = Vec::new();
+        for _ in 0..runs {
+            for sample in samples {
+                let (pasted, outcome, took) =
+                    clean_sample(server, launch, model, sample, args.pieces).await;
+                let missing: Vec<String> = sample
+                    .must_contain
+                    .iter()
+                    .filter(|needle| !needle.split('|').any(|alt| has(&pasted, alt)))
+                    .cloned()
+                    .collect();
+                let forbidden: Vec<String> = sample
+                    .must_not_contain
+                    .iter()
+                    .filter(|needle| has(&pasted, needle))
+                    .cloned()
+                    .collect();
+                let lines = pasted.lines().count();
+                let lines_ok = sample.lines.is_none_or(|wanted| wanted == lines);
+                let periods_ok = sample.list_item_period.is_none_or(|period| {
+                    pasted
+                        .lines()
+                        .filter(|line| split::ends_in_list_item(line))
+                        .all(|item| item.trim_end().ends_with('.') == period)
+                });
+                let ok = missing.is_empty() && forbidden.is_empty() && lines_ok && periods_ok;
+                passed += usize::from(ok);
+                total += 1;
+                times.push(took);
+                let scored = Scored {
+                    id: sample.id.clone(),
+                    passed: ok,
+                    outcome: outcome.summary(),
+                    ms: took.as_millis(),
+                    missing,
+                    forbidden,
+                    lines: sample.lines.map(|_| lines),
+                    pasted,
+                };
+                if args.json {
+                    match serde_json::to_string(&scored) {
+                        Ok(line) => println!("{line}"),
+                        Err(e) => eprintln!("error: {e}"),
+                    }
+                } else {
+                    println!(
+                        "{} {:>5} ms  {}  {}{}{}{}\n        {:?}",
+                        if ok { "ok  " } else { "FAIL" },
+                        scored.ms,
+                        scored.id,
+                        scored.outcome,
+                        if scored.missing.is_empty() {
+                            String::new()
+                        } else {
+                            format!("  missing={:?}", scored.missing)
+                        },
+                        if scored.forbidden.is_empty() {
+                            String::new()
+                        } else {
+                            format!("  forbidden={:?}", scored.forbidden)
+                        },
+                        match (lines_ok, periods_ok) {
+                            (true, true) => String::new(),
+                            (false, _) => format!("  lines={lines}"),
+                            (true, false) => "  list item periods".to_string(),
+                        },
+                        scored.pasted
+                    );
+                }
+            }
+        }
+        times.sort();
+        let median = times.get(times.len() / 2).copied().unwrap_or_default();
+        let max = times.last().copied().unwrap_or_default();
+        eprintln!(
+            "{}{}: {passed}/{total} passed, median {} ms, max {} ms",
+            model.name,
+            if args.pieces { " in pieces" } else { "" },
+            median.as_millis(),
+            max.as_millis()
+        );
+        i32::from(passed < total)
+    })
+}
+
+fn one(
+    server: &std::sync::Arc<super::LlamaServer>,
+    launch: &super::Launch,
+    model: &models::CleanupModel,
+    transcript: &str,
+    args: &CliArgs,
+) -> i32 {
     let settings = get_default_settings();
     let language =
-        crate::audio_toolkit::detect_output_language(&transcript, &settings.spoken_languages);
+        crate::audio_toolkit::detect_output_language(transcript, &settings.spoken_languages);
     let rules = Rules::new(&settings, None, language.as_deref());
-    let spoken = output_rules::dictated(&transcript, settings.voice_press_enter, &rules).text;
+    let spoken = output_rules::dictated(transcript, settings.voice_press_enter, &rules).text;
     let input = PromptInput {
         text: &spoken,
         language: language.as_deref(),
@@ -101,12 +353,18 @@ pub fn run(file: &Path, args: &CliArgs) -> i32 {
         let warming = {
             let server = server.clone();
             let launch = launch.clone();
-            tauri::async_runtime::spawn(async move { warm(&server, launch, model.format).await })
+            let format = model.format;
+            tauri::async_runtime::spawn(async move { warm(&server, launch, format).await })
         };
         tokio::time::sleep(speak).await;
         for run in 1..=runs {
             let started = Instant::now();
-            let outcome = clean_text(&server, launch.clone(), model.format, &input, None).await;
+            let outcome = if args.pieces {
+                let cut = split::pieces(&spoken);
+                clean_pieces(server, launch.clone(), model.format, &input, cut, None).await
+            } else {
+                clean_text(server, launch.clone(), model.format, &input, None).await
+            };
             let took = started.elapsed();
             let cleaned = match &outcome {
                 CleanupOutcome::Cleaned(text) => text.as_str(),
@@ -130,6 +388,5 @@ pub fn run(file: &Path, args: &CliArgs) -> i32 {
         }
         let _ = warming.await;
     });
-    server.stop();
     i32::from(failed)
 }
