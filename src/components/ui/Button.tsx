@@ -5,7 +5,6 @@ interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
     | "primary"
     | "primary-soft"
     | "secondary"
-    | "outline"
     | "warning"
     | "danger"
     | "danger-ghost"
@@ -30,9 +29,6 @@ export const Button: React.FC<ButtonProps> = ({
       "text-mint-ink bg-mint border-transparent hover:brightness-[0.97] focus-visible:ring-2 focus-visible:ring-primary/40",
     secondary:
       "text-text bg-field border-transparent hover:bg-line focus-visible:ring-2 focus-visible:ring-primary/40",
-    // For screens where secondary's grey fill reads as disabled (onboarding)
-    outline:
-      "text-text bg-background border-line-strong hover:border-ink-3 focus-visible:ring-2 focus-visible:ring-primary/40",
     // Secondary's neutral resting look, but hover/focus use the semantic
     // --color-warning token (theme.css) instead of the pink accent — for
     // buttons sitting on warning surfaces like SecureInputWarning

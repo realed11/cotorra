@@ -1,40 +1,37 @@
-/** Demo's dictated lines per language. Sample speech, not UI copy, so not in i18n. */
-import {
-  isChinese,
-  type ChineseScriptChoice,
-} from "@/lib/utils/languageSuggestions";
-
-export const SAMPLES: Record<string, string> = {
-  es: "Oye, ¿podemos mover la revisión de diseño de mañana a las tres? Quiero un poco más de tiempo para terminar las maquetas.",
-  fr: "Est-ce qu'on peut décaler la revue de design de demain à quinze heures ? J'aimerais un peu plus de temps pour finir les maquettes.",
-  de: "Können wir die Design-Besprechung morgen auf drei Uhr verschieben? Ich brauche noch etwas Zeit für die Entwürfe.",
-  ja: "明日のデザインレビューを三時に変更できますか？モックアップを仕上げる時間が少し欲しいです。",
-  ko: "내일 디자인 리뷰를 세 시로 옮길 수 있을까요? 시안을 마무리할 시간이 조금 더 필요해요.",
-  "zh-Hans": "我们明天的设计评审能改到三点吗？我想多一点时间把原型做完。",
-  "zh-Hant": "我們明天的設計評審能改到三點嗎？我想多一點時間把原型做完。",
-  "zh-HK": "我哋聽日嘅設計評審可唔可以改到三點？我想多啲時間做完個原型。",
-  pt: "Podemos mudar a revisão de design de amanhã para as três? Quero um pouco mais de tempo para terminar os protótipos.",
-  ru: "Можем перенести завтрашний дизайн-ревью на три часа? Хочу ещё немного времени, чтобы доделать макеты.",
-  it: "Possiamo spostare la revisione del design di domani alle tre? Vorrei un po' più di tempo per finire i prototipi.",
+/**
+ * Try it's suggested sentence, per spoken language. Sample speech, not UI
+ * copy, so not in i18n. Each has a filler and a self-correction, in square
+ * brackets: what the cleanup takes out.
+ */
+const PRACTICE: Record<string, string> = {
+  en: "[Um,] let's meet on Tuesday [at five, no, sorry,] at six.",
+  es: "[Eh,] quedamos el martes [a las cinco, no, perdona,] a las seis.",
+  fr: "[Euh,] on se voit mardi [à cinq heures, non, pardon,] à six heures.",
+  de: "[Ähm,] wir treffen uns am Dienstag [um fünf, nein, Entschuldigung,] um sechs.",
+  it: "[Ehm,] ci vediamo martedì [alle cinque, no, scusa,] alle sei.",
+  pt: "[Hum,] encontramo-nos na terça [às cinco, não, desculpa,] às seis.",
 };
 
-// English has a separate line per mode: a short reply (hold), a longer note (tap).
-const ENGLISH = {
-  hold: "Yes! Running ten minutes late, save me a seat.",
-  tap: "Picnic in the park on Saturday, then dinner at Rosa's. Bring the blue blanket and the good speaker.",
-};
+export interface PracticePart {
+  text: string;
+  /** The cleanup drops it. */
+  dropped: boolean;
+}
 
-/** Hold uses the first spoken language, tap the second; no sample falls back to English. */
-export const demoLine = (
+/** The sentence for the first spoken language that has one; none otherwise,
+ *  and Try it then asks for any sentence. */
+export const practiceLine = (
   languages: string[],
-  script: ChineseScriptChoice,
-  mode: "hold" | "tap",
-): { language: string; text: string } => {
-  const i = mode === "hold" ? 0 : 1;
-  const langs = languages.length ? languages : ["en"];
-  const language = langs[i % langs.length];
-  const sample = isChinese(language) ? SAMPLES[script] : SAMPLES[language];
-  if (!sample) return { language: "en", text: ENGLISH[mode] };
-  const sentences = sample.split(/(?<=[?？。！!.])\s*/).filter(Boolean);
-  return { language, text: sentences[i % sentences.length] };
+): { language: string; parts: PracticePart[] } | null => {
+  const language = languages.find((code) => PRACTICE[code]);
+  if (!language) return null;
+  const parts = PRACTICE[language]
+    .split(/(\[[^\]]*\])/)
+    .filter(Boolean)
+    .map((piece) =>
+      piece.startsWith("[")
+        ? { text: piece.slice(1, -1), dropped: true }
+        : { text: piece, dropped: false },
+    );
+  return { language, parts };
 };

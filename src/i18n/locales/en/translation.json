@@ -24,17 +24,6 @@
   },
   "onboarding": {
     "customModelDescription": "Not officially supported",
-    "migration": {
-      "title": "Your models need an update",
-      "description": "Cotorra now uses a newer kind of model. Download the new version to keep transcribing. Old versions will be removed.",
-      "replaces": "Replaces {{name}}",
-      "oldFormat": "Old format",
-      "failed": "Download failed",
-      "retry": "Try again",
-      "chooseAnother": "Choose a different model",
-      "download": "Download models ({{size}})",
-      "continue": "Continue"
-    },
     "models": {
       "small": {
         "name": "Whisper Small",
@@ -60,46 +49,18 @@
     "errors": {
       "selectModel": "Failed to select model"
     },
-    "permissions": {
-      "microphone": {
-        "name": "Microphone",
-        "why": "So Cotorra can hear you. Audio is turned into text on this computer and never uploaded."
-      },
-      "accessibility": {
-        "name": "Accessibility",
-        "why": "So your shortcut works in every app, and Cotorra can type the text where your cursor is."
-      },
-      "errors": {
-        "checkFailed": "Failed to check permissions. Please try again.",
-        "requestFailed": "Failed to request permission. Please try again."
-      },
-      "titleMac": "Two permissions, then you're set",
-      "titleWindows": "One permission, then you're set",
-      "subtitleMac": "macOS asks before any app can listen or type.",
-      "subtitleWindows": "Windows asks before any app can listen.",
-      "allow": "Allow",
-      "openSettings": "Open settings",
-      "allowed": "Allowed",
-      "waiting": "Waiting",
-      "turnOnMac": "Turn on Cotorra in System Settings, then come back here.",
-      "turnOnWindows": "Turn on microphone access in Windows Settings, then come back here.",
-      "hintBoth": "Allow both to continue",
-      "hintMicrophone": "Allow the microphone to continue",
-      "welcomeBack": "Welcome back. Picking up where you left off.",
-      "relaunch": "Shortcut not responding after this? <relaunch>Relaunch Cotorra</relaunch> and you'll land right back here."
-    },
     "shell": {
       "back": "Back",
       "continue": "Continue",
       "progress": "Step {{step}} of {{count}}"
     },
     "welcome": {
-      "title": "Speak instead of typing, in any app",
-      "subtitle": "Pick the languages you will dictate in",
-      "languagesLabel": "Languages",
-      "noMatch": "No language matches “{{query}}”. Cotorra's models cover about 100 languages; more are in settings.",
-      "appLanguage": "App language",
-      "menusIn": "Menus in <b>{{language}}</b>",
+      "title": "Talk, and Cotorra writes",
+      "subtitle": "Dictate in any app and the text lands, already tidy, where your cursor is. Everything stays on your Mac.",
+      "languagesLabel": "I speak",
+      "addLanguage": "Add a language",
+      "noMatch": "No language matches “{{query}}”.",
+      "start": "Get started",
       "chinese": {
         "question": "You speak {{languages}}. Which characters should Cotorra write?",
         "label": "Chinese characters",
@@ -113,111 +74,127 @@
         "weak_other": "{{languages}}: no model hears these well yet"
       }
     },
-    "download": {
-      "checking": "Checking the download…",
-      "ready": "{{name}} is ready",
-      "failed": "Download stopped",
-      "downloading": "Downloading {{name}}",
-      "progress": "{{done}} of {{total}}",
-      "progressLeft": "{{done}} of {{total}}, {{time}} left",
-      "checkingName": "Checking {{name}}",
-      "checkingDetail": "Making sure the download is complete",
-      "stopped": "{{name}} stopped downloading",
-      "retryDetail": "Retry picks up where it stopped",
-      "retryDownload": "Retry download",
-      "cardProgress": "Downloading {{percent}}%, {{done}} of {{total}}",
-      "timeLeft": "{{time}} left",
-      "speedLeft": "{{speed}}, {{time}} left"
-    },
-    "model": {
-      "title": "Choose a speech model",
-      "subtitle": "The speech model turns your speech into text, right on this computer",
-      "label": "Speech model",
-      "lines": {
-        "recommended": "The best balance of speed and accuracy for your languages",
-        "faster": "Quicker, with a few more mistakes",
-        "accurate": "Fewest mistakes, but slower"
+    "permissions": {
+      "title": "Two permissions",
+      "subtitle": "macOS asks before an app can listen or type. Cotorra needs both, and nothing leaves your Mac.",
+      "microphone": {
+        "name": "Microphone",
+        "why": "To hear you while you hold the key.",
+        "turnOn": "Switch on Cotorra under Microphone in System Settings."
       },
-      "shorts": {
-        "recommended": "Best balance for you",
-        "faster": "Quicker, a few more mistakes",
-        "accurate": "Fewest mistakes, but slower"
+      "accessibility": {
+        "name": "Accessibility",
+        "why": "To notice your key in any app and type the text where your cursor is.",
+        "turnOn": "Switch on Cotorra in the list. Not there? Press +, then pick Cotorra from Applications."
       },
-      "model": "Model",
-      "showAll": "Show all {{count}} models",
-      "download": "Download {{size}}",
-      "downloadInstead": "Download {{size}} instead",
-      "pauses": "{{name}} pauses at {{percent}}%",
-      "resumeLater": "Pick it again to pick up where it left off",
-      "hint": "Downloads while you finish setup"
-    },
-    "demo": {
-      "title": "Talk in any app, with one shortcut",
-      "hold": "<0>Click where you’d type.</0> <1>Hold your shortcut and talk.</1> <2>Let go, and your words appear.</2>",
-      "tap": "<0>Click where you’d type.</0> <1>Tap your shortcut and talk.</1> <2>Tap again, and your words appear.</2>",
-      "apps": {
-        "messages": "Messages",
-        "notes": "Notes"
-      },
-      "chat": "Are you still coming tonight?",
-      "noteTitle": "Weekend plans",
-      "screenLabel": "A laptop: someone clicks into an app, presses the shortcut and talks, and the words appear where they clicked.",
-      "change": "Change",
-      "yourShortcut": "Your shortcut is",
-      "pressKeys": "Press the new keys",
-      "addKey": "Now add a key",
-      "cancel": "Cancel",
-      "tryIt": "Try it yourself"
-    },
-    "try": {
-      "title": "Give it a try!",
-      "subtitle": "Cotorra's in the corner to help walk you through it",
-      "noteLabel": "Note",
-      "placeholder": "New note",
-      "hold": "Hold <keys/> and talk.",
-      "tapNext": "Now tap <keys/> once, then talk.",
-      "letGo": "Let go of <keys/> when you're done.",
-      "tapAgain": "Tap <keys/> again when you're done.",
-      "watch": "Watch the note.",
-      "changeKeys": "Change your shortcut, {{keys}}",
-      "doneHold": "High five! That's holding.",
-      "doneHoldNext": "Next, the hands-free way.",
-      "doneTap": "Up top! That's tapping.",
-      "doneTapNext": "Now try holding them while you talk.",
-      "giveFive": "You got it! Give me five",
-      "highFive": "High five",
-      "slowLine": "{{name}} took {{wait}} on this computer. <faster>Try a faster model</faster>",
-      "nothingTyped": "Hmm, nothing landed.",
-      "nothingTypedSub": "Click into the note first, then try again.",
-      "silent": "I didn't hear anything.",
-      "silentSub": "No sound came from this microphone. Try another:",
-      "noWords": "I didn't catch any words.",
-      "noWordsSub": "Try again, and say a whole sentence.",
-      "finish": "Finish",
-      "skip": "Skip",
-      "seconds": "{{value}}s"
-    },
-    "done": {
-      "title": "You're all set",
-      "subMac": "Cotorra's in your menu bar now. Hold or tap <keys/> in any app to talk.",
-      "subTray": "Cotorra's in your system tray now. Hold or tap <keys/> in any app to talk.",
-      "hint": "You can change these later in Settings",
-      "highFiveLabel": "High five",
-      "atLogin": "Start Cotorra when I log in",
-      "finish": "Done",
-      "panel": {
-        "name": "Cotorra",
-        "ready": "Ready",
-        "languages": "Languages",
-        "model": "Speech model",
-        "shortcut": "Shortcut",
-        "changeLanguages": "Change languages, {{languages}}",
-        "changeModel": "Change speech model, {{model}}"
+      "allow": "Allow",
+      "openSettings": "Open Settings",
+      "allowed": "Allowed",
+      "waiting": "Waiting…",
+      "welcomeBack": "Back where you left off",
+      "relaunch": "Key not responding later on? <relaunch>Relaunch Cotorra</relaunch> and you'll land right back here.",
+      "errors": {
+        "checkFailed": "Failed to check permissions. Please try again.",
+        "requestFailed": "Failed to request permission. Please try again."
       }
     },
-    "linux": {
-      "tryIt": "Not working? <guide>Linux setup guide</guide>",
-      "done": "Not working in other apps? <guide>Linux setup guide</guide>"
+    "download": {
+      "title": "Two models, on your Mac",
+      "subtitle": "One turns your voice into text, the other tidies it. Both run here, with no internet.",
+      "speech": {
+        "name": "Voice",
+        "what": "{{name}} writes what you say."
+      },
+      "cleanup": {
+        "name": "Cleanup",
+        "what": "{{name}} drops the filler words, adds punctuation and applies the corrections you say aloud."
+      },
+      "ready": "Ready",
+      "percent": "{{percent}}%",
+      "checking": "Checking the download…",
+      "stopped": "Stopped",
+      "retry": "Retry",
+      "download": "Download {{size}}",
+      "hint": {
+        "before": "You can carry on while they download.",
+        "during": "Downloading. You can carry on in the meantime.",
+        "after": "Both are on your Mac."
+      }
+    },
+    "key": {
+      "title": "Your key is <keys/>",
+      "hold": "Hold it while you talk and let go: the text writes itself.",
+      "doubleTap": "Tap it twice to dictate hands-free, and once more to finish.",
+      "globe": {
+        "title": "Keep the emoji picker away",
+        "detail": "In System Settings → Keyboard, set “Press <globe/> key to” to “Do Nothing”.",
+        "open": "Open Keyboard"
+      },
+      "other": {
+        "title": "No Fn on your keyboard?",
+        "detail": "Use right ⌥ or any other key.",
+        "titleChanged": "Using another key",
+        "detailChanged": "Change it again whenever you like.",
+        "rightOption": "Right ⌥",
+        "back": "Back to {{key}}",
+        "pick": "Another key"
+      },
+      "capture": {
+        "prompt": "Press a key",
+        "title": "Press the new key",
+        "detail": "One key or a combination. Esc cancels.",
+        "cancel": "Cancel"
+      },
+      "mic": {
+        "title": "Microphone",
+        "test": "Say something and watch the bars move.",
+        "failed": "This microphone can't be opened. Pick another.",
+        "automatic": "Automatic",
+        "automaticNamed": "Automatic ({{name}})"
+      },
+      "side": {
+        "left": "Left {{key}}",
+        "right": "Right {{key}}"
+      }
+    },
+    "try": {
+      "title": "Your first dictation",
+      "say": "Hold <keys/> and say:",
+      "sayAnything": "Hold <keys/> and say a whole sentence.",
+      "placeholder": "What you say will land here",
+      "fieldLabel": "Practice field",
+      "wait": "The voice model is still downloading: {{percent}}%",
+      "stopped": "The voice model stopped downloading.",
+      "missing": "The voice model isn't downloaded yet.",
+      "toModels": "Go to the models",
+      "listening": "Listening. Let go when you're done.",
+      "handsFree": "Hands-free. Tap once more to finish.",
+      "writing": "Writing…",
+      "silent": "No sound came from the microphone. Check it in the previous step.",
+      "noWords": "No words came through. Try the whole sentence.",
+      "nothingTyped": "The text didn't land here. Click the field and try again.",
+      "done": "That's it",
+      "cleaned": "No filler, and the correction already made. It works like this in any app.",
+      "raw": "The cleanup model is still downloading, so for now the text comes out as spoken.",
+      "atLogin": "Open Cotorra when I log in",
+      "enter": "Open Cotorra",
+      "skip": "Skip for now"
+    },
+    "replace": {
+      "title": "Another voice model",
+      "subtitle": "This is the pick for your languages. You can choose a different one later in Settings → Models."
+    },
+    "migration": {
+      "title": "Your models need an update",
+      "description": "Cotorra now uses a newer model format. Download the new version to keep dictating; the old one is removed.",
+      "replaces": "Replaces {{name}}",
+      "oldFormat": "Old format",
+      "failed": "Download failed",
+      "retry": "Try again",
+      "chooseAnother": "Choose a different model",
+      "download": "Download models ({{size}})",
+      "continue": "Continue",
+      "timeLeft": "{{time}} left"
     }
   },
   "modelTable": {
@@ -302,9 +279,7 @@
   "languagePicker": {
     "search": "Search languages",
     "addAnother": "Add another",
-    "remove": "Remove {{language}}",
-    "alreadyAdded_one": "{{languages}} is already added.",
-    "alreadyAdded_other": "{{languages}} are already added."
+    "remove": "Remove {{language}}"
   },
   "modelSelector": {
     "custom": "Custom",
@@ -777,10 +752,9 @@
         "screens": {
           "welcome": "Welcome",
           "permissions": "Permissions",
-          "model": "Model",
-          "demo": "Demo",
-          "try": "Try it",
-          "done": "All set"
+          "models": "Models",
+          "key": "Your key",
+          "try": "Try it"
         }
       },
       "onboardingRun": {

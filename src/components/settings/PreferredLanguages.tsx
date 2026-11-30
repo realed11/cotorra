@@ -218,7 +218,6 @@ export const PreferredLanguages: React.FC<PreferredLanguagesProps> = ({
   const chip = (code: string) => (
     <LanguageChip
       key={code}
-      variant="soft"
       code={code}
       removeLabel={t("languagePicker.remove", {
         language: picker.nameOf(code),

@@ -24,17 +24,6 @@
   },
   "onboarding": {
     "customModelDescription": "Sin soporte oficial",
-    "migration": {
-      "title": "Tus modelos necesitan una actualización",
-      "description": "Cotorra ahora usa un tipo de modelo más nuevo. Descarga la nueva versión para seguir transcribiendo. Las versiones antiguas se eliminarán.",
-      "replaces": "Reemplaza a {{name}}",
-      "oldFormat": "Formato antiguo",
-      "failed": "Error en la descarga",
-      "retry": "Intentar de nuevo",
-      "chooseAnother": "Elegir otro modelo",
-      "download": "Descargar modelos ({{size}})",
-      "continue": "Continuar"
-    },
     "models": {
       "small": {
         "name": "Whisper Small",
@@ -60,46 +49,18 @@
     "errors": {
       "selectModel": "Error al seleccionar el modelo"
     },
-    "permissions": {
-      "microphone": {
-        "name": "Micrófono",
-        "why": "Para que Cotorra pueda escucharte. El audio se convierte en texto en este equipo y nunca se sube a ninguna parte."
-      },
-      "accessibility": {
-        "name": "Accesibilidad",
-        "why": "Para que tu atajo funcione en cualquier app y Cotorra pueda escribir el texto donde está tu cursor."
-      },
-      "errors": {
-        "checkFailed": "Error al verificar permisos. Por favor, inténtalo de nuevo.",
-        "requestFailed": "Error al solicitar permiso. Por favor, inténtalo de nuevo."
-      },
-      "titleMac": "Dos permisos y listo",
-      "titleWindows": "Un permiso y listo",
-      "subtitleMac": "macOS pregunta antes de que una app pueda escuchar o escribir.",
-      "subtitleWindows": "Windows pregunta antes de que una app pueda escuchar.",
-      "allow": "Permitir",
-      "openSettings": "Abrir configuración",
-      "allowed": "Permitido",
-      "waiting": "En espera",
-      "turnOnMac": "Activa Cotorra en Ajustes del Sistema y vuelve aquí.",
-      "turnOnWindows": "Activa el acceso al micrófono en Configuración de Windows y vuelve aquí.",
-      "hintBoth": "Permite ambos para continuar",
-      "hintMicrophone": "Permite el micrófono para continuar",
-      "welcomeBack": "Te damos la bienvenida de nuevo. Seguimos donde lo dejaste.",
-      "relaunch": "¿El atajo no responde después de esto? <relaunch>Reinicia Cotorra</relaunch> y volverás justo aquí."
-    },
     "shell": {
       "back": "Atrás",
       "continue": "Continuar",
       "progress": "Paso {{step}} de {{count}}"
     },
     "welcome": {
-      "title": "Habla en lugar de escribir, en cualquier app",
-      "subtitle": "Elige los idiomas en los que vas a dictar",
-      "languagesLabel": "Idiomas",
-      "noMatch": "Ningún idioma coincide con «{{query}}». Los modelos de Cotorra cubren unos 100 idiomas; hay más en la configuración.",
-      "appLanguage": "Idioma de la app",
-      "menusIn": "Menús en <b>{{language}}</b>",
+      "title": "Habla y Cotorra escribe",
+      "subtitle": "Dicta en cualquier app y el texto aparece, ya limpio, donde tengas el cursor. Todo se queda en tu Mac.",
+      "languagesLabel": "Hablo en",
+      "addLanguage": "Añadir idioma",
+      "noMatch": "Ningún idioma coincide con «{{query}}».",
+      "start": "Empezar",
       "chinese": {
         "question": "Hablas {{languages}}. ¿Qué caracteres debe escribir Cotorra?",
         "label": "Caracteres chinos",
@@ -113,111 +74,127 @@
         "weak_other": "{{languages}}: ningún modelo los entiende bien todavía"
       }
     },
-    "download": {
-      "checking": "Comprobando la descarga…",
-      "ready": "{{name}} está listo",
-      "failed": "La descarga se detuvo",
-      "downloading": "Descargando {{name}}",
-      "progress": "{{done}} de {{total}}",
-      "progressLeft": "{{done}} de {{total}}, faltan {{time}}",
-      "checkingName": "Comprobando {{name}}",
-      "checkingDetail": "Verificando que la descarga esté completa",
-      "stopped": "{{name}} dejó de descargarse",
-      "retryDetail": "Al reintentar, continúa donde se detuvo",
-      "retryDownload": "Reintentar descarga",
-      "cardProgress": "Descargando {{percent}} %, {{done}} de {{total}}",
-      "timeLeft": "faltan {{time}}",
-      "speedLeft": "{{speed}}, faltan {{time}}"
-    },
-    "model": {
-      "title": "Elige un modelo de voz",
-      "subtitle": "El modelo de voz convierte lo que dices en texto, aquí mismo en este equipo",
-      "label": "Modelo de voz",
-      "lines": {
-        "recommended": "El mejor equilibrio entre velocidad y precisión para tus idiomas",
-        "faster": "Más veloz, con algunos errores más",
-        "accurate": "Menos errores, pero más lento"
+    "permissions": {
+      "title": "Dos permisos",
+      "subtitle": "macOS pregunta antes de que una app pueda escuchar o escribir. Cotorra necesita los dos, y nada sale de tu Mac.",
+      "microphone": {
+        "name": "Micrófono",
+        "why": "Para oírte mientras mantienes la tecla.",
+        "turnOn": "Activa Cotorra en Micrófono, en Ajustes del Sistema."
       },
-      "shorts": {
-        "recommended": "El mejor equilibrio para ti",
-        "faster": "Más veloz, algunos errores más",
-        "accurate": "Menos errores, pero más lento"
+      "accessibility": {
+        "name": "Accesibilidad",
+        "why": "Para detectar tu tecla en cualquier app y escribir el texto donde esté el cursor.",
+        "turnOn": "Activa Cotorra en la lista. ¿No aparece? Pulsa + y elígela en Aplicaciones."
       },
-      "model": "Modelo",
-      "showAll": "Mostrar los {{count}} modelos",
-      "download": "Descargar {{size}}",
-      "downloadInstead": "Descargar {{size}} en su lugar",
-      "pauses": "{{name}} se pausa en {{percent}} %",
-      "resumeLater": "Elígelo de nuevo para continuar donde se quedó",
-      "hint": "Se descarga mientras terminas la configuración"
-    },
-    "demo": {
-      "title": "Habla en cualquier app, con un solo atajo",
-      "hold": "<0>Haz clic donde escribirías.</0> <1>Mantén pulsado tu atajo y habla.</1> <2>Suéltalo y tus palabras aparecen.</2>",
-      "tap": "<0>Haz clic donde escribirías.</0> <1>Toca tu atajo y habla.</1> <2>Tócalo de nuevo y tus palabras aparecen.</2>",
-      "apps": {
-        "messages": "Mensajes",
-        "notes": "Notas"
-      },
-      "chat": "¿Todavía vienes esta noche?",
-      "noteTitle": "Planes del fin de semana",
-      "screenLabel": "Una laptop: alguien hace clic en una app, pulsa el atajo y habla, y las palabras aparecen donde hizo clic.",
-      "change": "Cambiar",
-      "yourShortcut": "Tu atajo es",
-      "pressKeys": "Pulsa las teclas nuevas",
-      "addKey": "Ahora añade una tecla",
-      "cancel": "Cancelar",
-      "tryIt": "Pruébalo tú"
-    },
-    "try": {
-      "title": "¡Pruébalo!",
-      "subtitle": "Cotorra está en la esquina para guiarte",
-      "noteLabel": "Nota",
-      "placeholder": "Nueva nota",
-      "hold": "Mantén pulsado <keys/> y habla.",
-      "tapNext": "Ahora toca <keys/> una vez y habla.",
-      "letGo": "Suelta <keys/> cuando termines.",
-      "tapAgain": "Toca <keys/> de nuevo cuando termines.",
-      "watch": "Mira la nota.",
-      "changeKeys": "Cambiar tu atajo, {{keys}}",
-      "doneHold": "¡Choca esos cinco! Eso era mantener pulsado.",
-      "doneHoldNext": "Ahora, la forma manos libres.",
-      "doneTap": "¡Esos cinco! Eso era tocar.",
-      "doneTapNext": "Ahora prueba a mantenerlas pulsadas mientras hablas.",
-      "giveFive": "¡Lo lograste! Choca esos cinco",
-      "highFive": "Choca esos cinco",
-      "slowLine": "{{name}} tardó {{wait}} en este equipo. <faster>Prueba un modelo más rápido</faster>",
-      "nothingTyped": "Mmm, no llegó nada.",
-      "nothingTypedSub": "Haz clic primero en la nota y vuelve a intentarlo.",
-      "silent": "No oí nada.",
-      "silentSub": "Este micrófono no captó ningún sonido. Prueba con otro:",
-      "noWords": "No capté ninguna palabra.",
-      "noWordsSub": "Inténtalo de nuevo y di una frase completa.",
-      "finish": "Terminar",
-      "skip": "Omitir",
-      "seconds": "{{value}} s"
-    },
-    "done": {
-      "title": "Todo listo",
-      "subMac": "Cotorra ya está en la barra de menús. Mantén pulsado o toca <keys/> en cualquier app para hablar.",
-      "subTray": "Cotorra ya está en la bandeja del sistema. Mantén pulsado o toca <keys/> en cualquier app para hablar.",
-      "hint": "Puedes cambiar esto más tarde en Configuración",
-      "highFiveLabel": "Choca esos cinco",
-      "atLogin": "Iniciar Cotorra al iniciar sesión",
-      "finish": "Listo",
-      "panel": {
-        "name": "Cotorra",
-        "ready": "Listo",
-        "languages": "Idiomas",
-        "model": "Modelo de voz",
-        "shortcut": "Atajo",
-        "changeLanguages": "Cambiar idiomas, {{languages}}",
-        "changeModel": "Cambiar modelo de voz, {{model}}"
+      "allow": "Permitir",
+      "openSettings": "Abrir Ajustes",
+      "allowed": "Permitido",
+      "waiting": "Esperando…",
+      "welcomeBack": "Seguimos donde lo dejaste",
+      "relaunch": "¿La tecla no responde luego? <relaunch>Reinicia Cotorra</relaunch> y volverás justo aquí.",
+      "errors": {
+        "checkFailed": "Error al verificar permisos. Por favor, inténtalo de nuevo.",
+        "requestFailed": "Error al solicitar permiso. Por favor, inténtalo de nuevo."
       }
     },
-    "linux": {
-      "tryIt": "¿No funciona? <guide>Guía de configuración para Linux</guide>",
-      "done": "¿No funciona en otras apps? <guide>Guía de configuración para Linux</guide>"
+    "download": {
+      "title": "Dos modelos, en tu Mac",
+      "subtitle": "Uno convierte tu voz en texto y el otro lo deja limpio. Los dos funcionan aquí, sin internet.",
+      "speech": {
+        "name": "Voz",
+        "what": "{{name}} escribe lo que dices."
+      },
+      "cleanup": {
+        "name": "Limpieza",
+        "what": "{{name}} quita las muletillas, puntúa y aplica las correcciones que dices en voz alta."
+      },
+      "ready": "Listo",
+      "percent": "{{percent}} %",
+      "checking": "Comprobando la descarga…",
+      "stopped": "Interrumpida",
+      "retry": "Reintentar",
+      "download": "Descargar {{size}}",
+      "hint": {
+        "before": "Puedes seguir mientras se descargan.",
+        "during": "Descargando. Puedes seguir mientras tanto.",
+        "after": "Ya están en tu Mac."
+      }
+    },
+    "key": {
+      "title": "Tu tecla es <keys/>",
+      "hold": "Mantenla mientras hablas y suéltala: el texto se escribe solo.",
+      "doubleTap": "Con dos toques dictas sin manos; uno más y termina.",
+      "globe": {
+        "title": "Que macOS no abra los emojis",
+        "detail": "En Ajustes del Sistema → Teclado, pon «Al pulsar la tecla <globe/>» en «No hacer nada».",
+        "open": "Abrir Teclado"
+      },
+      "other": {
+        "title": "¿Tu teclado no tiene Fn?",
+        "detail": "Usa ⌥ derecha u otra tecla.",
+        "titleChanged": "Usas otra tecla",
+        "detailChanged": "Cámbiala cuando quieras.",
+        "rightOption": "⌥ derecha",
+        "back": "Volver a {{key}}",
+        "pick": "Otra tecla"
+      },
+      "capture": {
+        "prompt": "Pulsa una tecla",
+        "title": "Pulsa la tecla nueva",
+        "detail": "Una tecla o una combinación. Esc cancela.",
+        "cancel": "Cancelar"
+      },
+      "mic": {
+        "title": "Micrófono",
+        "test": "Di algo y verás moverse las barras.",
+        "failed": "No se puede abrir este micrófono. Elige otro.",
+        "automatic": "Automático",
+        "automaticNamed": "Automático ({{name}})"
+      },
+      "side": {
+        "left": "{{key}} izquierda",
+        "right": "{{key}} derecha"
+      }
+    },
+    "try": {
+      "title": "Tu primer dictado",
+      "say": "Mantén <keys/> y di:",
+      "sayAnything": "Mantén <keys/> y di una frase entera.",
+      "placeholder": "Aquí aparecerá lo que digas",
+      "fieldLabel": "Campo de práctica",
+      "wait": "El modelo de voz aún se descarga: {{percent}} %",
+      "stopped": "La descarga del modelo de voz se ha interrumpido.",
+      "missing": "Falta descargar el modelo de voz.",
+      "toModels": "Ir a los modelos",
+      "listening": "Te escucho. Suelta cuando acabes.",
+      "handsFree": "Sin manos. Un toque más para terminar.",
+      "writing": "Escribiendo…",
+      "silent": "No ha llegado sonido del micrófono. Revísalo en el paso anterior.",
+      "noWords": "No he entendido palabras. Prueba con la frase entera.",
+      "nothingTyped": "El texto no ha caído aquí. Haz clic en el recuadro y repite.",
+      "done": "Hecho",
+      "cleaned": "Sin muletillas y con la corrección ya hecha. Así funciona en cualquier app.",
+      "raw": "El modelo de limpieza aún se descarga: de momento el texto sale tal cual.",
+      "atLogin": "Abrir Cotorra al iniciar sesión",
+      "enter": "Entrar en Cotorra",
+      "skip": "Saltar por ahora"
+    },
+    "replace": {
+      "title": "Otro modelo de voz",
+      "subtitle": "Este es el recomendado para tus idiomas. Luego puedes elegir otro en Ajustes → Modelos."
+    },
+    "migration": {
+      "title": "Tus modelos necesitan una actualización",
+      "description": "Cotorra usa ahora un formato de modelo más nuevo. Descarga la versión nueva para seguir dictando; la antigua se borra.",
+      "replaces": "Reemplaza a {{name}}",
+      "oldFormat": "Formato antiguo",
+      "failed": "Error en la descarga",
+      "retry": "Intentar de nuevo",
+      "chooseAnother": "Elegir otro modelo",
+      "download": "Descargar modelos ({{size}})",
+      "continue": "Continuar",
+      "timeLeft": "Quedan {{time}}"
     }
   },
   "modelTable": {
@@ -302,9 +279,7 @@
   "languagePicker": {
     "search": "Buscar idiomas",
     "addAnother": "Añadir otro",
-    "remove": "Quitar {{language}}",
-    "alreadyAdded_one": "{{languages}} ya está añadido.",
-    "alreadyAdded_other": "{{languages}} ya están añadidos."
+    "remove": "Quitar {{language}}"
   },
   "modelSelector": {
     "custom": "Personalizado",
@@ -777,10 +752,9 @@
         "screens": {
           "welcome": "Bienvenida",
           "permissions": "Permisos",
-          "model": "Modelo",
-          "demo": "Demostración",
-          "try": "Pruébalo",
-          "done": "Todo listo"
+          "models": "Modelos",
+          "key": "Tu tecla",
+          "try": "Pruébalo"
         }
       },
       "onboardingRun": {

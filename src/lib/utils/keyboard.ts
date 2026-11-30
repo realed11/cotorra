@@ -2,21 +2,12 @@
  * Keyboard utility functions for handling keyboard events
  */
 
-import type { KeyboardEvent as ReactKeyboardEvent } from "react";
-
 export type OSType = "macos" | "windows" | "linux" | "unknown";
 
 /** IME boundary keydowns can have isComposing=false while keyCode is still 229. */
 export const isComposingKeyEvent = (
   event: Pick<KeyboardEvent, "isComposing" | "keyCode">,
 ): boolean => event.isComposing || event.keyCode === 229;
-
-const keepSpace = (e: ReactKeyboardEvent<HTMLElement>) => {
-  if (e.key === " ") e.preventDefault();
-};
-
-/** Spread on shortcut controls so a Space in the shortcut doesn't click them. */
-export const spaceDoesNotClick = { onKeyDown: keepSpace, onKeyUp: keepSpace };
 
 // Shortcut parsers require compact tokens; keep display labels separate.
 const COMPOUND_KEY_DISPLAY: Record<string, string> = {
@@ -261,10 +252,6 @@ export const MODIFIERS = [
 /** The keys in a binding, or in one still being captured ("option+space"). */
 export const bindingKeys = (binding: string | null | undefined): string[] =>
   binding ? binding.split("+").filter(Boolean) : [];
-
-/** Only modifiers are held so far: the binding still needs a key. */
-export const isOnlyModifiers = (keys: string[]): boolean =>
-  keys.length > 0 && keys.every((k) => MODIFIERS.includes(k.toLowerCase()));
 
 // Labels as printed on the keys; a key's side (option_left) isn't printed.
 const MAC_KEYCAPS: Record<string, string> = {

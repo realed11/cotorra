@@ -2,10 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { commands, events } from "@/bindings";
 import { useSettings } from "@/hooks/useSettings";
-import { useShortcutCapture } from "@/hooks/useShortcutCapture";
-import type { OSType } from "@/lib/utils/keyboard";
 import { useOnboardingStore } from "./onboardingStore";
-import { isTooSlow } from "@/lib/models/catalog";
 
 type Mode = "hold" | "tap";
 type Phase = "idle" | "listening" | "typing";
@@ -34,12 +31,12 @@ const NO_WORDS_MS = 5000;
  */
 const HOLD_MARGIN_MS = 150;
 
-/** Typing longer than this shows "Watch the note." */
+/** Typing longer than this shows that the text is on its way. */
 const WAIT_AFTER_MS = 400;
 /** Minimum time the wait message stays up, so it never just flashes. */
 const WAIT_SHOWN_MS = 500;
 
-export const useTryEngine = ({ os }: { os: OSType }) => {
+export const useTryEngine = () => {
   const { getSetting } = useSettings();
   const { preview, lessons, setLessons } = useOnboardingStore();
   const shortcut = getSetting("bindings")?.transcribe?.current_binding ?? "";
@@ -52,9 +49,6 @@ export const useTryEngine = ({ os }: { os: OSType }) => {
   const [phase, setPhase] = useState<Phase>("idle");
   const [recordDown, setRecordDown] = useState(false);
   const [result, setResult] = useState<TakeResult>({ kind: "none" });
-  const [fives, setFives] = useState(0);
-  /** Wait of the last take that was too slow for this model. */
-  const [slowWait, setSlowWait] = useState<number | null>(null);
   const [waiting, setWaiting] = useState(false);
 
   const field = useRef<HTMLTextAreaElement>(null);
@@ -90,7 +84,7 @@ export const useTryEngine = ({ os }: { os: OSType }) => {
     };
   }, []);
 
-  /* ---------- Handy's input ---------- */
+  /* ---------- the app's input ---------- */
 
   // Normally done on Permissions; repeated in case that screen was skipped.
   useEffect(() => {
@@ -191,19 +185,14 @@ export const useTryEngine = ({ os }: { os: OSType }) => {
         const before = useOnboardingStore.getState().lessons;
         const fresh = !before[way];
         if (fresh) setLessons({ [way]: true });
-        // Slow still counts; Try it suggests a faster model.
-        if (isTooSlow(payload.audio_seconds, payload.wait_seconds))
-          setSlowWait(payload.wait_seconds);
         if (!fresh) {
           setResult({ kind: "none" });
           return;
         }
-        // The finale does its own high five, so no fives++ here.
         if (!WAYS.some((w) => w !== way && !before[w])) {
           setResult({ kind: "finale" });
           return;
         }
-        setFives((n) => n + 1);
         setResult({ kind: "done", way });
         resultTimer.current = setTimeout(
           () => setResult({ kind: "none" }),
@@ -232,13 +221,6 @@ export const useTryEngine = ({ os }: { os: OSType }) => {
     };
   }, [setLessons, threshold]);
 
-  // Refocus the note after a shortcut change so the next take lands there.
-  const capture = useShortcutCapture("transcribe", os, {
-    onDone: () => field.current?.focus({ preventScroll: true }),
-    inert: preview,
-    escapeCancels: true,
-  });
-
   return {
     shortcut,
     lessons,
@@ -249,10 +231,6 @@ export const useTryEngine = ({ os }: { os: OSType }) => {
     keysDown: recordDown,
     result,
     dismiss: () => setResult({ kind: "none" }),
-    slowWait,
-    fives,
-    capture,
-    slap: () => setFives((n) => n + 1),
     field,
   };
 };

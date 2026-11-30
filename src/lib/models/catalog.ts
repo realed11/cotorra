@@ -195,11 +195,3 @@ export const groupModels = (
       ),
   };
 };
-
-/* ---------------- speed on this computer (Try it) ---------------- */
-
-/** Slower than the overall pick's budget; takes under 5 s aren't judged. */
-export const isTooSlow = (speechSeconds: number, waitSeconds: number) =>
-  speechSeconds >= 5 &&
-  speechSeconds / Math.max(waitSeconds, 0.05) <
-    M.dictationSeconds / M.overallMaxWaitSeconds;

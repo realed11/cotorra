@@ -9,18 +9,18 @@ import {
 export type OnboardingStep =
   | "welcome"
   | "permissions"
-  | "model"
-  | "demo"
-  | "try"
-  | "done";
+  | "models"
+  | "key"
+  | "try";
 
+// The models come before the key so they download while the key is set up:
+// by Try it, the wait is over or nearly.
 export const STEP_ORDER: OnboardingStep[] = [
   "welcome",
   "permissions",
-  "model",
-  "demo",
+  "models",
+  "key",
   "try",
-  "done",
 ];
 
 /** What the flow remembers between screens, and across a relaunch. */
@@ -29,19 +29,13 @@ interface Persisted {
   /** Spoken languages (codes), in the order they were picked. */
   languages: string[];
   script: ChineseScriptChoice;
-  /** The selected model (catalog id); null means the recommendation. */
-  modelId: string | null;
-  /** A model picked from the full list: it stays on Model as a fourth row. */
-  extraModelId: string | null;
-  /** The model being downloaded, or already on disk (catalog id). */
+  /** The speech model being downloaded, or already on disk (catalog id). */
   downloadId: string | null;
   /** Back after the Accessibility relaunch: Permissions says so. */
   welcomeBack: boolean;
-  /** Which ways of using the shortcut they've done for real (Try it). */
+  /** Which ways of using the key they've done for real (Try it). */
   lessons: { hold: boolean; tap: boolean };
-  /** Set when All set's panel jumps back to a screen; continuing returns here. */
-  returnTo: OnboardingStep | null;
-  /** Start Handy at login: set on All set, saved when they finish. */
+  /** Open Cotorra at login: set on Try it, saved when they finish. */
   atLogin: boolean;
 }
 
@@ -57,18 +51,15 @@ interface OnboardingState extends Persisted {
   reset: (preview: boolean) => void;
 }
 
-const STORAGE_KEY = "handy.onboarding";
+const STORAGE_KEY = "cotorra.onboarding";
 
 const fresh = (): Persisted => ({
   step: "welcome",
   languages: suggestedLanguages(),
   script: suggestedScript(),
-  modelId: null,
-  extraModelId: null,
   downloadId: null,
   welcomeBack: false,
   lessons: { hold: false, tap: false },
-  returnTo: null,
   atLogin: true,
 });
 
@@ -95,14 +86,8 @@ const load = (): Persisted => {
       step: pick("step", (v) => STEP_ORDER.includes(v as OnboardingStep)),
       languages: pick("languages", isStringList),
       script: pick("script", (v) => CHINESE_SCRIPTS.some((c) => c.id === v)),
-      modelId: pick("modelId", isId),
-      extraModelId: pick("extraModelId", isId),
       downloadId: pick("downloadId", isId),
       welcomeBack: pick("welcomeBack", isBool),
-      returnTo: pick(
-        "returnTo",
-        (v) => v === null || STEP_ORDER.includes(v as OnboardingStep),
-      ),
       atLogin: pick("atLogin", isBool),
       lessons: pick(
         "lessons",
@@ -124,12 +109,9 @@ const save = (state: OnboardingState) => {
     step: state.step,
     languages: state.languages,
     script: state.script,
-    modelId: state.modelId,
-    extraModelId: state.extraModelId,
     downloadId: state.downloadId,
     welcomeBack: state.welcomeBack,
     lessons: state.lessons,
-    returnTo: state.returnTo,
     atLogin: state.atLogin,
   };
   try {

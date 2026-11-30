@@ -1,5 +1,6 @@
 import React, { useEffect, useLayoutEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
+import { modelMatchesLanguage } from "@handy-computer/models";
 import { commands, type ChineseScript } from "@/bindings";
 import { useSettings } from "@/hooks/useSettings";
 import {
@@ -11,25 +12,23 @@ import {
 import { usePermissions } from "./usePermissions";
 import type { ChineseScriptChoice } from "@/lib/utils/languageSuggestions";
 import { isChinese } from "@/lib/utils/languageSuggestions";
+import { OnboardingShell } from "./OnboardingShell";
 import { Welcome } from "./screens/Welcome";
 import { Permissions } from "./screens/Permissions";
-import { Model } from "./screens/Model";
-import { Demo } from "./screens/Demo";
+import { Models } from "./screens/Models";
+import { Key } from "./screens/Key";
 import { TryIt } from "./screens/TryIt";
-import { useOsType } from "@/hooks/useOsType";
-import { DownloadStatus } from "./DownloadStatus";
 import { useOnboardingModels } from "./useOnboardingModels";
 import { useModelStore } from "@/stores/modelStore";
-import { moveScreens } from "./screenTransitions";
+import { useCleanupModels } from "../settings/cleanup/CleanupSettings";
 import { downloadPick } from "./downloadPick";
-import "./screenTransitions.css";
 
 interface OnboardingFlowProps {
   /** Debug preview: inert (no prompts, downloads or setting writes). */
   preview?: boolean;
   /** The screen a preview opens on. */
   previewStep?: OnboardingStep;
-  /** Called after the last screen, to show Settings. */
+  /** Called after the last screen, to show the app. */
   onComplete: () => void;
 }
 
@@ -46,12 +45,12 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
   previewStep,
   onComplete,
 }) => {
-  const { i18n } = useTranslation();
+  const { t, i18n } = useTranslation();
   const store = useOnboardingStore();
   const { settings, updateSetting } = useSettings();
   const permissions = usePermissions(preview);
-  const osType = useOsType();
   const models = useOnboardingModels(store.languages);
+  const cleanup = useCleanupModels();
   const currentModel = useModelStore((s) => s.currentModel);
   const selectModel = useModelStore((s) => s.selectModel);
 
@@ -103,7 +102,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
     // Once per mount.
   }, []);
 
-  // Restore the UI language a preview may have changed on Welcome.
+  // Restore the UI language a preview may have changed.
   useEffect(() => {
     if (!preview) return;
     const before = i18n.language;
@@ -112,29 +111,20 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
     };
   }, [preview]);
 
+  // Which way the last move went: the next screen comes in from that side.
+  const direction = useRef<1 | -1>(1);
+
   if (!permissions.checked) return null;
 
   const steps = STEP_ORDER.filter(
     (s) => s !== "permissions" || permissions.needed || store.welcomeBack,
   );
   const step = steps.includes(store.step) ? store.step : steps[0];
-  const progress = { index: steps.indexOf(step), count: steps.length };
-  // Reaching returnTo ends the detour.
-  const go = (to: OnboardingStep) =>
-    store.set(
-      to === store.returnTo ? { step: to, returnTo: null } : { step: to },
-    );
-  /** Next screen, or back to All set after a detour from its panel. */
-  const onward = () => (store.returnTo ? go(store.returnTo) : next());
-  const next = () => {
-    const i = steps.indexOf(step);
-    if (i < steps.length - 1) go(steps[i + 1]);
-    else finish();
-  };
+  const index = steps.indexOf(step);
 
-  const back = () => {
-    const i = steps.indexOf(step);
-    if (i > 0) go(steps[i - 1]);
+  const go = (to: OnboardingStep) => {
+    direction.current = steps.indexOf(to) < index ? -1 : 1;
+    store.set({ step: to });
   };
 
   const finish = async () => {
@@ -144,26 +134,34 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
       await commands.completeOnboarding();
     }
     onComplete();
-    // After Settings replaces the flow, so Welcome doesn't flash.
+    // After the app replaces the flow, so Welcome doesn't flash.
     if (!preview) clearOnboardingProgress();
   };
 
-  const chooseModel = (id: string) => {
-    startModel(id);
-    onward();
+  const next = () => {
+    if (index < steps.length - 1) go(steps[index + 1]);
+    else void finish();
   };
 
-  const startModel = (id: string) => {
-    if (!preview) downloadPick(models, id, store.downloadId);
-    store.set({
-      modelId: id,
-      downloadId: id,
-    });
+  // The speech model this Mac gets: the one already chosen while it still
+  // speaks every language picked, otherwise the pick for them.
+  const pick = (models.picks.find((p) => p.role === "pick") ?? models.picks[0])
+    ?.model;
+  const speech =
+    downloaded &&
+    store.languages.every((l) => modelMatchesLanguage(downloaded, l))
+      ? downloaded
+      : pick;
+  const startSpeech = () => {
+    if (!speech) return;
+    if (!preview) downloadPick(models, speech.id, store.downloadId);
+    store.set({ downloadId: speech.id });
   };
-  const downloadNow = preview
-    ? ({ state: "ready" } as const)
-    : models.downloadState(downloaded);
-  const modelReady = downloadNow.state === "ready";
+
+  const cleanupModel =
+    cleanup.models.find((m) => m.id === settings?.cleanup_model) ??
+    cleanup.models.find((m) => m.recommended) ??
+    cleanup.models[0];
 
   const saveLanguages = () => {
     if (preview) return;
@@ -174,70 +172,63 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
       updateSetting("chinese_script", SCRIPT_SETTING[script]);
   };
 
-  switch (step) {
-    case "welcome":
-      return (
-        <Welcome
-          progress={progress}
-          onContinue={() => {
-            saveLanguages();
-            onward();
-          }}
-        />
-      );
-    case "permissions":
-      return (
-        <Permissions
-          permissions={permissions}
-          progress={progress}
-          onBack={back}
-          onContinue={next}
-        />
-      );
-    case "model":
-      return (
-        <Model
-          progress={progress}
-          models={models}
-          onBack={store.returnTo ? () => go(store.returnTo!) : back}
-          onChoose={chooseModel}
-        />
-      );
-    case "demo":
-      return (
-        <Demo
-          progress={progress}
-          os={osType}
-          ready={modelReady}
-          downloadFailed={downloadNow.state === "failed"}
-          download={<DownloadStatus models={models} model={downloaded} />}
-          onRetry={() => downloaded && startModel(downloaded.id)}
-          onBack={back}
-          onContinue={() => moveScreens("in", next)}
-        />
-      );
-    // Same element for both steps, so Try it stays mounted into All set.
-    case "try":
-    case "done":
-      return (
-        <TryIt
-          key="try"
-          progress={progress}
-          os={osType}
-          finished={step === "done"}
-          // Falls back to the selected model in a preview.
-          model={
-            downloaded ?? models.catalogFor(settings?.selected_model ?? "")
-          }
-          ready={modelReady}
-          download={<DownloadStatus models={models} model={downloaded} />}
-          onChangeModel={() => go("model")}
-          onEdit={(to) => store.set({ step: to, returnTo: "done" })}
-          onBack={() => moveScreens("out", back)}
-          onArrive={() => go("done")}
-          onUnfinish={() => go("try")}
-          onDone={finish}
-        />
-      );
-  }
+  const screen = () => {
+    switch (step) {
+      case "welcome":
+        return (
+          <Welcome
+            onContinue={() => {
+              saveLanguages();
+              next();
+            }}
+          />
+        );
+      case "permissions":
+        return <Permissions permissions={permissions} onContinue={next} />;
+      case "models":
+        return (
+          <Models
+            models={models}
+            speech={speech}
+            onDownloadSpeech={startSpeech}
+            cleanup={
+              cleanupModel && {
+                model: cleanupModel,
+                progress: cleanup.progress[cleanupModel.id],
+              }
+            }
+            title={t("onboarding.download.title")}
+            sub={t("onboarding.download.subtitle")}
+            onContinue={next}
+          />
+        );
+      case "key":
+        return <Key onContinue={next} />;
+      case "try":
+        return (
+          <TryIt
+            speech={
+              preview ? { state: "ready" } : models.downloadState(downloaded)
+            }
+            cleaned={
+              (settings?.cleanup_enabled ?? true) && !!cleanupModel?.downloaded
+            }
+            onRetryDownload={startSpeech}
+            onModels={() => go("models")}
+            onDone={finish}
+          />
+        );
+    }
+  };
+
+  return (
+    <OnboardingShell
+      progress={{ index, count: steps.length }}
+      onBack={index > 0 ? () => go(steps[index - 1]) : undefined}
+      screen={step}
+      direction={direction.current}
+    >
+      {screen()}
+    </OnboardingShell>
+  );
 };
