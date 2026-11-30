@@ -160,8 +160,12 @@ fn dictate(
         ready,
     );
 
-    // The speech, one frame at a time, as the recorder delivers it.
+    // The speech, one frame at a time, as the recorder delivers it, then
+    // silence while the key stays down.
     let pace = Duration::from_secs_f64(frame as f64 / WHISPER_SAMPLE_RATE as f64);
+    let tail = args.tail_ms.unwrap_or(0) as usize * WHISPER_SAMPLE_RATE as usize / 1000;
+    let mut audio = audio.to_vec();
+    audio.resize(audio.len() + tail, 0.0);
     let started = Instant::now();
     for (i, chunk) in audio.chunks(frame).enumerate() {
         let mut samples = chunk.to_vec();
@@ -175,7 +179,6 @@ fn dictate(
         let due = started + pace * (i as u32 + 1);
         std::thread::sleep(due.saturating_duration_since(Instant::now()));
     }
-    std::thread::sleep(Duration::from_millis(args.tail_ms.unwrap_or(0)));
 
     // The key comes up.
     let released = Instant::now();

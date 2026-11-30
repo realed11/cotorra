@@ -15,22 +15,41 @@
 //! - **Line breaks** are always cut. A speech model writes none, so a break
 //!   is one the speaker asked for with a voice command; shown two lines, the
 //!   model joins them. The breaks are put back as they were.
-//! - **Sentence ends**, the first one after a piece holds [`PIECE_WORDS`]
-//!   words. A sentence that opens with a correction ("No, perdón, el
-//!   martes.") or an item of a spoken list ("Segundo, ...") stays with the
-//!   one before it, so the model still sees what it corrects or continues.
-//!
-//! Each cut depends only on the text before it and the first words after
-//! it, so a partial transcript is cut the same way as far as it goes: every
-//! piece but its last is a piece of the whole dictation too.
+//! - **Sentence ends.** A sentence that opens with a correction ("No,
+//!   perdón, el martes.") or an item of a spoken list ("Segundo, ...") stays
+//!   with the one before it, so the model still sees what it corrects or
+//!   continues. Two ways to choose among them:
+//!   - [`pieces`], while the dictation is spoken: the first sentence end
+//!     after each [`PIECE_WORDS`] words. Each cut depends only on the text
+//!     before it and the first words after it, so a partial transcript is
+//!     cut the same way as far as it goes: every piece but its last is a
+//!     piece of the whole dictation too, and can be cleaned before the end.
+//!   - [`balanced`], for what is cleaned after the release: only a line
+//!     longer than [`SPLIT_ABOVE_WORDS`], into pieces of similar length, at
+//!     most one per slot unless they would hold over [`MAX_PIECE_WORDS`].
+//!     Fewer, longer pieces keep more context and fit the server's slots.
 
 use super::guard::{fold_char, words};
+use super::server::SLOTS;
 
-/// A piece is cut at the first sentence end once it holds this many words.
-/// That is a few sentences, which the model cleans in about half a second
-/// and which still tell it enough; the last piece of a dictation, which is
-/// what is left to clean when the key comes up, is about this long or less.
+/// While the dictation is spoken, a piece is cut at the first sentence end
+/// once it holds this many words: a few sentences, which the model cleans in
+/// about half a second and which still tell it enough.
 pub const PIECE_WORDS: usize = 25;
+
+/// A line of up to this many words is cleaned with one request: it is done
+/// in about a second and a half, and a short text cleaned whole keeps every
+/// bit of context.
+pub const SPLIT_ABOVE_WORDS: usize = 60;
+
+/// The fewest words a piece is cut down to, so short lines are not cut into
+/// fragments that tell the model too little.
+const MIN_PIECE_WORDS: usize = 40;
+
+/// The most words a piece is meant to hold. A line longer than
+/// `SLOTS * MAX_PIECE_WORDS` gets more pieces than the server has slots, and
+/// the extra ones wait for a free slot.
+const MAX_PIECE_WORDS: usize = 150;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Piece<'a> {
@@ -41,12 +60,26 @@ pub enum Piece<'a> {
     Gap(&'a str),
 }
 
-/// `text` cut into pieces; joined back together they are `text` again.
+/// `text` cut into pieces as it grows; joined back together they are
+/// `text` again.
 pub fn pieces(text: &str) -> Vec<Piece<'_>> {
     let mut found = Vec::new();
     for line in lines(text) {
         match line {
             Piece::Text(line) => split_line(line, &mut found),
+            gap => found.push(gap),
+        }
+    }
+    found
+}
+
+/// `text` cut into few pieces of similar length; joined back together they
+/// are `text` again.
+pub fn balanced(text: &str) -> Vec<Piece<'_>> {
+    let mut found = Vec::new();
+    for line in lines(text) {
+        match line {
+            Piece::Text(line) => balance_line(line, &mut found),
             gap => found.push(gap),
         }
     }
@@ -84,6 +117,44 @@ fn split_line<'a>(line: &'a str, out: &mut Vec<Piece<'a>>) {
             out.push(Piece::Text(&line[from..start]));
             out.push(Piece::Gap(&line[start..end]));
             from = end;
+        }
+    }
+    out.push(Piece::Text(&line[from..]));
+}
+
+/// One line, cut at sentence ends into pieces of similar length when it is
+/// long enough.
+fn balance_line<'a>(line: &'a str, out: &mut Vec<Piece<'a>>) {
+    let total = line.split_whitespace().count();
+    if total <= SPLIT_ABOVE_WORDS {
+        out.push(Piece::Text(line));
+        return;
+    }
+    let wanted = total
+        .div_ceil(MAX_PIECE_WORDS)
+        .max(total.div_ceil(MIN_PIECE_WORDS).min(SLOTS));
+
+    // Each place the line may be cut: where the space after a sentence
+    // starts and ends, and how many words come before it.
+    let mut cuts: Vec<(usize, usize, usize)> = Vec::new();
+    for (start, end) in sentence_gaps(line) {
+        if !glued_to_previous(&line[end..]) {
+            cuts.push((start, end, line[..start].split_whitespace().count()));
+        }
+    }
+
+    let mut from = 0;
+    let mut made = 0;
+    for &(start, end, words_before) in &cuts {
+        if made + 1 >= wanted {
+            break;
+        }
+        // Cut once this piece reaches its share of the line.
+        if words_before * wanted >= total * (made + 1) {
+            out.push(Piece::Text(&line[from..start]));
+            out.push(Piece::Gap(&line[start..end]));
+            from = end;
+            made += 1;
         }
     }
     out.push(Piece::Text(&line[from..]));
@@ -296,6 +367,33 @@ mod tests {
     }
 
     #[test]
+    fn after_the_release_a_short_line_is_one_piece() {
+        let line = [sentence(20), sentence(20), sentence(20)].join(" ");
+        assert_eq!(balanced(&line), [Piece::Text(&line)]);
+    }
+
+    #[test]
+    fn after_the_release_a_long_line_is_cut_into_even_pieces() {
+        // 160 words: four pieces of 40.
+        let line = vec![sentence(20); 8].join(" ");
+        let found = balanced(&line);
+        assert_eq!(joined(&found), line);
+        assert_eq!(sizes(&found), [40, 40, 40, 40]);
+        // 900 words: six pieces of 150, two of them wait for a slot.
+        let line = vec![sentence(30); 30].join(" ");
+        assert_eq!(texts(&balanced(&line)).len(), 6);
+        // Line breaks are cut all the same.
+        assert_eq!(
+            balanced("Hola.\nAdiós."),
+            [
+                Piece::Text("Hola."),
+                Piece::Gap("\n"),
+                Piece::Text("Adiós.")
+            ]
+        );
+    }
+
+    #[test]
     fn a_partial_transcript_is_cut_as_the_whole_one_as_far_as_it_goes() {
         let line = format!(
             "{} {} Nos vemos el lunes. No, perdón, el martes. {} {} Primero, esto. Segundo, lo otro. {}",
@@ -328,13 +426,14 @@ mod tests {
             sentence(36),
             sentence(36)
         );
-        let found = texts(&pieces(&line));
-        assert!(
-            found
-                .iter()
-                .any(|piece| piece.contains("Nos vemos el lunes. No, perdón, el martes")),
-            "{found:#?}"
-        );
+        for found in [texts(&pieces(&line)), texts(&balanced(&line))] {
+            assert!(
+                found
+                    .iter()
+                    .any(|piece| piece.contains("Nos vemos el lunes. No, perdón, el martes")),
+                "{found:#?}"
+            );
+        }
     }
 
     #[test]
@@ -344,13 +443,14 @@ mod tests {
             sentence(34),
             sentence(34)
         );
-        let found = texts(&pieces(&line));
-        assert!(
-            found.iter().any(|piece| piece.contains(
-                "Hay que hacer tres cosas. Primero, revisar el contrato. Segundo, llamar al gestor. Y tercero, enviar la factura."
-            )),
-            "{found:#?}"
-        );
+        for found in [texts(&pieces(&line)), texts(&balanced(&line))] {
+            assert!(
+                found.iter().any(|piece| piece.contains(
+                    "Hay que hacer tres cosas. Primero, revisar el contrato. Segundo, llamar al gestor. Y tercero, enviar la factura."
+                )),
+                "{found:#?}"
+            );
+        }
     }
 
     #[test]

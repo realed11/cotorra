@@ -11,15 +11,15 @@
 //! longer piece sent.
 //!
 //! What comes back is only ever a cache. When the key is released the
-//! dictation is cleaned as it would be without this: its pieces are worked
-//! out from the whole transcript, and a piece whose prompt is the same as
-//! one cleaned here (same text, language, app, tone, dictionary terms and
-//! text before the cursor) takes that reply instead of asking again.
-//! Anything else (a piece that changed, a request that failed or was late) is
-//! asked then, as before, so nothing here can lose or change a word. The one
-//! difference from a single pass: a last piece that grew after the speaker
-//! paused is cut at that pause when it ends a sentence (see
-//! [`WorkAhead::cleaned_head`]), so only what was said after it is left.
+//! dictation is cleaned from the whole transcript: a piece whose prompt is
+//! the same as one cleaned here (same text, language, app, tone, dictionary
+//! terms and text before the cursor) takes that reply instead of asking
+//! again, a last piece that grew after the speaker paused is cut at that
+//! pause when it ends a sentence (see [`WorkAhead::cleaned_head`]), and the
+//! rest is cut and cleaned as it would be without this. A request that
+//! failed or was late is asked again, so nothing here can lose or change a
+//! word, and with nothing cleaned ahead the dictation is cleaned exactly as
+//! before.
 
 use super::server::{Launch, LlamaServer};
 use super::split::{self, Piece};
@@ -258,6 +258,11 @@ impl WorkAhead {
             ) => None,
             outcome => Some(outcome),
         }
+    }
+
+    /// Whether this piece was sent ahead, with this very prompt.
+    pub(super) fn has(&self, input: &PromptInput<'_>) -> bool {
+        self.state().requests.contains_key(&key(input))
     }
 
     /// The longest text cleaned ahead that `piece` starts with, other than

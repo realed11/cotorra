@@ -337,10 +337,7 @@ pub async fn clean_text(
     if input.text.chars().count() > MAX_DICTATION_CHARS {
         return CleanupOutcome::Skipped(Skip::Transcript(guard::SkipReason::TooLong));
     }
-    let mut pieces = split::pieces(input.text);
-    if let Some(ahead) = ahead {
-        pieces = with_cleaned_heads(pieces, ahead);
-    }
+    let pieces = release_pieces(input, ahead);
     let asked: Vec<&str> = pieces
         .iter()
         .filter_map(|piece| match piece {
@@ -397,20 +394,97 @@ pub async fn clean_text(
     assemble(&pieces, outcomes)
 }
 
+/// The pieces a dictation is cleaned in once the key is up: those cleaned
+/// ahead as they were, and the text between them cut into few pieces of
+/// similar length ([`split::balanced`]), which keep more context and fit the
+/// server's slots. Without `ahead`, every line is cut as [`split::balanced`]
+/// cuts it.
+fn release_pieces<'a>(input: &PromptInput<'a>, ahead: Option<&ahead::WorkAhead>) -> Vec<Piece<'a>> {
+    match ahead {
+        Some(ahead) => around_cleaned(
+            input,
+            |piece| ahead.cleaned_head(piece),
+            |piece| ahead.has(piece),
+        ),
+        None => split::balanced(input.text),
+    }
+}
+
+/// [`release_pieces`] around what was cleaned ahead: `cleaned_head` is
+/// [`ahead::WorkAhead::cleaned_head`], `was_cleaned` whether a piece's prompt
+/// was sent ahead.
+fn around_cleaned<'a>(
+    input: &PromptInput<'a>,
+    cleaned_head: impl Fn(&str) -> Option<usize>,
+    was_cleaned: impl Fn(&PromptInput<'_>) -> bool,
+) -> Vec<Piece<'a>> {
+    let text = input.text;
+    let pieces = with_cleaned_heads(split::pieces(text), cleaned_head);
+    let vocabularies = piece_vocabularies(&pieces, input.vocabulary);
+    let cleaned_ahead: Vec<bool> = piece_inputs(input, &pieces, &vocabularies)
+        .iter()
+        .map(&was_cleaned)
+        .collect();
+    // Where `part`, a slice of `text`, starts in it.
+    let offset = |part: &str| part.as_ptr() as usize - text.as_ptr() as usize;
+
+    let mut found = Vec::new();
+    // The text not cleaned ahead since the last piece that was, and the
+    // sentence gap that may separate it from the next piece cleaned ahead.
+    let mut run: Option<(usize, usize)> = None;
+    let mut gap_after_run: Option<&'a str> = None;
+    let flush = |run: &mut Option<(usize, usize)>, found: &mut Vec<Piece<'a>>| {
+        if let Some((start, end)) = run.take() {
+            found.extend(split::balanced(&text[start..end]));
+        }
+    };
+    let mut texts = 0;
+    for piece in pieces {
+        match piece {
+            Piece::Text(part) => {
+                let was_cleaned = cleaned_ahead[texts];
+                texts += 1;
+                let (start, end) = (offset(part), offset(part) + part.len());
+                if was_cleaned {
+                    flush(&mut run, &mut found);
+                    found.extend(gap_after_run.take().map(Piece::Gap));
+                    found.push(piece);
+                } else {
+                    gap_after_run = None;
+                    run = Some((run.map_or(start, |(start, _)| start), end));
+                }
+            }
+            Piece::Gap(gap) if run.is_some() && !gap.contains('\n') => {
+                gap_after_run = Some(gap);
+            }
+            gap => {
+                flush(&mut run, &mut found);
+                found.extend(gap_after_run.take().map(Piece::Gap));
+                found.push(gap);
+            }
+        }
+    }
+    flush(&mut run, &mut found);
+    found.extend(gap_after_run.map(Piece::Gap));
+    found
+}
+
 /// `pieces`, with a piece that grew after a part of it was cleaned ahead
 /// cut where that part ends, if it ends a sentence: the speaker paused
 /// there, and only what they said after is left to clean.
-fn with_cleaned_heads<'a>(pieces: Vec<Piece<'a>>, ahead: &ahead::WorkAhead) -> Vec<Piece<'a>> {
+fn with_cleaned_heads<'a>(
+    pieces: Vec<Piece<'a>>,
+    cleaned_head: impl Fn(&str) -> Option<usize>,
+) -> Vec<Piece<'a>> {
     let mut cut = Vec::with_capacity(pieces.len());
     for piece in pieces {
         match piece {
-            Piece::Text(text) => match ahead
-                .cleaned_head(text)
-                .and_then(|head| split::cut_after(text, head))
-            {
-                Some(parts) => cut.extend(parts),
-                None => cut.push(piece),
-            },
+            Piece::Text(text) => {
+                match cleaned_head(text).and_then(|head| split::cut_after(text, head)) {
+                    Some(parts) => cut.extend(parts),
+                    None => cut.push(piece),
+                }
+            }
             gap => cut.push(gap),
         }
     }
@@ -1076,6 +1150,61 @@ mod tests {
         assert_eq!(inputs[0].before, Some("Hola"));
         assert_eq!(inputs[1].before, None);
         assert!(inputs.iter().all(|input| input.language == Some("es")));
+    }
+
+    #[test]
+    fn after_the_release_what_was_not_cleaned_ahead_is_cut_into_few_pieces() {
+        let sentence = |n: usize| {
+            let mut words = vec!["palabra"; n];
+            words[0] = "Esta";
+            format!("{}.", words.join(" "))
+        };
+        // Four pieces of 30 words as it was spoken.
+        let text = [sentence(30), sentence(31), sentence(32), sentence(33)].join(" ");
+        let input = PromptInput {
+            text: &text,
+            ..PromptInput::default()
+        };
+        let sizes = |pieces: &[Piece]| -> Vec<usize> {
+            pieces
+                .iter()
+                .filter_map(|piece| match piece {
+                    Piece::Text(text) => Some(text.split_whitespace().count()),
+                    Piece::Gap(_) => None,
+                })
+                .collect()
+        };
+        let joined = |pieces: &[Piece]| -> String {
+            pieces
+                .iter()
+                .map(|piece| match piece {
+                    Piece::Text(text) | Piece::Gap(text) => *text,
+                })
+                .collect()
+        };
+        // Nothing cleaned ahead: as without working ahead.
+        assert_eq!(
+            around_cleaned(&input, |_| None, |_| false),
+            split::balanced(&text)
+        );
+        // The first two were: the other two are one piece.
+        let cleaned = [sentence(30), sentence(31)];
+        let found = around_cleaned(
+            &input,
+            |_| None,
+            |piece| cleaned.iter().any(|text| text == piece.text),
+        );
+        assert_eq!(joined(&found), text);
+        assert_eq!(sizes(&found), [30, 31, 65]);
+        // The middle two were.
+        let cleaned = [sentence(31), sentence(32)];
+        let found = around_cleaned(
+            &input,
+            |_| None,
+            |piece| cleaned.iter().any(|text| text == piece.text),
+        );
+        assert_eq!(joined(&found), text);
+        assert_eq!(sizes(&found), [30, 31, 32, 33]);
     }
 
     fn cleaned(text: &str) -> CleanupOutcome {
