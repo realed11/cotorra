@@ -1044,7 +1044,10 @@
       "noMatches": "Nada coincide con esa búsqueda.",
       "copy": "Copiar",
       "delete": "Borrar",
-      "more": "Ver anteriores"
+      "more": "Ver anteriores",
+      "play": "Reproducir la grabación",
+      "stop": "Parar",
+      "retry": "Volver a transcribir"
     }
   },
   "dictionary": {

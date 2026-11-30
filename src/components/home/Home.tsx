@@ -1,9 +1,13 @@
 import {
+  ArrowClockwiseIcon,
   CheckIcon,
   CopyIcon,
   MagnifyingGlassIcon,
+  PlayIcon,
+  StopIcon,
   TrashIcon,
 } from "@phosphor-icons/react";
+import { convertFileSrc } from "@tauri-apps/api/core";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import React, {
   useCallback,
@@ -58,6 +62,9 @@ export const Home: React.FC = () => {
   const [query, setQuery] = useState("");
   const [copied, setCopied] = useState<number | null>(null);
   const copiedTimer = useRef<ReturnType<typeof setTimeout>>();
+  // One recording plays at a time.
+  const [playing, setPlaying] = useState<number | null>(null);
+  const player = useRef<HTMLAudioElement | null>(null);
 
   const loadStats = useCallback(async () => {
     const result = await commands.getDictationStats();
@@ -97,6 +104,7 @@ export const Home: React.FC = () => {
     });
     return () => {
       clearTimeout(copiedTimer.current);
+      player.current?.pause();
       void unlisten.then((stop) => stop());
     };
   }, [loadPage, loadStats]);
@@ -108,7 +116,27 @@ export const Home: React.FC = () => {
     copiedTimer.current = setTimeout(() => setCopied(null), 1400);
   };
 
+  const stop = () => {
+    player.current?.pause();
+    player.current = null;
+    setPlaying(null);
+  };
+
+  const play = async (entry: HistoryEntry) => {
+    if (playing === entry.id) return stop();
+    stop();
+    const result = await commands.getAudioFilePath(entry.file_name);
+    if (result.status !== "ok") return;
+    const audio = new Audio(convertFileSrc(result.data, "asset"));
+    audio.onended = stop;
+    audio.onerror = stop;
+    player.current = audio;
+    setPlaying(entry.id);
+    void audio.play().catch(stop);
+  };
+
   const remove = async (entry: HistoryEntry) => {
+    if (playing === entry.id) stop();
     setEntries((prev) => prev.filter((e) => e.id !== entry.id));
     await commands.deleteHistoryEntry(entry.id);
   };
@@ -251,7 +279,45 @@ export const Home: React.FC = () => {
                     <p className="min-w-0 flex-1 select-text whitespace-pre-wrap text-[14.5px] leading-[1.45]">
                       {textOf(entry)}
                     </p>
-                    <span className="flex shrink-0 gap-1 opacity-0 transition-opacity duration-150 group-hover:opacity-100">
+                    <span
+                      className={`flex shrink-0 gap-1 transition-opacity duration-150 group-hover:opacity-100 ${playing === entry.id ? "opacity-100" : "opacity-0"}`}
+                    >
+                      {entry.file_name && (
+                        <button
+                          type="button"
+                          aria-label={t(
+                            playing === entry.id
+                              ? "home.history.stop"
+                              : "home.history.play",
+                          )}
+                          title={t(
+                            playing === entry.id
+                              ? "home.history.stop"
+                              : "home.history.play",
+                          )}
+                          className="grid size-7 place-items-center rounded-full text-ink-2 transition-[background-color,transform] duration-150 hover:bg-line hover:text-text active:scale-95"
+                          onClick={() => play(entry)}
+                        >
+                          {playing === entry.id ? (
+                            <StopIcon size={13} weight="fill" />
+                          ) : (
+                            <PlayIcon size={13} weight="fill" />
+                          )}
+                        </button>
+                      )}
+                      {entry.file_name && (
+                        <button
+                          type="button"
+                          aria-label={t("home.history.retry")}
+                          title={t("home.history.retry")}
+                          className="grid size-7 place-items-center rounded-full text-ink-2 transition-[background-color,transform] duration-150 hover:bg-line hover:text-text active:scale-95"
+                          onClick={() =>
+                            commands.retryHistoryEntryTranscription(entry.id)
+                          }
+                        >
+                          <ArrowClockwiseIcon size={14} />
+                        </button>
+                      )}
                       <button
                         type="button"
                         aria-label={t("home.history.copy")}
