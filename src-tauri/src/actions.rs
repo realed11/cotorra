@@ -2,6 +2,7 @@
 use crate::apple_intelligence;
 use crate::audio_feedback::{play_feedback_sound, play_feedback_sound_blocking, SoundType};
 use crate::audio_toolkit::VadPolicy;
+use crate::cleanup::ahead::WorkAhead;
 use crate::cleanup::{CapturedContext, CleanupManager, CleanupOutcome, Fallback};
 use crate::context::DictationContext;
 use crate::managers::audio::{recording_notice_code, AudioRecordingManager};
@@ -475,9 +476,10 @@ pub(crate) async fn clean_locally(
     language: Option<&str>,
     transcription_took: Duration,
     context: &CapturedContext,
+    ahead: Option<&WorkAhead>,
 ) -> ProcessedTranscription {
     let report = cleanup
-        .clean_dictation(settings, transcription, language, context)
+        .clean_dictation(settings, transcription, language, context, ahead)
         .await;
     debug!(
         "Dictation stages: transcription {} ms, context read {}, cleanup {} ms ({})",
@@ -715,9 +717,10 @@ impl ShortcutAction for TranscribeAction {
         let expected_model = ModelTraits {
             streaming: model_supports_streaming,
             long_form: false,
+            work_ahead: false,
         };
         if live_decode(expected_model, settings.long_form_chunking) != LiveDecode::None {
-            tm.start_stream();
+            tm.start_stream_with(partial_sink(app));
         }
         let plan_elapsed = plan_started.elapsed();
 
@@ -877,6 +880,11 @@ impl ShortcutAction for TranscribeAction {
                 binding_id
             );
 
+            // What the cleanup did while the user spoke; whatever is not
+            // used is stopped when this ends, however it ends.
+            let ahead = ah
+                .try_state::<Arc<CleanupManager>>()
+                .and_then(|cleanup| cleanup.take_work_ahead());
             let stop_recording_time = Instant::now();
             if let Some(samples) = rm.stop_recording(&binding_id, cancel_generation) {
                 // Read now: by the time transcribing ends, another take may
@@ -1018,6 +1026,7 @@ impl ShortcutAction for TranscribeAction {
                                             language_code.as_deref(),
                                             transcription_took,
                                             &captured,
+                                            ahead.as_deref(),
                                         )
                                         .await
                                     }
@@ -1278,6 +1287,20 @@ impl ShortcutAction for TranscribeAction {
             stop_time.elapsed()
         );
     }
+}
+
+/// Where a recording's transcript goes while it is still being made: to the
+/// cleanup, which cleans what it can of it ahead of the release. The cleanup
+/// of the recording in progress is looked up each time, so a recording
+/// without one (the post-processing shortcut, the cleanup off) costs
+/// nothing.
+pub(crate) fn partial_sink(app: &AppHandle) -> Option<crate::managers::transcription::PartialSink> {
+    let cleanup = Arc::clone(&*app.try_state::<Arc<CleanupManager>>()?);
+    Some(Box::new(move |partial| {
+        if let Some(ahead) = cleanup.work_ahead() {
+            ahead.offer(partial);
+        }
+    }))
 }
 
 /// Pastes the most recent dictation again, where the cursor is now. Its text

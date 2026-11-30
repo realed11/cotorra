@@ -8,9 +8,9 @@ use log::{debug, error, info};
 use transcribe_cpp::StreamOptions;
 
 use super::chunked::{ChunkSetup, ChunkedDecode, PendingSetup};
-use super::policy::LiveDecode;
+use super::policy::{ChunkPlan, LiveDecode};
 use super::{
-    emit_stream_text, join_chunks, lock_perf, PreviewScript, RunOutcome, RunSetup,
+    emit_stream_text, join_chunks, lock_perf, PartialSink, PreviewScript, RunOutcome, RunSetup,
     StreamFinalizeReply, StreamPerf, TranscriptionManager,
 };
 use crate::audio_toolkit::OutputLanguageEvidence;
@@ -35,12 +35,14 @@ type Decoded = (String, Option<String>);
 impl<'a> LiveSession<'a> {
     /// Begins the live decode `mode` picks on the loaded model. `None` when
     /// there is none or it couldn't begin: the recording is then transcribed
-    /// in batch when it stops.
+    /// in batch when it stops. A chunked decode tells `on_partial` the
+    /// transcript so far after each chunk.
     pub(super) fn begin(
         tm: &'a TranscriptionManager,
         mode: LiveDecode,
         info: &LoadedInfo,
         model_id: &str,
+        on_partial: Option<PartialSink>,
     ) -> Option<Self> {
         if mode == LiveDecode::None {
             return None;
@@ -58,20 +60,34 @@ impl<'a> LiveSession<'a> {
                 let stream = StreamSession::begin(tm, info, &settings, &setup, model_id)?;
                 LiveDecoder::Stream(stream, Box::new(setup))
             }
-            LiveDecode::Chunked => {
-                info!("Live long-form chunking started (model '{}')", model_id);
+            LiveDecode::Chunked(chunk_plan) => {
+                info!(
+                    "Live chunking started (model '{}', {:?})",
+                    model_id, chunk_plan
+                );
                 let backend = settings.vad_backend;
-                LiveDecoder::Chunked(Box::new(ChunkedDecode::new(
-                    tm,
-                    tm.engine.cancel_mark(),
-                    ChunkSetup::Pending(Box::new(PendingSetup {
-                        plan,
-                        info: info.clone(),
-                        settings,
-                    })),
-                    model_id,
-                    backend,
-                )))
+                // The language is picked from the start of the speech: the
+                // first chunk holds all of it.
+                let first_min = match chunk_plan {
+                    ChunkPlan::Pauses => settings.language_detection_window_samples() + 16_000,
+                    ChunkPlan::LongForm => 0,
+                };
+                LiveDecoder::Chunked(Box::new(
+                    ChunkedDecode::new(
+                        tm,
+                        tm.engine.cancel_mark(),
+                        ChunkSetup::Pending(Box::new(PendingSetup {
+                            plan,
+                            info: info.clone(),
+                            settings,
+                        })),
+                        model_id,
+                        backend,
+                        chunk_plan,
+                        first_min,
+                    )
+                    .with_partials(on_partial),
+                ))
             }
         };
         Some(Self { decoder })
@@ -81,6 +97,18 @@ impl<'a> LiveSession<'a> {
         match &mut self.decoder {
             LiveDecoder::Stream(stream, _) => stream.feed(pcm),
             LiveDecoder::Chunked(chunks) => chunks.push(pcm),
+        }
+    }
+
+    /// Whether [`Self::idle`] does anything.
+    pub(super) fn wants_idle(&self) -> bool {
+        matches!(self.decoder, LiveDecoder::Chunked(_))
+    }
+
+    /// No audio has come for a while: the speaker paused.
+    pub(super) fn idle(&mut self) {
+        if let LiveDecoder::Chunked(chunks) = &mut self.decoder {
+            chunks.idle();
         }
     }
 

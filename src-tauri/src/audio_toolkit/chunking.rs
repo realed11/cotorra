@@ -334,6 +334,237 @@ impl Chunker {
     }
 }
 
+/// A live chunk may be cut at a pause in its audio once it is this long.
+const PAUSE_CUT_SAMPLES: usize = 8 * RATE;
+/// The shortest pause a chunk is cut at before it reaches
+/// [`MAX_LIVE_CHUNK_SAMPLES`]: a pause between sentences. At shorter ones
+/// (a comma, "el martes, no, perdón") the model was seen to drop the first
+/// word after the cut.
+const MIN_CUT_PAUSE_SAMPLES: usize = 600 * RATE / 1000;
+/// A live chunk without such a pause is cut at its longest pause once it is
+/// this long, or here when it has none at all.
+const MAX_LIVE_CHUNK_SAMPLES: usize = 20 * RATE;
+/// The shortest chunk the speaker's silence closes: shorter ones wait to be
+/// decoded with what follows, which gives the model more to go on.
+const MIN_IDLE_CHUNK_SAMPLES: usize = 2 * RATE;
+/// How much silence must end a chunk the speaker's silence closes. Audio
+/// stops coming while they pause, and also when the machine is too busy to
+/// deliver it in time; only the first ends in silence.
+const MIN_IDLE_SILENCE_SAMPLES: usize = 200 * RATE / 1000;
+
+/// Cuts a recording into chunks while it is being made, so the speech model
+/// can transcribe most of it before the key is released and only the last
+/// chunk is left then. Unlike [`Chunker`], which reproduces the plan for the
+/// whole clip, it cuts as soon as it can, because every second it holds back
+/// is a second to transcribe after the release:
+///
+/// - when the speaker falls silent ([`PauseCutter::idle`]): the recording's
+///   own voice detection stops sending audio during a pause, so everything
+///   so far is a chunk that ends in silence;
+/// - at the first pause of [`MIN_CUT_PAUSE_SAMPLES`] once the chunk is
+///   [`PAUSE_CUT_SAMPLES`] long, when the audio did not stop for it (the
+///   voice detection's hangover is shorter than the pause);
+/// - at the longest pause in the chunk once it is
+///   [`MAX_LIVE_CHUNK_SAMPLES`] long, or there when it has none.
+///
+/// A cut is only ever made in a pause, so a word is never split, except by
+/// the last rule in audio without any pause. The first chunk is at least
+/// `first_min` samples long, so whatever picks the language from the start
+/// of the recording hears as much as it would of the whole one.
+pub struct PauseCutter {
+    make_scorer: MakeScorer,
+    scorer: Option<Box<dyn SpeechScorer>>,
+    frame_samples: usize,
+    /// Set when scoring fails: only silences cut from then on.
+    unscored: bool,
+    /// Audio from `start` on; everything before it is already in a chunk.
+    pending: Vec<f32>,
+    /// One speech probability per whole frame from `probs_from` on.
+    probs: Vec<f32>,
+    probs_from: usize,
+    start: usize,
+    len: usize,
+    /// The shortest the next chunk may be; the first one's is the caller's.
+    min_chunk: usize,
+}
+
+impl PauseCutter {
+    /// `make_scorer` must make a fresh scorer. The VAD is only loaded once a
+    /// chunk gets long enough to look for a pause in it.
+    pub fn new(make_scorer: MakeScorer, first_min: usize) -> Self {
+        Self {
+            make_scorer,
+            scorer: None,
+            frame_samples: 0,
+            unscored: false,
+            pending: Vec::new(),
+            probs: Vec::new(),
+            probs_from: 0,
+            start: 0,
+            len: 0,
+            min_chunk: first_min.max(MIN_IDLE_CHUNK_SAMPLES),
+        }
+    }
+
+    /// Samples pushed so far, chunked or not.
+    pub fn samples(&self) -> usize {
+        self.len
+    }
+
+    /// Samples pushed and not yet in a chunk.
+    pub fn pending(&self) -> usize {
+        self.len - self.start
+    }
+
+    /// Adds audio. Returns the chunks it closed, in order.
+    pub fn push(&mut self, pcm: impl Into<Vec<f32>>) -> Vec<Vec<f32>> {
+        let pcm = pcm.into();
+        self.len += pcm.len();
+        self.pending.extend_from_slice(&pcm);
+        let mut chunks = Vec::new();
+        while !self.unscored && self.pending() >= PAUSE_CUT_SAMPLES.max(self.min_chunk) {
+            let scored = match self.score() {
+                Ok(scored) => scored,
+                Err(e) => {
+                    warn!(
+                        "Voice activity detection failed at {:.1}s; cutting only at silences: {:#}",
+                        seconds(self.len),
+                        e
+                    );
+                    self.unscored = true;
+                    break;
+                }
+            };
+            match self.next_cut(scored) {
+                Some(cut) => chunks.push(self.take_until(cut)),
+                None => break,
+            }
+        }
+        chunks
+    }
+
+    /// The speaker is silent: no audio has come for a while. Everything so
+    /// far is a chunk if it is long enough.
+    pub fn idle(&mut self) -> Vec<Vec<f32>> {
+        if self.pending() < self.min_chunk || !self.ends_in_silence() {
+            return Vec::new();
+        }
+        let chunk = self.take_until(self.len);
+        // The next chunk starts after a gap in the audio: score it afresh.
+        if let Some(scorer) = self.scorer.as_mut() {
+            scorer.reset();
+        }
+        self.probs.clear();
+        self.probs_from = self.len;
+        vec![chunk]
+    }
+
+    /// Whether the audio pushed so far ends in silence. Without a VAD, it is
+    /// taken to.
+    fn ends_in_silence(&mut self) -> bool {
+        if self.unscored {
+            return true;
+        }
+        match self.score() {
+            Ok(scored) => {
+                let segments =
+                    speech_segments(&self.probs, self.frame_samples, scored - self.probs_from);
+                let speech_end = segments
+                    .last()
+                    .map_or(self.probs_from, |segment| self.probs_from + segment.end);
+                scored >= speech_end + MIN_IDLE_SILENCE_SAMPLES
+            }
+            Err(e) => {
+                warn!(
+                    "Voice activity detection failed at {:.1}s; cutting only at silences: {:#}",
+                    seconds(self.len),
+                    e
+                );
+                self.unscored = true;
+                true
+            }
+        }
+    }
+
+    /// What is left, as the last chunk. Nothing more is pushed after.
+    pub fn finish(&mut self) -> Vec<Vec<f32>> {
+        if self.pending() == 0 {
+            return Vec::new();
+        }
+        vec![self.take_until(self.len)]
+    }
+
+    /// Scores every whole frame not yet scored; returns the end of the
+    /// scored audio.
+    fn score(&mut self) -> Result<usize> {
+        if self.scorer.is_none() {
+            let scorer = (self.make_scorer)()?;
+            self.frame_samples = scorer.frame_samples();
+            assert!(self.frame_samples > 0, "VAD frame size must be non-zero");
+            self.scorer = Some(scorer);
+        }
+        let scorer = self.scorer.as_mut().expect("the scorer was made above");
+        let frame = self.frame_samples;
+        let scored = self.probs_from + self.probs.len() * frame;
+        let from = scored - self.start;
+        let whole = (self.len - scored) / frame * frame;
+        if whole > 0 {
+            self.probs
+                .extend(scorer.score(&self.pending[from..from + whole])?);
+        }
+        Ok(scored + whole)
+    }
+
+    /// Where the pending chunk ends, if its audio up to `scored` says.
+    fn next_cut(&self, scored: usize) -> Option<usize> {
+        let segments = speech_segments(&self.probs, self.frame_samples, scored - self.probs_from);
+        // The pauses between two stretches of speech: (midpoint, length).
+        let pauses: Vec<(usize, usize)> = segments
+            .windows(2)
+            .map(|pair| {
+                let (end, next) = (pair[0].end, pair[1].start);
+                (self.probs_from + (end + next) / 2, next - end)
+            })
+            .filter(|&(cut, _)| cut >= self.start + self.min_chunk.min(PAUSE_CUT_SAMPLES))
+            .collect();
+        if let Some(&(cut, _)) = pauses.iter().find(|&&(cut, gap)| {
+            gap >= MIN_CUT_PAUSE_SAMPLES
+                && cut >= self.start + PAUSE_CUT_SAMPLES.max(self.min_chunk)
+        }) {
+            return Some(cut);
+        }
+        if scored < self.start + MAX_LIVE_CHUNK_SAMPLES {
+            return None;
+        }
+        let limit = self.start + MAX_LIVE_CHUNK_SAMPLES;
+        Some(
+            pauses
+                .iter()
+                .filter(|&&(cut, _)| cut <= limit)
+                .max_by_key(|&&(_, gap)| gap)
+                .map_or(limit, |&(cut, _)| cut),
+        )
+    }
+
+    fn take_until(&mut self, cut: usize) -> Vec<f32> {
+        debug!(
+            "Live chunk: {:.1}-{:.1}s",
+            seconds(self.start),
+            seconds(cut)
+        );
+        let chunk: Vec<f32> = self.pending.drain(..cut - self.start).collect();
+        self.start = cut;
+        self.min_chunk = MIN_IDLE_CHUNK_SAMPLES;
+        // Scores before the cut are no longer needed.
+        if self.frame_samples > 0 && cut > self.probs_from {
+            let drop = ((cut - self.probs_from) / self.frame_samples).min(self.probs.len());
+            self.probs.drain(..drop);
+            self.probs_from += drop * self.frame_samples;
+        }
+        chunk
+    }
+}
+
 /// Scripts written without spaces between words, and CJK punctuation.
 static UNSPACED: Lazy<Regex> = Lazy::new(|| {
     Regex::new(
@@ -597,6 +828,111 @@ mod tests {
         }
         assert_eq!(lengths(&chunker.finish()), vec![pcm.len()]);
         assert_eq!(counts.made.load(Ordering::Relaxed), 0);
+    }
+
+    fn pause_cutter(first_min: f64, fail_on: Option<usize>) -> PauseCutter {
+        let make = move || {
+            let scorer = ScriptedScorer {
+                scored: Arc::new(AtomicUsize::new(0)),
+                calls: 0,
+                fail_on,
+            };
+            Ok(Box::new(scorer) as Box<dyn SpeechScorer>)
+        };
+        PauseCutter::new(Box::new(make), s(first_min))
+    }
+
+    /// Pushes `pcm` frame by frame, as the recorder delivers it.
+    fn push_frames(cutter: &mut PauseCutter, pcm: &[f32]) -> Vec<Vec<f32>> {
+        pcm.chunks(FRAME)
+            .flat_map(|frame| cutter.push(frame))
+            .collect()
+    }
+
+    fn speech(seconds: f64) -> Vec<f32> {
+        clip(&probs_with_pauses(seconds, &[]))
+    }
+
+    /// `seconds` of speech, then half a second of silence.
+    fn said(seconds: f64) -> Vec<f32> {
+        let mut pcm = speech(seconds);
+        pcm.extend(clip(&[0.0; 16]));
+        pcm
+    }
+
+    #[test]
+    fn a_silence_closes_a_chunk_that_is_long_enough() {
+        let mut cutter = pause_cutter(6.0, None);
+        // The first chunk waits for enough speech to pick the language.
+        assert!(push_frames(&mut cutter, &said(3.0)).is_empty());
+        assert!(cutter.idle().is_empty());
+        push_frames(&mut cutter, &said(4.0));
+        let first = cutter.idle();
+        assert_eq!(lengths(&first), vec![said(3.0).len() + said(4.0).len()]);
+        // Later ones need two seconds.
+        push_frames(&mut cutter, &said(1.0));
+        assert!(cutter.idle().is_empty());
+        push_frames(&mut cutter, &said(2.0));
+        assert_eq!(
+            lengths(&cutter.idle()),
+            vec![said(1.0).len() + said(2.0).len()]
+        );
+        assert!(cutter.finish().is_empty(), "nothing is left");
+    }
+
+    #[test]
+    fn audio_that_stops_mid_word_is_not_a_silence() {
+        // The machine was too busy to deliver the audio in time.
+        let mut cutter = pause_cutter(0.0, None);
+        push_frames(&mut cutter, &speech(5.0));
+        assert!(cutter.idle().is_empty());
+        push_frames(&mut cutter, &said(1.0));
+        assert_eq!(cutter.idle().len(), 1);
+    }
+
+    #[test]
+    fn a_breath_closes_a_chunk_once_it_is_long() {
+        // A pause at 3 s is too early to cut, one of 0.4 s too short; the
+        // one at 10 s is neither.
+        let pcm = clip(&probs_with_pauses(
+            15.0,
+            &[(3.0, 3.8), (8.5, 8.9), (10.0, 10.8)],
+        ));
+        let mut cutter = pause_cutter(0.0, None);
+        let mut chunks = push_frames(&mut cutter, &pcm);
+        assert_eq!(chunks.len(), 1);
+        let cut = cuts(&[chunks[0].clone(), Vec::new()])[0];
+        assert!((10.0..10.8).contains(&cut), "cut at {cut}");
+        chunks.extend(cutter.finish());
+        assert_eq!(chunks.concat(), pcm, "every sample once, in order");
+    }
+
+    #[test]
+    fn a_long_chunk_is_cut_at_its_longest_pause() {
+        // Two short pauses, the one at 12 s the longer: at 20 s it is cut.
+        let pcm = clip(&probs_with_pauses(30.0, &[(5.0, 5.15), (12.0, 12.25)]));
+        let mut cutter = pause_cutter(0.0, None);
+        let mut chunks = push_frames(&mut cutter, &pcm);
+        assert_eq!(chunks.len(), 1);
+        chunks.extend(cutter.finish());
+        let cut = cuts(&chunks)[0];
+        assert!((12.0..12.25).contains(&cut), "cut at {cut}");
+        assert_eq!(chunks.concat(), pcm);
+
+        // Without a pause, at 20 s.
+        let pcm = speech(25.0);
+        let mut cutter = pause_cutter(0.0, None);
+        let mut chunks = push_frames(&mut cutter, &pcm);
+        chunks.extend(cutter.finish());
+        assert_eq!(cuts(&chunks), vec![20.0]);
+    }
+
+    #[test]
+    fn without_a_vad_only_silences_cut() {
+        let pcm = clip(&probs_with_pauses(25.0, &[(9.0, 9.5)]));
+        let mut cutter = pause_cutter(0.0, Some(0));
+        assert!(push_frames(&mut cutter, &pcm).is_empty());
+        assert_eq!(lengths(&cutter.idle()), vec![pcm.len()]);
     }
 
     #[test]

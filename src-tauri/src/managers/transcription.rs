@@ -119,6 +119,27 @@ enum StreamCmd {
 
 type StreamFinalizeReply = Result<Option<RunOutcome>, EngineError>;
 
+/// A recording's transcript so far, decoded while it is still being made.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PartialTranscript {
+    /// Finished as the whole recording's text would be.
+    pub text: String,
+    /// The language it was transcribed in, when known.
+    pub language: Option<String>,
+    /// Every sample recorded so far is in it: the speaker has paused, and
+    /// the transcript stays as it is unless they speak again.
+    pub settled: bool,
+}
+
+/// Receives a recording's [`PartialTranscript`]s, on the stream worker's
+/// thread: it must return quickly.
+pub type PartialSink = Box<dyn Fn(PartialTranscript) + Send>;
+
+/// No audio for this long while recording means the speaker paused: the
+/// recording's voice detection sends nothing during silence once its
+/// hangover is out. The pause plan then decodes what came before.
+const SPEAKER_IDLE: Duration = Duration::from_millis(200);
+
 /// Routes real-time audio frames to the active streaming worker. Shared between
 /// the [`TranscriptionManager`] (opens/closes the route) and the audio recorder's
 /// per-frame callback (feeds frames). The recorder holds an `Arc<StreamRouter>`
@@ -818,7 +839,10 @@ impl TranscriptionManager {
     /// worker idles until finalize/cancel and reports `None` so the caller
     /// falls back to batch transcription. Frames sent before the decode begins
     /// queue on the channel and are not lost.
-    pub fn start_stream(&self) {
+    ///
+    /// `on_partial` is told the transcript so far each time a chunk of a
+    /// chunked decode is decoded.
+    pub fn start_stream_with(&self, on_partial: Option<PartialSink>) {
         if self.router.is_open() || self.active_stream_worker.load(Ordering::Acquire) != 0 {
             warn!("start_stream called while a stream worker is already active");
             return;
@@ -836,7 +860,7 @@ impl TranscriptionManager {
         self.stream_active.store(false, Ordering::Release);
 
         let manager = self.clone();
-        thread::spawn(move || manager.run_stream_worker(rx, cancelled, worker_id));
+        thread::spawn(move || manager.run_stream_worker(rx, cancelled, worker_id, on_partial));
     }
 
     fn run_stream_worker(
@@ -844,6 +868,7 @@ impl TranscriptionManager {
         rx: mpsc::Receiver<StreamCmd>,
         cancelled: Arc<AtomicBool>,
         worker_id: u64,
+        on_partial: Option<PartialSink>,
     ) {
         let _worker = StreamWorkerGuard {
             worker_id,
@@ -889,7 +914,7 @@ impl TranscriptionManager {
             ModelTraits::of(&info),
             get_settings(&self.app_handle).long_form_chunking,
         );
-        let Some(mut session) = LiveSession::begin(self, mode, &info, &model_id) else {
+        let Some(mut session) = LiveSession::begin(self, mode, &info, &model_id, on_partial) else {
             // Nothing to decode live: the recording is transcribed in batch.
             self.router.clear();
             drain_until_finalize(rx);
@@ -897,13 +922,34 @@ impl TranscriptionManager {
         };
         self.touch_activity();
 
-        while let Ok(cmd) = rx.recv() {
+        // Whether the session has been told of the pause since the last audio.
+        let mut idle_told = false;
+        loop {
+            let cmd = if session.wants_idle() && !idle_told {
+                match rx.recv_timeout(SPEAKER_IDLE) {
+                    Ok(cmd) => cmd,
+                    Err(mpsc::RecvTimeoutError::Timeout) => {
+                        idle_told = true;
+                        if !cancelled.load(Ordering::Acquire) {
+                            session.idle();
+                        }
+                        continue;
+                    }
+                    Err(mpsc::RecvTimeoutError::Disconnected) => break,
+                }
+            } else {
+                match rx.recv() {
+                    Ok(cmd) => cmd,
+                    Err(_) => break,
+                }
+            };
             match cmd {
                 StreamCmd::Feed(pcm) => {
                     // Audio queued ahead of a cancel is dropped, not decoded.
                     if cancelled.load(Ordering::Acquire) {
                         continue;
                     }
+                    idle_told = false;
                     self.touch_activity();
                     session.feed(pcm);
                 }
@@ -1265,6 +1311,16 @@ fn finish_text(outcome: RunOutcome, settings: &AppSettings) -> String {
         text,
         model_detected_language,
     } = outcome;
+    finish_text_with(&setup, text, model_detected_language, settings)
+}
+
+/// [`finish_text`] of a text decoded with `setup`.
+fn finish_text_with(
+    setup: &RunSetup,
+    text: String,
+    model_detected_language: Option<String>,
+    settings: &AppSettings,
+) -> String {
     let output_language = setup.output_language(settings, model_detected_language);
     debug!("Output language evidence: {:?}", output_language);
     // Skip fuzzy correction if the model already got the custom words.
@@ -1413,11 +1469,19 @@ fn join_chunks(transcripts: Vec<Transcript>) -> (String, Option<String>) {
     let language = agreed_language(&transcripts);
     let text = match <[Transcript; 1]>::try_from(transcripts) {
         Ok([one]) => one.text,
-        Err(many) => {
-            chunking::join_transcripts(&many.iter().map(|t| t.text.as_str()).collect::<Vec<_>>())
-        }
+        Err(many) => join_texts(&many),
     };
     (text, language)
+}
+
+/// The chunks' texts as one, as [`join_chunks`] joins them.
+fn join_texts(transcripts: &[Transcript]) -> String {
+    match transcripts {
+        [one] => one.text.clone(),
+        many => {
+            chunking::join_transcripts(&many.iter().map(|t| t.text.as_str()).collect::<Vec<_>>())
+        }
+    }
 }
 
 /// The language every chunk's model reported, if they all agree.

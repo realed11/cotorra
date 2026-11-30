@@ -106,7 +106,7 @@ pub fn run(file: &Path, args: &CliArgs) -> i32 {
         tokio::time::sleep(speak).await;
         for run in 1..=runs {
             let started = Instant::now();
-            let outcome = clean_text(&server, launch.clone(), model.format, &input).await;
+            let outcome = clean_text(&server, launch.clone(), model.format, &input, None).await;
             let took = started.elapsed();
             let cleaned = match &outcome {
                 CleanupOutcome::Cleaned(text) => text.as_str(),

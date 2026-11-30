@@ -1,41 +1,36 @@
-//! Where a dictation is cut so its pieces can be cleaned at the same time.
+//! Where a dictation is cut so its pieces can be cleaned at the same time,
+//! and while it is still being spoken.
 //!
 //! The model writes about 50 tokens a second on one request, which is all of
 //! the time a long dictation takes: 150 words need 3.5 s, 400 words 9 s. The
 //! server runs [`super::server::SLOTS`] requests at once at nearly the same
-//! speed each, so a dictation cut in that many pieces is cleaned in about
-//! the time of its longest piece.
+//! speed each, so pieces are cleaned in about the time of the longest. And
+//! since the speech model transcribes a recording as the speaker pauses, the
+//! pieces that are complete can be cleaned before the key is released (see
+//! [`super::ahead`]): then only the last piece is left, however long the
+//! dictation.
 //!
 //! Two kinds of cut:
 //!
 //! - **Line breaks** are always cut. A speech model writes none, so a break
 //!   is one the speaker asked for with a voice command; shown two lines, the
 //!   model joins them. The breaks are put back as they were.
-//! - **Sentence ends**, only in a line longer than [`SPLIT_ABOVE_WORDS`],
-//!   into pieces of similar length. A sentence that opens with a correction
-//!   ("No, perdón, el martes.") or an item of a spoken list ("Segundo, ...")
-//!   stays with the one before it, so the model still sees what it corrects
-//!   or continues.
+//! - **Sentence ends**, the first one after a piece holds [`PIECE_WORDS`]
+//!   words. A sentence that opens with a correction ("No, perdón, el
+//!   martes.") or an item of a spoken list ("Segundo, ...") stays with the
+//!   one before it, so the model still sees what it corrects or continues.
 //!
-//! The pieces depend only on the text, so a partial transcript cuts the same
-//! way as far as it goes.
+//! Each cut depends only on the text before it and the first words after
+//! it, so a partial transcript is cut the same way as far as it goes: every
+//! piece but its last is a piece of the whole dictation too.
 
 use super::guard::{fold_char, words};
-use super::server::SLOTS;
 
-/// A line of up to this many words is cleaned with one request: it is done
-/// in about a second and a half, and a short text cleaned whole keeps every
-/// bit of context.
-pub const SPLIT_ABOVE_WORDS: usize = 60;
-
-/// The fewest words a piece is cut down to, so short lines are not cut into
-/// fragments that tell the model too little.
-const MIN_PIECE_WORDS: usize = 40;
-
-/// The most words a piece is meant to hold. A line longer than
-/// `SLOTS * MAX_PIECE_WORDS` gets more pieces than the server has slots, and
-/// the extra ones wait for a free slot.
-const MAX_PIECE_WORDS: usize = 150;
+/// A piece is cut at the first sentence end once it holds this many words.
+/// That is a few sentences, which the model cleans in about half a second
+/// and which still tell it enough; the last piece of a dictation, which is
+/// what is left to clean when the key comes up, is about this long or less.
+pub const PIECE_WORDS: usize = 25;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Piece<'a> {
@@ -78,42 +73,36 @@ fn lines(text: &str) -> Vec<Piece<'_>> {
     found
 }
 
-/// One line, cut at sentence ends into pieces of similar length when it is
-/// long enough.
+/// One line, cut at the first sentence end after each [`PIECE_WORDS`]
+/// words.
 fn split_line<'a>(line: &'a str, out: &mut Vec<Piece<'a>>) {
-    let total = line.split_whitespace().count();
-    if total <= SPLIT_ABOVE_WORDS {
-        out.push(Piece::Text(line));
-        return;
-    }
-    let wanted = total
-        .div_ceil(MAX_PIECE_WORDS)
-        .max(total.div_ceil(MIN_PIECE_WORDS).min(SLOTS));
-
-    // Each place the line may be cut: where the space after a sentence
-    // starts and ends, and how many words come before it.
-    let mut cuts: Vec<(usize, usize, usize)> = Vec::new();
-    for (start, end) in sentence_gaps(line) {
-        if !glued_to_previous(&line[end..]) {
-            cuts.push((start, end, line[..start].split_whitespace().count()));
-        }
-    }
-
     let mut from = 0;
-    let mut made = 0;
-    for &(start, end, words_before) in &cuts {
-        if made + 1 >= wanted {
-            break;
-        }
-        // Cut once this piece reaches its share of the line.
-        if words_before * wanted >= total * (made + 1) {
+    for (start, end) in sentence_gaps(line) {
+        if line[from..start].split_whitespace().count() >= PIECE_WORDS
+            && !glued_to_previous(&line[end..])
+        {
             out.push(Piece::Text(&line[from..start]));
             out.push(Piece::Gap(&line[start..end]));
             from = end;
-            made += 1;
         }
     }
     out.push(Piece::Text(&line[from..]));
+}
+
+/// `piece` cut in two after its first `head` bytes, when they end a
+/// sentence and what follows may start a piece of its own: a pause the
+/// speaker made there, after which the first part was cleaned ahead.
+pub fn cut_after<'a>(piece: &'a str, head: usize) -> Option<[Piece<'a>; 3]> {
+    let (start, end) = sentence_gaps(piece)
+        .into_iter()
+        .find(|&(start, _)| start == head)?;
+    (!glued_to_previous(&piece[end..])).then(|| {
+        [
+            Piece::Text(&piece[..start]),
+            Piece::Gap(&piece[start..end]),
+            Piece::Text(&piece[end..]),
+        ]
+    })
 }
 
 /// Words that end in a period without ending a sentence.
@@ -280,33 +269,50 @@ mod tests {
         assert!(pieces("").is_empty());
     }
 
+    fn sizes(pieces: &[Piece]) -> Vec<usize> {
+        texts(pieces)
+            .iter()
+            .map(|text| text.split_whitespace().count())
+            .collect()
+    }
+
     #[test]
-    fn a_short_line_is_one_piece() {
-        let line = [sentence(20), sentence(20), sentence(20)].join(" ");
+    fn a_sentence_or_two_is_one_piece() {
+        let line = [sentence(12), sentence(12)].join(" ");
         assert_eq!(pieces(&line), [Piece::Text(&line)]);
     }
 
     #[test]
-    fn a_long_line_is_cut_into_even_pieces_at_sentence_ends() {
-        // 160 words: four pieces of 40.
-        let line = vec![sentence(20); 8].join(" ");
+    fn a_line_is_cut_at_the_first_sentence_end_after_enough_words() {
+        // Sentences of 10 words: a piece takes three of them.
+        let line = vec![sentence(10); 8].join(" ");
         let found = pieces(&line);
         assert_eq!(joined(&found), line);
-        let sizes: Vec<usize> = texts(&found)
-            .iter()
-            .map(|text| text.split_whitespace().count())
-            .collect();
-        assert_eq!(sizes, [40, 40, 40, 40]);
+        assert_eq!(sizes(&found), [30, 30, 20]);
         assert!(found.contains(&Piece::Gap(" ")));
+        // A long sentence is a piece of its own.
+        let line = [sentence(40), sentence(5), sentence(30)].join(" ");
+        assert_eq!(sizes(&pieces(&line)), [40, 35]);
     }
 
     #[test]
-    fn a_very_long_line_gets_more_pieces_than_slots() {
-        // 900 words: six pieces of 150, two of them wait for a slot.
-        let line = vec![sentence(30); 30].join(" ");
-        let found = pieces(&line);
-        assert_eq!(joined(&found), line);
-        assert_eq!(texts(&found).len(), 6);
+    fn a_partial_transcript_is_cut_as_the_whole_one_as_far_as_it_goes() {
+        let line = format!(
+            "{} {} Nos vemos el lunes. No, perdón, el martes. {} {} Primero, esto. Segundo, lo otro. {}",
+            sentence(14),
+            sentence(9),
+            sentence(20),
+            sentence(3),
+            sentence(26)
+        );
+        let whole = pieces(&line);
+        // Every prefix that ends a sentence, as a transcript growing chunk
+        // by chunk would be.
+        for (start, _) in sentence_gaps(&line) {
+            let partial = pieces(&line[..start]);
+            let settled = &partial[..partial.len() - 1];
+            assert_eq!(settled, &whole[..settled.len()], "cut at {start}");
+        }
     }
 
     #[test]
@@ -344,6 +350,25 @@ mod tests {
                 "Hay que hacer tres cosas. Primero, revisar el contrato. Segundo, llamar al gestor. Y tercero, enviar la factura."
             )),
             "{found:#?}"
+        );
+    }
+
+    #[test]
+    fn a_piece_is_cut_where_its_head_ends_a_sentence() {
+        let piece = "Nos vemos el lunes. Trae la cena.";
+        assert_eq!(
+            cut_after(piece, 19),
+            Some([
+                Piece::Text("Nos vemos el lunes."),
+                Piece::Gap(" "),
+                Piece::Text("Trae la cena."),
+            ])
+        );
+        // Not a sentence end, or a correction of what came before.
+        assert_eq!(cut_after(piece, 9), None);
+        assert_eq!(
+            cut_after("Nos vemos el lunes. No, perdón, el martes.", 19),
+            None
         );
     }
 

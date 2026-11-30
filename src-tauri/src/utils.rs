@@ -235,6 +235,10 @@ pub fn cancel_current_operation(app: &AppHandle) {
     let tm = app.state::<Arc<TranscriptionManager>>();
     tm.cancel_stream();
     tm.cancel_transcription();
+    // And whatever was cleaned while the user spoke.
+    if let Some(cleanup) = app.try_state::<Arc<crate::cleanup::CleanupManager>>() {
+        cleanup.discard_work_ahead();
+    }
 
     // Update tray icon and hide overlay
     set_tray_state(app, crate::tray::TrayIconState::Idle);

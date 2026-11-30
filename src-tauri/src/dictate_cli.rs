@@ -15,7 +15,7 @@
 //! to the app's model files): the app's own settings are then never read or
 //! written. `--repeat N` dictates the file N times on the loaded models.
 
-use crate::actions::{clean_locally, output_text};
+use crate::actions::{clean_locally, output_text, partial_sink};
 use crate::audio_toolkit::VadPolicy;
 use crate::audio_toolkit::{constants::WHISPER_SAMPLE_RATE, read_wav_samples, CaptureSink};
 use crate::cleanup::{CapturedContext, CleanupManager};
@@ -24,7 +24,7 @@ use crate::managers::audio::create_capture_vad;
 use crate::managers::transcription::policy::{live_decode, LiveDecode, ModelTraits};
 use crate::managers::transcription::TranscriptionManager;
 use crate::output_rules::{self, Rules};
-use crate::settings::get_settings;
+use crate::settings::{get_settings, write_settings};
 use handy_recorder::{AudioChunk, Sink};
 use serde::Serialize;
 use std::path::Path;
@@ -66,7 +66,13 @@ pub fn run(app: &AppHandle, wav: &Path, args: &CliArgs) -> i32 {
         }
     };
     let tm = Arc::clone(&app.state::<Arc<TranscriptionManager>>());
-    let settings = get_settings(app);
+    // Never read what is on this Mac's screen; this folder's settings are
+    // the CLI's own.
+    let mut settings = get_settings(app);
+    if settings.cleanup_use_context {
+        settings.cleanup_use_context = false;
+        write_settings(app, settings.clone());
+    }
     if let Err(e) = tm.load_model(&settings.selected_model) {
         eprintln!("error: cannot load {}: {e:#}", settings.selected_model);
         return 1;
@@ -117,9 +123,13 @@ fn dictate(
     let settings = get_settings(app);
 
     // The key goes down: as `TranscribeAction::start` does, minus the
-    // microphone and the context.
+    // microphone and the context (which the settings turn off).
     if let Some(cleanup) = cleanup {
-        cleanup.warm_model(&settings);
+        if args.single_pass {
+            cleanup.warm_model(&settings);
+        } else {
+            cleanup.on_recording_start(true);
+        }
     }
     let model_streams = app
         .state::<Arc<crate::managers::model::ModelManager>>()
@@ -128,9 +138,10 @@ fn dictate(
     let expected = ModelTraits {
         streaming: model_streams,
         long_form: false,
+        work_ahead: false,
     };
-    if live_decode(expected, settings.long_form_chunking) != LiveDecode::None {
-        tm.start_stream();
+    if !args.single_pass && live_decode(expected, settings.long_form_chunking) != LiveDecode::None {
+        tm.start_stream_with(partial_sink(app));
     }
     let policy = match (settings.vad_enabled, model_streams) {
         (false, _) => VadPolicy::Disabled,
@@ -168,6 +179,7 @@ fn dictate(
 
     // The key comes up.
     let released = Instant::now();
+    let ahead = cleanup.and_then(|cleanup| cleanup.take_work_ahead());
     let samples = sink.finish().samples;
     let recorded_secs = samples.len() as f64 / WHISPER_SAMPLE_RATE as f64;
     let transcription = tm.transcribe_recording(samples)?;
@@ -190,6 +202,7 @@ fn dictate(
                 language.as_deref(),
                 transcription_took,
                 &captured,
+                ahead.as_deref(),
             ));
             let summary = if processed.post_processed_text.is_some() {
                 "cleaned".to_string()

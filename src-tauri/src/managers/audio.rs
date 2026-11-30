@@ -336,13 +336,7 @@ pub fn create_detector(
 ) -> Result<Box<dyn SpeechScorer>, anyhow::Error> {
     Ok(match backend {
         VadBackend::Silero => {
-            let vad_path = app_handle
-                .path()
-                .resolve(
-                    "resources/models/silero-vad-v6.2-F32.gguf",
-                    tauri::path::BaseDirectory::Resource,
-                )
-                .map_err(|e| anyhow::anyhow!("Failed to resolve VAD path: {e}"))?;
+            let vad_path = resource_path(app_handle, "resources/models/silero-vad-v6.2-F32.gguf")?;
             Box::new(
                 SileroVad::new(vad_path, SILERO_VAD_THRESHOLD)
                     .map_err(|e| anyhow::anyhow!("Failed to create SileroVad: {e}"))?,
@@ -353,6 +347,25 @@ pub fn create_detector(
                 .map_err(|e| anyhow::anyhow!("Failed to create EarshotVad: {e}"))?,
         ),
     })
+}
+
+/// A file bundled with the app. A debug build run straight from `cargo`
+/// (`--dictate-file`, an integration test) has no bundle, and reads it from
+/// the source tree.
+fn resource_path(
+    app_handle: &tauri::AppHandle,
+    relative: &str,
+) -> Result<std::path::PathBuf, anyhow::Error> {
+    let resolved = app_handle
+        .path()
+        .resolve(relative, tauri::path::BaseDirectory::Resource);
+    if cfg!(debug_assertions) && !resolved.as_ref().is_ok_and(|path| path.is_file()) {
+        let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(relative);
+        if source.is_file() {
+            return Ok(source);
+        }
+    }
+    resolved.map_err(|e| anyhow::anyhow!("Failed to resolve {relative}: {e}"))
 }
 
 /// A detector for `backend` with a recording's smoothing (pre-roll, onset,

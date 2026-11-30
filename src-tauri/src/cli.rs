@@ -91,6 +91,12 @@ pub struct CliArgs {
     #[arg(long, value_name = "MS")]
     pub tail_ms: Option<u64>,
 
+    /// For --dictate-file: do nothing until the key is released, then
+    /// transcribe and clean the whole recording in one pass, as the app did
+    /// before it worked ahead. For comparisons.
+    #[arg(long)]
+    pub single_pass: bool,
+
     /// Emit --transcribe-file and --dictate-file results as JSON.
     #[arg(long)]
     pub json: bool,

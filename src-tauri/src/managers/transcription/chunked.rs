@@ -6,12 +6,14 @@ use std::time::Instant;
 use log::info;
 use transcribe_cpp::Transcript;
 
+use super::policy::ChunkPlan;
+use super::{agreed_language, finish_text_with, join_texts, PartialSink, PartialTranscript};
 use super::{RunSetup, TranscriptionManager};
-use crate::audio_toolkit::chunking::Chunker;
+use crate::audio_toolkit::chunking::{Chunker, PauseCutter};
 use crate::engine_supervisor::{CancelMark, EngineError, LoadedInfo};
 use crate::language_detection::Plan;
 use crate::managers::audio::create_detector;
-use crate::settings::{AppSettings, VadBackend};
+use crate::settings::{get_settings, AppSettings, VadBackend};
 
 /// How a chunked decode's runs are set up: known up front (a whole clip), or
 /// once the first chunk's audio can pick the language (a live recording).
@@ -41,6 +43,50 @@ impl ChunkSetup {
     }
 }
 
+/// Where a chunked decode's cuts come from.
+enum Cutter {
+    LongForm(Chunker),
+    Pauses(PauseCutter),
+}
+
+impl Cutter {
+    fn push(&mut self, pcm: Vec<f32>) -> Vec<Vec<f32>> {
+        match self {
+            Self::LongForm(chunker) => chunker.push(pcm),
+            Self::Pauses(cutter) => cutter.push(pcm),
+        }
+    }
+
+    fn idle(&mut self) -> Vec<Vec<f32>> {
+        match self {
+            Self::LongForm(_) => Vec::new(),
+            Self::Pauses(cutter) => cutter.idle(),
+        }
+    }
+
+    fn finish(&mut self) -> Vec<Vec<f32>> {
+        match self {
+            Self::LongForm(chunker) => chunker.finish(),
+            Self::Pauses(cutter) => cutter.finish(),
+        }
+    }
+
+    fn samples(&self) -> usize {
+        match self {
+            Self::LongForm(chunker) => chunker.samples(),
+            Self::Pauses(cutter) => cutter.samples(),
+        }
+    }
+
+    /// Whether every sample pushed is in a chunk already.
+    fn all_cut(&self) -> bool {
+        match self {
+            Self::LongForm(_) => false,
+            Self::Pauses(cutter) => cutter.pending() == 0,
+        }
+    }
+}
+
 /// Cuts audio at pauses as it arrives and decodes each chunk once its cut is
 /// certain, so a recording has only its last chunk left when it stops.
 pub(super) struct ChunkedDecode<'a> {
@@ -49,32 +95,48 @@ pub(super) struct ChunkedDecode<'a> {
     mark: CancelMark,
     setup: ChunkSetup,
     model_id: String,
-    chunker: Chunker,
+    cutter: Cutter,
     transcripts: Vec<Transcript>,
     /// The first run that failed or was cancelled; nothing more is decoded
     /// after it.
     failure: Option<EngineError>,
+    /// Told the transcript so far each time a chunk is decoded.
+    on_partial: Option<PartialSink>,
 }
 
 impl<'a> ChunkedDecode<'a> {
+    /// `first_min` is the shortest the first chunk may be (pause plan only).
     pub(super) fn new(
         tm: &'a TranscriptionManager,
         mark: CancelMark,
         setup: ChunkSetup,
         model_id: &str,
         backend: VadBackend,
+        plan: ChunkPlan,
+        first_min: usize,
     ) -> Self {
         // The VAD is only loaded if the audio turns out long enough to cut.
         let app_handle = tm.app_handle.clone();
+        let make_scorer = Box::new(move || create_detector(backend, &app_handle));
         Self {
             tm,
             mark,
             setup,
             model_id: model_id.to_string(),
-            chunker: Chunker::new(Box::new(move || create_detector(backend, &app_handle))),
+            cutter: match plan {
+                ChunkPlan::LongForm => Cutter::LongForm(Chunker::new(make_scorer)),
+                ChunkPlan::Pauses => Cutter::Pauses(PauseCutter::new(make_scorer, first_min)),
+            },
             transcripts: Vec::new(),
             failure: None,
+            on_partial: None,
         }
+    }
+
+    /// Tells `sink` the transcript so far whenever a chunk is decoded.
+    pub(super) fn with_partials(mut self, sink: Option<PartialSink>) -> Self {
+        self.on_partial = sink;
+        self
     }
 
     /// A whole clip's chunks, decoded in order, and the setup they ran with.
@@ -86,14 +148,14 @@ impl<'a> ChunkedDecode<'a> {
         model_id: &str,
         backend: VadBackend,
     ) -> Result<(Vec<Transcript>, RunSetup), EngineError> {
-        let mut decode = Self::new(tm, mark, setup, model_id, backend);
+        let mut decode = Self::new(tm, mark, setup, model_id, backend, ChunkPlan::LongForm, 0);
         decode.push(audio);
         decode.finish()
     }
 
     /// Samples pushed so far.
     pub(super) fn samples(&self) -> usize {
-        self.chunker.samples()
+        self.cutter.samples()
     }
 
     /// Chunks decoded so far.
@@ -112,7 +174,17 @@ impl<'a> ChunkedDecode<'a> {
         if self.failure.is_some() {
             return;
         }
-        let chunks = self.chunker.push(pcm);
+        let chunks = self.cutter.push(pcm);
+        self.decode(chunks);
+    }
+
+    /// No audio has come for a while: the speaker paused. With the pause
+    /// plan, what came before is decoded now.
+    pub(super) fn idle(&mut self) {
+        if self.failure.is_some() {
+            return;
+        }
+        let chunks = self.cutter.idle();
         self.decode(chunks);
     }
 
@@ -120,7 +192,7 @@ impl<'a> ChunkedDecode<'a> {
     /// they ran with, or the run that failed or was cancelled.
     pub(super) fn finish(mut self) -> Result<(Vec<Transcript>, RunSetup), EngineError> {
         if self.failure.is_none() {
-            let chunks = self.chunker.finish();
+            let chunks = self.cutter.finish();
             self.decode(chunks);
         }
         if let Some(failure) = self.failure {
@@ -142,6 +214,35 @@ impl<'a> ChunkedDecode<'a> {
     }
 
     fn decode(&mut self, chunks: Vec<Vec<f32>>) {
+        let decoded = self.transcripts.len();
+        self.decode_each(chunks);
+        if self.transcripts.len() > decoded && self.failure.is_none() {
+            self.publish();
+        }
+    }
+
+    /// Tells the partial sink the transcript so far, finished as the whole
+    /// recording's would be.
+    fn publish(&self) {
+        let (Some(sink), ChunkSetup::Ready(setup)) = (&self.on_partial, &self.setup) else {
+            return;
+        };
+        let settings = get_settings(&self.tm.app_handle);
+        let detected = agreed_language(&self.transcripts);
+        let text = finish_text_with(
+            setup,
+            join_texts(&self.transcripts),
+            detected.clone(),
+            &settings,
+        );
+        sink(PartialTranscript {
+            text,
+            language: setup.spoken_language(detected.as_deref()).language,
+            settled: self.cutter.all_cut(),
+        });
+    }
+
+    fn decode_each(&mut self, chunks: Vec<Vec<f32>>) {
         for chunk in chunks {
             if self.failure.is_some() {
                 return;
