@@ -54,17 +54,15 @@ mod tests {
 
     #[test]
     fn resolves_locale_fallbacks() {
+        // Only English and Spanish ship; every other locale falls back to
+        // English.
         for (locale, expected) in [
-            ("zh-Hant-TW", "zh-TW"),
-            ("zh-Hant-HK", "zh-TW"),
-            ("zh-HK", "zh-TW"),
-            ("zh-MO", "zh-TW"),
-            ("ZH-TW", "zh-TW"),
-            ("zh_Hant_TW", "zh-TW"),
-            ("zh-Hans-CN", "zh"),
-            ("yue-Hant-HK", "zh-TW"),
-            ("yue-Hans-CN", "zh"),
-            ("fr-FR", "fr"),
+            ("es-ES", "es"),
+            ("es_MX", "es"),
+            ("ES", "es"),
+            ("en-GB", "en"),
+            ("fr-FR", "en"),
+            ("zh-Hant-TW", "en"),
             ("xx-YY", "en"),
         ] {
             assert_eq!(

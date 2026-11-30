@@ -380,11 +380,13 @@
         "title": "Comportamiento del atajo",
         "description": "Elige cómo inicia y detiene la grabación el atajo de transcripción.",
         "options": {
-          "holdOrToggle": "Automático",
+          "holdOrDoubleTap": "Mantener o doble toque",
+          "holdOrToggle": "Mantener o un toque",
           "pushToTalk": "Mantener",
           "toggle": "Alternar"
         },
         "descriptions": {
+          "hold_or_double_tap": "Mantén pulsado para dictar, o haz doble toque para seguir dictando sin manos",
           "hold_or_toggle": "Mantén pulsado para grabar o toca para alternar",
           "push_to_talk": "Graba mientras mantienes pulsado el atajo",
           "toggle": "Toca el atajo para empezar a grabar, tócalo de nuevo para detener"

@@ -1,14 +1,19 @@
 [package]
-name = "handy"
-version = "0.10.2"
-description = "Handy"
-authors = ["cjpais"]
+name = "eco"
+version = "0.1.0"
+description = "Eco"
+authors = ["cjpais", "Eco contributors"]
 edition = "2021"
 license = "MIT"
-default-run = "handy"
+default-run = "eco"
 
 [profile.dev]
 incremental = true # Compile your binary in smaller steps.
+# Keep the target dir small: line tables for our code, no debug info for deps.
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 
@@ -16,7 +21,7 @@ incremental = true # Compile your binary in smaller steps.
 # The `_lib` suffix may seem redundant but it is necessary
 # to make the lib name unique and wouldn't conflict with the bin name.
 # This seems to be only an issue on Windows, see https://github.com/rust-lang/cargo/issues/8519
-name = "handy_app_lib"
+name = "eco_app_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]

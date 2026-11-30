@@ -93,17 +93,6 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
     selectModel,
   ]);
 
-  // Demo and Try it teach hold and tap, which only hold_or_toggle supports;
-  // settings migrated from push_to_talk may still be Toggle or PushToTalk.
-  const activationSet = useRef(false);
-  const activation = settings?.shortcut_activation;
-  useEffect(() => {
-    if (preview || !activation || activationSet.current) return;
-    activationSet.current = true;
-    if (activation !== "hold_or_toggle")
-      updateSetting("shortcut_activation", "hold_or_toggle");
-  }, [preview, activation]);
-
   // Before first paint so a preview never shows the saved step.
   useLayoutEffect(() => {
     store.reset(preview);

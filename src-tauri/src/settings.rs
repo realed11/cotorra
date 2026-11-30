@@ -181,8 +181,11 @@ pub enum ShortcutActivation {
     /// Hold to record and release to stop, or tap to keep recording until the
     /// next press. Which one it was is decided by how long the key was held
     /// (`hold_threshold_ms`).
-    #[default]
     HoldOrToggle,
+    /// Hold to record and release to stop, or double-tap to keep recording
+    /// hands-free until the next press. A lone tap records nothing.
+    #[default]
+    HoldOrDoubleTap,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Type, Default)]
@@ -960,7 +963,7 @@ pub fn get_default_settings() -> AppSettings {
     #[cfg(target_os = "windows")]
     let default_shortcut = "ctrl+space";
     #[cfg(target_os = "macos")]
-    let default_shortcut = "option+space";
+    let default_shortcut = "fn";
     #[cfg(target_os = "linux")]
     let default_shortcut = "ctrl+alt+space";
     #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
@@ -1550,7 +1553,7 @@ mod tests {
             .expect("all AppSettings fields need serde defaults");
         assert_eq!(
             settings.shortcut_activation,
-            ShortcutActivation::HoldOrToggle
+            ShortcutActivation::HoldOrDoubleTap
         );
         assert_eq!(settings.hold_threshold_ms, default_hold_threshold_ms());
         assert!(!settings.audio_feedback);
@@ -2001,14 +2004,14 @@ mod tests {
     }
 
     #[test]
-    fn shortcut_activation_defaults_to_hold_or_toggle_without_legacy_key() {
+    fn shortcut_activation_keeps_the_default_without_legacy_key() {
         let mut settings = get_default_settings();
         let raw = serde_json::json!({ "selected_model": "" });
 
         apply_settings_migrations(&mut settings, &raw);
         assert_eq!(
             settings.shortcut_activation,
-            ShortcutActivation::HoldOrToggle
+            ShortcutActivation::HoldOrDoubleTap
         );
     }
 
