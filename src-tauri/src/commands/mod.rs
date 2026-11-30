@@ -16,6 +16,14 @@ pub fn cancel_operation(app: AppHandle) {
     cancel_current_operation(&app);
 }
 
+/// Writes an uncaught frontend error to the app log, where a blank window
+/// would otherwise leave no trace.
+#[tauri::command]
+#[specta::specta]
+pub fn report_frontend_error(message: String) {
+    log::error!("[frontend] {message}");
+}
+
 #[tauri::command]
 #[specta::specta]
 pub fn is_portable() -> bool {

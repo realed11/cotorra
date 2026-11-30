@@ -7,6 +7,25 @@
   </head>
 
   <body>
+    <script>
+      // An uncaught error leaves the window blank with nothing to go on, so
+      // send it to the app log. This runs before any module, so it also
+      // catches an error thrown while the app is still loading.
+      (() => {
+        const report = (message) =>
+          window.__TAURI_INTERNALS__
+            ?.invoke("report_frontend_error", { message })
+            .catch(() => {});
+        window.addEventListener("error", (event) =>
+          report(
+            `${event.message} (${event.filename}:${event.lineno}) ${event.error?.stack ?? ""}`,
+          ),
+        );
+        window.addEventListener("unhandledrejection", (event) =>
+          report(`Unhandled rejection: ${event.reason?.stack ?? event.reason}`),
+        );
+      })();
+    </script>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

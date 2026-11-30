@@ -1,5 +1,5 @@
 use anyhow::{anyhow, Result};
-use chrono::{DateTime, Local, Utc};
+use chrono::{DateTime, Local, NaiveDate, Utc};
 use log::{debug, error, info, warn};
 use rusqlite::{params, Connection, OptionalExtension};
 use rusqlite_migration::{MigrationDefinitionError, Migrations, M};
@@ -33,6 +33,15 @@ static MIGRATIONS: &[M] = &[
     M::up("ALTER TABLE transcription_history ADD COLUMN post_processed_text TEXT;"),
     M::up("ALTER TABLE transcription_history ADD COLUMN post_process_prompt TEXT;"),
     M::up("ALTER TABLE transcription_history ADD COLUMN post_process_requested BOOLEAN NOT NULL DEFAULT 0;"),
+    // One row per day with any dictation. Kept apart from the history so the
+    // totals survive its pruning.
+    M::up(
+        "CREATE TABLE IF NOT EXISTS dictation_days (
+            day TEXT PRIMARY KEY,
+            words INTEGER NOT NULL DEFAULT 0,
+            speaking_ms INTEGER NOT NULL DEFAULT 0
+        );",
+    ),
 ];
 
 /// Nullable columns added outside [`MIGRATIONS`]; see
@@ -43,6 +52,40 @@ const ADDED_COLUMNS: &[&str] = &["source_name", "language", "language_source"];
 const ENTRY_COLUMNS: &str = "id, file_name, timestamp, saved, title, transcription_text, \
     post_processed_text, post_process_prompt, post_process_requested, source_name, language, \
     language_source";
+
+/// What the home screen shows about all dictation so far.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, Type)]
+pub struct DictationStats {
+    pub words: i64,
+    /// Time spent speaking, as measured from the recorded audio.
+    pub speaking_ms: i64,
+    /// Days in a row with at least one dictation, counting today or, when
+    /// there is none yet today, up to yesterday.
+    pub streak_days: i64,
+}
+
+/// Consecutive days ending today, or yesterday when today has none yet.
+/// `days` holds every day with a dictation, in any order.
+fn streak_ending(today: NaiveDate, days: &[NaiveDate]) -> i64 {
+    let has = |day: NaiveDate| days.contains(&day);
+    let mut day = if has(today) {
+        today
+    } else {
+        match today.pred_opt() {
+            Some(yesterday) if has(yesterday) => yesterday,
+            _ => return 0,
+        }
+    };
+    let mut streak = 0;
+    while has(day) {
+        streak += 1;
+        match day.pred_opt() {
+            Some(previous) => day = previous,
+            None => break,
+        }
+    }
+    streak
+}
 
 #[derive(Clone, Debug, Serialize, Deserialize, Type)]
 pub struct PaginatedHistory {
@@ -253,6 +296,42 @@ impl HistoryManager {
 
     fn get_connection(&self) -> Result<Connection> {
         Ok(Connection::open(&self.db_path)?)
+    }
+
+    /// Count a finished dictation towards the home screen's totals.
+    pub fn record_dictation(&self, words: usize, speaking_ms: u64) -> Result<()> {
+        if words == 0 {
+            return Ok(());
+        }
+        let day = Local::now().format("%Y-%m-%d").to_string();
+        self.get_connection()?.execute(
+            "INSERT INTO dictation_days (day, words, speaking_ms) VALUES (?1, ?2, ?3)
+             ON CONFLICT(day) DO UPDATE SET
+                 words = words + excluded.words,
+                 speaking_ms = speaking_ms + excluded.speaking_ms",
+            params![day, words as i64, speaking_ms as i64],
+        )?;
+        Ok(())
+    }
+
+    pub fn dictation_stats(&self) -> Result<DictationStats> {
+        let conn = self.get_connection()?;
+        let (words, speaking_ms) = conn.query_row(
+            "SELECT COALESCE(SUM(words), 0), COALESCE(SUM(speaking_ms), 0) FROM dictation_days",
+            [],
+            |row| Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?)),
+        )?;
+        let days = conn
+            .prepare("SELECT day FROM dictation_days")?
+            .query_map([], |row| row.get::<_, String>(0))?
+            .filter_map(|day| day.ok())
+            .filter_map(|day| NaiveDate::parse_from_str(&day, "%Y-%m-%d").ok())
+            .collect::<Vec<_>>();
+        Ok(DictationStats {
+            words,
+            speaking_ms,
+            streak_days: streak_ending(Local::now().date_naive(), &days),
+        })
     }
 
     fn map_history_entry(row: &rusqlite::Row<'_>) -> rusqlite::Result<HistoryEntry> {
@@ -732,6 +811,20 @@ impl HistoryManager {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn streak_counts_back_from_today_or_yesterday() {
+        let day = |d: u32| NaiveDate::from_ymd_opt(2026, 11, d).unwrap();
+        let today = day(30);
+        assert_eq!(super::streak_ending(today, &[]), 0);
+        assert_eq!(super::streak_ending(today, &[day(30)]), 1);
+        assert_eq!(super::streak_ending(today, &[day(28), day(29), day(30)]), 3);
+        // Nothing yet today: yesterday's run still stands.
+        assert_eq!(super::streak_ending(today, &[day(28), day(29)]), 2);
+        // A gap ends it.
+        assert_eq!(super::streak_ending(today, &[day(26), day(27), day(30)]), 1);
+        assert_eq!(super::streak_ending(today, &[day(27), day(28)]), 0);
+    }
+
     use super::*;
     use rusqlite::{params, Connection};
 
