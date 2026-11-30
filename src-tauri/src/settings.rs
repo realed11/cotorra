@@ -8,8 +8,9 @@ use std::fmt;
 use tauri::AppHandle;
 use tauri_plugin_store::StoreExt;
 
-pub const APPLE_INTELLIGENCE_PROVIDER_ID: &str = "apple_intelligence";
-pub const APPLE_INTELLIGENCE_DEFAULT_MODEL_ID: &str = "Apple Intelligence";
+/// The post-processing provider that ran on Apple's system model. It is gone;
+/// a store that still lists it is cleaned on load.
+const RETIRED_APPLE_INTELLIGENCE_PROVIDER_ID: &str = "apple_intelligence";
 
 #[derive(Serialize, Debug, Clone, Copy, PartialEq, Eq, Type)]
 #[serde(rename_all = "lowercase")]
@@ -852,23 +853,6 @@ fn default_post_process_providers() -> Vec<PostProcessProvider> {
         },
     ];
 
-    // Note: We always include Apple Intelligence on macOS ARM64 without checking availability
-    // at startup. The availability check is deferred to when the user actually tries to use it
-    // (in actions.rs). This prevents crashes on macOS 26.x beta where accessing
-    // SystemLanguageModel.default during early app initialization causes SIGABRT.
-    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
-    {
-        providers.push(PostProcessProvider {
-            id: APPLE_INTELLIGENCE_PROVIDER_ID.to_string(),
-            label: "Apple Intelligence".to_string(),
-            base_url: "apple-intelligence://local".to_string(),
-            allow_base_url_edit: false,
-            models_endpoint: None,
-            supports_structured_output: true,
-            api_format: PostProcessApiFormat::OpenAi,
-        });
-    }
-
     // AWS Bedrock via Mantle (OpenAI-compatible endpoint)
     providers.push(PostProcessProvider {
         id: "bedrock_mantle".to_string(),
@@ -902,20 +886,10 @@ fn default_post_process_api_keys() -> SecretMap {
     SecretMap(map)
 }
 
-fn default_model_for_provider(provider_id: &str) -> String {
-    if provider_id == APPLE_INTELLIGENCE_PROVIDER_ID {
-        return APPLE_INTELLIGENCE_DEFAULT_MODEL_ID.to_string();
-    }
-    String::new()
-}
-
 fn default_post_process_models() -> HashMap<String, String> {
     let mut map = HashMap::new();
     for provider in default_post_process_providers() {
-        map.insert(
-            provider.id.clone(),
-            default_model_for_provider(&provider.id),
-        );
+        map.insert(provider.id.clone(), String::new());
     }
     map
 }
@@ -949,8 +923,24 @@ where
     }
 }
 
+/// Drops the retired Apple Intelligence provider from a stored store, and
+/// moves a user who had it selected to the default provider.
+fn drop_retired_post_process_providers(settings: &mut AppSettings) -> bool {
+    let retired = RETIRED_APPLE_INTELLIGENCE_PROVIDER_ID;
+    let before = settings.post_process_providers.len();
+    settings.post_process_providers.retain(|p| p.id != retired);
+    let mut changed = settings.post_process_providers.len() != before;
+    changed |= settings.post_process_api_keys.remove(retired).is_some();
+    changed |= settings.post_process_models.remove(retired).is_some();
+    if settings.post_process_provider_id == retired {
+        settings.post_process_provider_id = default_post_process_provider_id();
+        changed = true;
+    }
+    changed
+}
+
 fn ensure_post_process_defaults(settings: &mut AppSettings) -> bool {
-    let mut changed = false;
+    let mut changed = drop_retired_post_process_providers(settings);
     for provider in default_post_process_providers() {
         // Use match to do a single lookup - either sync existing or add new
         match settings
@@ -996,20 +986,11 @@ fn ensure_post_process_defaults(settings: &mut AppSettings) -> bool {
             changed = true;
         }
 
-        let default_model = default_model_for_provider(&provider.id);
-        match settings.post_process_models.get_mut(&provider.id) {
-            Some(existing) => {
-                if existing.is_empty() && !default_model.is_empty() {
-                    *existing = default_model.clone();
-                    changed = true;
-                }
-            }
-            None => {
-                settings
-                    .post_process_models
-                    .insert(provider.id.clone(), default_model);
-                changed = true;
-            }
+        if !settings.post_process_models.contains_key(&provider.id) {
+            settings
+                .post_process_models
+                .insert(provider.id.clone(), String::new());
+            changed = true;
         }
     }
 
@@ -1748,6 +1729,42 @@ mod tests {
         assert_eq!(salvaged.paste_delay_ms, default_paste_delay_ms());
         assert_eq!(salvaged.sound_theme, default_sound_theme());
         assert_eq!(salvaged.custom_words, vec!["handy".to_string()]);
+    }
+
+    #[test]
+    fn a_stored_apple_intelligence_provider_is_dropped() {
+        let mut settings = get_default_settings();
+        settings.post_process_providers.push(PostProcessProvider {
+            id: "apple_intelligence".to_string(),
+            label: "Apple Intelligence".to_string(),
+            base_url: "apple-intelligence://local".to_string(),
+            allow_base_url_edit: false,
+            models_endpoint: None,
+            supports_structured_output: true,
+            api_format: PostProcessApiFormat::OpenAi,
+        });
+        settings
+            .post_process_api_keys
+            .insert("apple_intelligence".to_string(), String::new());
+        settings.post_process_models.insert(
+            "apple_intelligence".to_string(),
+            "Apple Intelligence".to_string(),
+        );
+        settings.post_process_provider_id = "apple_intelligence".to_string();
+
+        assert!(ensure_post_process_defaults(&mut settings));
+        assert!(settings
+            .post_process_provider("apple_intelligence")
+            .is_none());
+        assert!(!settings
+            .post_process_api_keys
+            .contains_key("apple_intelligence"));
+        assert!(!settings
+            .post_process_models
+            .contains_key("apple_intelligence"));
+        assert_eq!(settings.post_process_provider_id, "openai");
+        // Converges: a second load changes nothing.
+        assert!(!ensure_post_process_defaults(&mut settings));
     }
 
     #[test]
