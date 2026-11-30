@@ -75,9 +75,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             </nav>
             <div className="min-w-0 flex-1 overflow-y-auto">
               <div
-                className={`flex flex-col items-center gap-4 p-5 pt-12 ${section === "models" ? "h-full" : ""}`}
+                className={`flex flex-col gap-5 px-7 pb-7 pt-6 ${section === "models" ? "h-full" : ""}`}
               >
-                {renderSettings(section)}
+                <h1 className="text-[18px] font-semibold tracking-tight">
+                  {t(SECTIONS_CONFIG[section].labelKey)}
+                </h1>
+                <div className="flex min-h-0 flex-1 flex-col items-center gap-4">
+                  {renderSettings(section)}
+                </div>
               </div>
             </div>
             <button
