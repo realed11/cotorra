@@ -12,11 +12,14 @@ import { Button } from "../ui/Button";
 import { Radio } from "../ui/Radio";
 import { Spinner } from "../ui/Spinner";
 import { TextLink } from "../ui/TextLink";
-import { DoneMark } from "../shared/DoneMark";
-import { ProgressRing } from "../shared/ProgressRing";
-import { Tag } from "../shared/Tag";
-import { OnboardingShell, ScreenHeader, ScreenMain } from "./OnboardingShell";
-import { useDownloadWords } from "./DownloadStatus";
+import {
+  Done,
+  MainButton,
+  OnboardingShell,
+  Step,
+  StepActions,
+} from "./OnboardingShell";
+import { useDownloadWords } from "./useDownloadWords";
 import { useModelStore } from "../../stores/modelStore";
 import { BYTES_PER_MB, formatModelSize } from "../../lib/utils/format";
 import { commands } from "@/bindings";
@@ -260,63 +263,53 @@ const ModelMigration: React.FC<ModelMigrationProps> = ({
   const migrating = phase === "migrating";
   const working = migrating && (downloading || !targetFailed);
 
+  const chooseAnother = (
+    <MainButton onClick={onChooseAnother}>
+      {t("onboarding.migration.chooseAnother")}
+    </MainButton>
+  );
   const primary =
     phase === "choose" ? (
       noWayForward ? (
-        <Button variant="primary" size="lg" onClick={onChooseAnother}>
-          {t("onboarding.migration.chooseAnother")}
-        </Button>
+        chooseAnother
       ) : (
-        <Button variant="primary" size="lg" onClick={handleStart}>
+        <MainButton onClick={handleStart}>
           {toDownload.length > 0
             ? t("onboarding.migration.download", {
                 size: formatModelSize(downloadMb),
               })
             : t("onboarding.migration.continue")}
-        </Button>
+        </MainButton>
       )
     ) : targetFailed && !downloading ? (
-      <Button variant="primary" size="lg" onClick={onChooseAnother}>
-        {t("onboarding.migration.chooseAnother")}
-      </Button>
+      chooseAnother
     ) : undefined;
 
   const hint = working ? (
-    <span className="inline-flex items-center gap-[8px]" aria-live="polite">
+    <span className="inline-flex items-center gap-2" aria-live="polite">
       <Spinner />
       {loadingTarget &&
         t("modelSelector.loading", { modelName: target.replacement.name })}
       {timeLeft && (
         <span className="tabular-nums">
-          {t("onboarding.download.timeLeft", { time: timeLeft })}
+          {t("onboarding.migration.timeLeft", { time: timeLeft })}
         </span>
       )}
       {rate > 0 && <span className="tabular-nums">{words.speed(rate)}</span>}
     </span>
+  ) : phase === "choose" && !noWayForward ? (
+    <TextLink onClick={onChooseAnother}>
+      {t("onboarding.migration.chooseAnother")}
+    </TextLink>
   ) : undefined;
 
   return (
-    <OnboardingShell
-      left={
-        phase === "choose" && !noWayForward ? (
-          <TextLink onClick={onChooseAnother}>
-            {t("onboarding.migration.chooseAnother")}
-          </TextLink>
-        ) : undefined
-      }
-      hint={hint}
-      primary={primary}
-    >
-      <ScreenMain
-        layout="top"
-        header={
-          <ScreenHeader
-            title={t("onboarding.migration.title")}
-            sub={t("onboarding.migration.description")}
-          />
-        }
+    <OnboardingShell>
+      <Step
+        title={t("onboarding.migration.title")}
+        sub={t("onboarding.migration.description")}
       >
-        <ul className="mb-0 flex min-h-0 w-full flex-col overflow-y-auto rounded-panel border-[1.5px] border-line-strong px-[22px] py-[4px] text-start">
+        <ul className="max-h-[288px] overflow-y-auto border-y border-line text-start">
           {rows.map((pair) => (
             <MigrationRow
               key={pair.retired.id}
@@ -330,7 +323,8 @@ const ModelMigration: React.FC<ModelMigrationProps> = ({
             />
           ))}
         </ul>
-      </ScreenMain>
+        <StepActions hint={hint}>{primary}</StepActions>
+      </Step>
     </OnboardingShell>
   );
 };
@@ -366,9 +360,11 @@ const MigrationRow: React.FC<MigrationRowProps> = ({
     if (state === "failed") {
       return (
         <>
-          <span className="text-error">{t("onboarding.migration.failed")}</span>
+          <span className="text-warning">
+            {t("onboarding.migration.failed")}
+          </span>
           <Button
-            variant="outline"
+            variant="secondary"
             size="sm"
             onClick={(e) => {
               e.stopPropagation();
@@ -382,18 +378,13 @@ const MigrationRow: React.FC<MigrationRowProps> = ({
     }
     // Already-downloaded picks are as good as ready before anything starts.
     if (state === "ready" || (chosen && replacement.is_downloaded)) {
-      return (
-        <span role="img" aria-label={t("modelSelector.modelReady")}>
-          <DoneMark />
-        </span>
-      );
+      return <Done>{t("onboarding.download.ready")}</Done>;
     }
     if (typeof state === "number") {
       return (
-        <>
-          <span className="tabular-nums">{Math.round(state)}%</span>
-          <ProgressRing value={state / 100} size={22} />
-        </>
+        <span className="font-medium tabular-nums text-ink-2">
+          {t("onboarding.download.percent", { percent: Math.round(state) })}
+        </span>
       );
     }
     return (
@@ -415,7 +406,7 @@ const MigrationRow: React.FC<MigrationRowProps> = ({
           onToggle(retired.id);
         }
       }}
-      className={`flex items-center gap-[14px] py-[14px] [&+&]:border-t [&+&]:border-line ${
+      className={`flex min-h-[68px] items-center gap-4 border-t border-line py-3.5 first:border-t-0 ${
         toggleable ? "cursor-pointer" : ""
       }`}
     >
@@ -423,17 +414,14 @@ const MigrationRow: React.FC<MigrationRowProps> = ({
         <Radio checked={chosen} className={toggleable ? "" : "opacity-55"} />
       )}
       <div className="min-w-0 flex-1">
-        <p className="m-0 truncate font-display text-row font-[650] leading-[1.3]">
+        <p className="truncate text-[14.5px] font-semibold">
           {replacement.name}
         </p>
-        <div className="flex items-center gap-[8px] text-small text-ink-2">
-          <span className="truncate">
-            {t("onboarding.migration.replaces", { name: retired.name })}
-          </span>
-          <Tag>{t("onboarding.migration.oldFormat")}</Tag>
-        </div>
+        <p className="mt-0.5 truncate text-[13.5px] leading-snug text-ink-2">
+          {t("onboarding.migration.replaces", { name: retired.name })}
+        </p>
       </div>
-      <div className="flex shrink-0 items-center gap-[8px] text-label text-ink-3">
+      <div className="flex shrink-0 items-center gap-2 text-[13.5px] text-ink-3">
         {status()}
       </div>
     </li>

@@ -1,179 +1,250 @@
-import React from "react";
+import { ArrowLeft01Icon, Tick02Icon } from "@hugeicons/core-free-icons";
+import {
+  AnimatePresence,
+  motion,
+  useIsPresent,
+  useReducedMotion,
+} from "motion/react";
+import React, { createContext, useContext, useState } from "react";
+import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
+import { Button } from "../ui/Button";
+import { Icon, type IconSvgElement } from "../ui/Icon";
+
+// The spring Home's hero swaps its words on: short, with no bounce to speak of.
+const SPRING = { type: "spring", stiffness: 420, damping: 34 } as const;
+// How far a screen travels as it comes and goes.
+const SHIFT = 28;
+
+/** Where the screen in view puts its button: the frame's, so it stays still
+ *  while the screens move. */
+const ActionsSlot = createContext<HTMLElement | null>(null);
 
 interface OnboardingShellProps {
-  /** Where this screen is in the flow; no dashes on a standalone screen. */
+  /** Where this screen is in the flow; none on a screen that stands alone. */
   progress?: { index: number; count: number };
-  /** Top right: Welcome's menu language. */
-  pill?: React.ReactNode;
-  children: React.ReactNode;
-  /** The footer's left slot; replaces Back. */
-  left?: React.ReactNode;
   onBack?: () => void;
-  hint?: React.ReactNode;
-  /** Warnings read as warnings, not hints. */
-  hintTone?: "quiet" | "warning";
-  primary?: React.ReactNode;
+  /** Names the screen in view: a new key slides the next one in. */
+  screen?: string;
+  /** 1 going on, -1 going back: the side the next screen comes from. */
+  direction?: 1 | -1;
+  children: React.ReactNode;
 }
 
-/** Frame for every onboarding screen: progress dashes, screen, footer. */
+/** The first-run frame: a plain page with the way back and the progress at
+ *  the top, one screen in the middle and its button at the bottom. Only the
+ *  screen moves between steps. */
 export const OnboardingShell: React.FC<OnboardingShellProps> = ({
   progress,
-  pill,
-  children,
-  left,
   onBack,
-  hint,
-  hintTone = "quiet",
-  primary,
+  screen = "only",
+  direction = 1,
+  children,
 }) => {
   const { t } = useTranslation();
+  const [slot, setSlot] = useState<HTMLElement | null>(null);
+  const still = useReducedMotion();
+  const shift = still ? 0 : SHIFT;
+  const blur = still ? "blur(0px)" : "blur(6px)";
+
   return (
     <div
       data-onboarding=""
-      className="h-screen w-full flex overflow-hidden bg-background select-none cursor-default"
+      className="flex h-screen cursor-default select-none flex-col overflow-hidden bg-background text-text"
     >
-      {/* Disabled buttons go neutral so the only pink one is the next step.
-          The column is capped so a long row truncates instead of widening. */}
-      <div className="relative m-auto grid h-[600px] w-[720px] shrink-0 grid-cols-[minmax(0,1fr)] grid-rows-[48px_1fr_76px] font-ui text-body leading-[1.6] text-text antialiased [&_button:disabled]:border-line [&_button:disabled]:bg-wash [&_button:disabled]:text-ink-3 [&_button:disabled]:opacity-100">
-        <div className="relative flex items-center justify-between ps-[28px] pe-[20px]">
-          {progress ? (
-            <div
-              className="flex gap-[6px]"
-              role="img"
-              aria-label={t("onboarding.shell.progress", {
-                step: progress.index + 1,
-                count: progress.count,
-              })}
-            >
-              {Array.from({ length: progress.count }, (_, i) => (
-                <i
-                  key={i}
-                  className={`h-[4px] rounded-[2px] transition-[width,background-color] duration-300 ease-glide ${
-                    i === progress.index
-                      ? "w-[28px] bg-background-ui"
-                      : i < progress.index
-                        ? "w-[14px] bg-ink-3"
-                        : "w-[14px] bg-line"
-                  }`}
-                />
-              ))}
-            </div>
-          ) : (
-            <span />
-          )}
-          {pill}
-        </div>
-        <div className="min-h-0">{children}</div>
-        <div className="flex items-center justify-between gap-[16px] px-[28px] pb-[4px]">
-          {left ??
-            (onBack ? (
-              <button
-                type="button"
-                onClick={onBack}
-                className="-ms-[12px] cursor-pointer rounded-lg border border-transparent px-[12px] py-[7.5px] text-body font-medium text-ink-2 transition-colors hover:bg-wash hover:text-text focus:outline-none focus-visible:ring-1 focus-visible:ring-logo-primary"
-              >
-                {t("onboarding.shell.back")}
-              </button>
-            ) : (
-              <span />
-            ))}
-          <div
-            className={`ms-auto min-w-0 text-small ${hintTone === "warning" ? "text-warning" : "text-ink-3"}`}
+      {/* Under the title bar's strip, clear of the window's buttons. */}
+      <header className="relative flex h-[84px] shrink-0 items-end justify-center pb-3">
+        {onBack && (
+          <button
+            type="button"
+            onClick={onBack}
+            aria-label={t("onboarding.shell.back")}
+            className="absolute bottom-1 start-5 grid size-8 place-items-center rounded-full text-ink-3 transition-[background-color,color,transform] duration-150 hover:bg-wash hover:text-text active:scale-[0.94]"
           >
-            {hint}
+            <Icon icon={ArrowLeft01Icon} size={18} strokeWidth={1.8} />
+          </button>
+        )}
+        {progress && (
+          <div
+            className="flex gap-1.5"
+            role="img"
+            aria-label={t("onboarding.shell.progress", {
+              step: progress.index + 1,
+              count: progress.count,
+            })}
+          >
+            {Array.from({ length: progress.count }, (_, i) => (
+              <i
+                key={i}
+                className={`h-1.5 rounded-full transition-[width,background-color] duration-300 ease-[cubic-bezier(0.23,1,0.32,1)] ${
+                  i === progress.index
+                    ? "w-5 bg-primary"
+                    : i < progress.index
+                      ? "w-1.5 bg-primary/40"
+                      : "w-1.5 bg-line-strong"
+                }`}
+              />
+            ))}
           </div>
-          {primary}
-        </div>
-      </div>
+        )}
+      </header>
+
+      <ActionsSlot.Provider value={slot}>
+        <main className="relative min-h-0 flex-1">
+          <AnimatePresence initial={false} custom={direction}>
+            <motion.div
+              key={screen}
+              custom={direction}
+              variants={{
+                enter: (from: number) => ({
+                  opacity: 0,
+                  x: from * shift,
+                  filter: blur,
+                }),
+                shown: {
+                  opacity: 1,
+                  x: 0,
+                  filter: "blur(0px)",
+                  transition: {
+                    ...SPRING,
+                    opacity: { duration: 0.2, ease: "easeOut" },
+                    filter: { duration: 0.22, ease: "easeOut" },
+                  },
+                },
+                // Gone quickly, so two screens never read at once.
+                exit: (from: number) => ({
+                  opacity: 0,
+                  x: from * -shift,
+                  filter: blur,
+                  transition: {
+                    ...SPRING,
+                    opacity: { duration: 0.12, ease: "easeOut" },
+                    filter: { duration: 0.12, ease: "easeOut" },
+                  },
+                }),
+              }}
+              initial="enter"
+              animate="shown"
+              exit="exit"
+              className="absolute inset-0 flex flex-col items-center justify-center px-8"
+            >
+              {children}
+            </motion.div>
+          </AnimatePresence>
+        </main>
+      </ActionsSlot.Provider>
+
+      <footer
+        ref={setSlot}
+        className="flex h-[132px] shrink-0 flex-col items-center gap-3 pt-2"
+      />
     </div>
   );
 };
 
-/** Horizontal alignment; text is always centred. */
-const ALIGN = {
-  center: "items-center",
-  stretch: "items-stretch",
-} as const;
-
-/** Gap between header and content, per layout. */
-const GAP = {
-  center: "min-h-lead max-h-lead-max flex-[1_1_0]",
-  top: "h-lead flex-none",
-} as const;
-
-/** A screen's main block: header, gap, content. */
-export const ScreenMain = React.forwardRef<
-  HTMLDivElement,
-  React.HTMLAttributes<HTMLDivElement> & {
-    align?: keyof typeof ALIGN;
-    /** Usually a ScreenHeader. */
-    header?: React.ReactNode;
-    /** "center" centres everything; "top" pins the header and content fills. */
-    layout?: keyof typeof GAP;
-  }
->(
-  (
-    {
-      children,
-      align = "center",
-      header,
-      layout = "center",
-      className = "",
-      ...rest
-    },
-    ref,
-  ) => (
-    <div
-      ref={ref}
-      {...rest}
-      className={`flex h-full min-h-0 min-w-0 flex-col ${layout === "center" ? "justify-center-safe" : ""} text-center px-gutter ${className}`}
-    >
-      {header}
-      {header && <div aria-hidden="true" className={GAP[layout]} />}
-      <div
-        className={`flex min-h-0 w-full flex-col ${layout === "top" ? "flex-1" : ""} ${ALIGN[align]}`}
-      >
-        {children}
-      </div>
-    </div>
-  ),
-);
-ScreenMain.displayName = "ScreenMain";
-
-/** A screen's title and subtitle; pass as ScreenMain's header. */
-export const ScreenHeader: React.FC<{
+/** A screen: what it is about in a line or two, then its content, in one
+ *  narrow column. */
+export const Step: React.FC<{
+  /** Over the title: the app's mark, or a word on coming back. */
+  above?: React.ReactNode;
   title: React.ReactNode;
   sub?: React.ReactNode;
-  subClassName?: string;
-  /** Note above the title, out of flow so it doesn't push the title down. */
-  above?: React.ReactNode;
-}> = ({ title, sub, subClassName, above }) => (
-  <div className="relative w-full flex-none">
-    {above && (
-      <div className="absolute inset-x-0 bottom-full mb-[12px]">{above}</div>
+  children?: React.ReactNode;
+}> = ({ above, title, sub, children }) => {
+  // A screen on its way out takes no clicks.
+  const present = useIsPresent();
+  return (
+    <div
+      className={`flex w-full max-w-[560px] flex-col items-center text-center ${present ? "" : "pointer-events-none"}`}
+    >
+      {above}
+      <h1 className="text-balance text-[28px] font-semibold leading-[1.2] tracking-[-0.02em]">
+        {title}
+      </h1>
+      {sub && (
+        <p className="mt-2.5 max-w-[440px] text-pretty text-[15px] leading-[1.55] text-ink-2">
+          {sub}
+        </p>
+      )}
+      {children && <div className="mt-9 w-full">{children}</div>}
+    </div>
+  );
+};
+
+/** The screen's button, and one quiet line under it. Drawn in the frame, and
+ *  only by the screen in view. */
+export const StepActions: React.FC<{
+  children: React.ReactNode;
+  hint?: React.ReactNode;
+}> = ({ children, hint }) => {
+  const slot = useContext(ActionsSlot);
+  const present = useIsPresent();
+  if (!slot || !present) return null;
+  return createPortal(
+    <>
+      <div className="flex items-center gap-2">{children}</div>
+      {hint && (
+        <div className="max-w-[440px] text-center text-[13px] leading-snug text-ink-3">
+          {hint}
+        </div>
+      )}
+    </>,
+    slot,
+  );
+};
+
+/** The screen's one button. Green only when it is the thing to press: while
+ *  it waits on something else on the screen it goes quiet. */
+export const MainButton: React.FC<
+  React.ButtonHTMLAttributes<HTMLButtonElement> & { quiet?: boolean }
+> = ({ quiet = false, disabled, className = "", ...props }) => (
+  <Button
+    variant={quiet || disabled ? "secondary" : "primary"}
+    size="lg"
+    disabled={disabled}
+    className={`min-w-[200px] !py-2.5 ${className}`}
+    {...props}
+  />
+);
+
+/** One thing to set up, on a line of its own: what it is, why, and its
+ *  control or state at the far end. Lines are parted by hairlines. */
+export const Row: React.FC<{
+  icon: IconSvgElement;
+  title: React.ReactNode;
+  detail?: React.ReactNode;
+  children?: React.ReactNode;
+}> = ({ icon, title, detail, children }) => (
+  <div className="flex min-h-[68px] items-center gap-4 border-t border-line py-3.5 text-start first:border-t-0">
+    <Icon icon={icon} size={20} className="shrink-0 text-ink-3" />
+    <div className="min-w-0 flex-1">
+      <div className="text-[14.5px] font-semibold">{title}</div>
+      {detail && (
+        <div className="mt-0.5 text-pretty text-[13.5px] leading-snug text-ink-2">
+          {detail}
+        </div>
+      )}
+    </div>
+    {children && (
+      <div className="flex shrink-0 items-center gap-2">{children}</div>
     )}
-    <ScreenTitle>{title}</ScreenTitle>
-    {sub && <ScreenSub className={subClassName}>{sub}</ScreenSub>}
   </div>
 );
 
-export const ScreenTitle: React.FC<{
-  children: React.ReactNode;
-  className?: string;
-}> = ({ children, className = "" }) => (
-  <h1
-    className={`m-0 font-display leading-[1.15] tracking-[-0.015em] text-balance text-title font-[650] ${className}`}
-  >
-    {children}
-  </h1>
+/** The rows of a screen, between two hairlines. */
+export const Rows: React.FC<{ children: React.ReactNode }> = ({ children }) => (
+  <div className="border-y border-line">{children}</div>
 );
 
-export const ScreenSub: React.FC<{
-  children: React.ReactNode;
-  className?: string;
-}> = ({ children, className = "" }) => (
-  <p className={`mt-[4px] mb-0 text-ink-2 text-pretty ${className}`}>
+/** Granted, downloaded, done: a tick and a word, in green. */
+export const Done: React.FC<{ children: React.ReactNode }> = ({ children }) => (
+  <motion.span
+    initial={{ opacity: 0, scale: 0.9 }}
+    animate={{ opacity: 1, scale: 1 }}
+    transition={SPRING}
+    className="inline-flex items-center gap-1.5 text-[13.5px] font-semibold text-primary"
+  >
+    <Icon icon={Tick02Icon} size={16} strokeWidth={2.2} />
     {children}
-  </p>
+  </motion.span>
 );

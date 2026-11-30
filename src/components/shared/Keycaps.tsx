@@ -1,131 +1,82 @@
 import React from "react";
-import {
-  bindingKeys,
-  isOnlyModifiers,
-  keycapLabel,
-  keycapLabels,
-  type OSType,
-} from "@/lib/utils/keyboard";
-
-interface KeycapsProps {
-  /** The binding to draw, e.g. "option+space". */
-  binding: string;
-  osType: OSType;
-  /** sm: standalone; screen: Demo's drawn screen; line: inline in body text. */
-  size?: "sm" | "screen" | "line";
-  /** Draw every key as held down. */
-  pressed?: boolean;
-  /** A combination still being captured: dashed, no drop. */
-  partial?: boolean;
-  /** Raise the keys on hover/focus of a parent `group/keycaps` control. */
-  lift?: boolean;
-  className?: string;
-}
+import { useTranslation } from "react-i18next";
+import { bindingKeys, keycapLabel, keycapLabels } from "@/lib/utils/keyboard";
 
 const SIZES = {
-  sm: "h-[30px] min-w-[30px] px-[9px] rounded-[7px] text-small",
-  screen: "h-[24px] min-w-[24px] px-[7px] rounded-[6px] text-[11px]",
-  line: "h-[25px] min-w-[25px] px-[7px] rounded-[6px] text-[13px]",
+  /** In a line of text. */
+  line: "h-[24px] min-w-[24px] rounded-[7px] px-[7px] text-[13px]",
+  /** In a screen's title, as on Home's first line. */
+  title: "h-[38px] min-w-[38px] rounded-[10px] px-3 text-[21px]",
 };
 
-/** A shortcut binding drawn as physical keycaps. */
-export const Keycaps: React.FC<KeycapsProps> = ({
+type Size = keyof typeof SIZES;
+
+// "fn" is printed small on the key; in a sentence it reads better as a name.
+const printed = (label: string) =>
+  label === "fn" ? "Fn" : label.charAt(0).toUpperCase() + label.slice(1);
+
+/** A binding ("fn", "option+space") drawn as keys, in the mint of Home's. */
+export const Keycaps: React.FC<{
+  binding: string;
+  size?: Size;
+  /** Drawn held down. */
+  pressed?: boolean;
+  /** Still being captured: outlined, not filled. */
+  partial?: boolean;
+  className?: string;
+}> = ({
   binding,
-  osType,
-  size = "sm",
+  size = "line",
   pressed = false,
   partial = false,
-  lift = false,
   className = "",
 }) => {
-  const labels = keycapLabels(binding, osType);
-  const state = pressed
-    ? "translate-y-[3px] shadow-none bg-plum text-background border-plum"
-    : partial
-      ? "translate-y-[3px] shadow-none border-dashed bg-background text-plum border-plum"
-      : `shadow-[0_3px_0_0_var(--color-plum)] bg-background text-plum border-plum ${
-          lift
-            ? "group-hover/keycaps:-translate-y-[2px] group-hover/keycaps:shadow-[0_5px_0_0_var(--color-plum)] group-focus-visible/keycaps:-translate-y-[2px] group-focus-visible/keycaps:shadow-[0_5px_0_0_var(--color-plum)]"
-            : ""
-        }`;
-
+  const { t } = useTranslation();
+  // A key bound by its side ("option_right") says which: ⌥ alone is two keys.
+  const sides = bindingKeys(binding).map(
+    (key) => /_(left|right)$/.exec(key.trim())?.[1],
+  );
+  const state = partial
+    ? "border border-dashed border-line-strong text-ink-2"
+    : pressed
+      ? "translate-y-px bg-primary text-primary-ink"
+      : "bg-gradient-to-b from-mint to-[color-mix(in_srgb,var(--color-mint)_70%,var(--color-primary))] text-mint-ink shadow-[inset_0_-1.5px_0_rgb(13_107_69/0.12)]";
   return (
     <span
-      className={`inline-flex items-center gap-[4px] align-middle ${className}`}
+      className={`inline-flex items-center gap-1 align-middle ${className}`}
       role="img"
-      aria-label={keycapLabel(binding, osType)}
+      aria-label={keycapLabel(binding, "macos")}
     >
-      {labels.map((label, i) => (
-        <span
+      {keycapLabels(binding, "macos").map((label, i) => (
+        <kbd
           key={i}
           aria-hidden="true"
-          className={`relative inline-flex items-center justify-center border font-display font-semibold leading-none select-none transition-[transform,box-shadow,background-color] duration-[70ms] ease-out ${SIZES[size]} ${state}`}
+          className={`inline-flex select-none items-center justify-center font-sans font-semibold leading-none transition-[transform,background-color,color] duration-100 ease-out ${SIZES[size]} ${state}`}
         >
-          {label}
-        </span>
+          {sides[i]
+            ? t(`onboarding.key.side.${sides[i]}`, { key: printed(label) })
+            : printed(label)}
+        </kbd>
       ))}
     </span>
   );
 };
 
-const SLOT_SIZES = {
-  sm: "h-[30px] min-w-[88px] px-[9px] rounded-[7px] text-small",
-  line: "h-[25px] min-w-[64px] px-[8px] rounded-[6px] text-[13px]",
-};
-
-/** Placeholder key shown while a shortcut is being captured. */
-export const KeySlot: React.FC<
-  React.HTMLAttributes<HTMLSpanElement> & { size?: "sm" | "line" }
-> = ({ size = "sm", className = "", children, ...rest }) => (
-  <span
-    aria-hidden={children ? undefined : true}
-    {...rest}
-    className={`inline-flex translate-y-[3px] items-center justify-center whitespace-nowrap border border-dashed border-plum-pick font-display font-semibold leading-none text-ink-2 animate-key-slot motion-reduce:animate-none ${SLOT_SIZES[size]} ${className}`}
-  >
-    {children}
-  </span>
-);
-
-/** The instruction while capturing: modifiers alone still need a key. */
-export const captureHintKey = (partial: string) =>
-  isOnlyModifiers(bindingKeys(partial))
-    ? "onboarding.demo.addKey"
-    : "onboarding.demo.pressKeys";
-
-/** While capturing: the keys pressed so far, dashed, or an empty slot before any. */
+/** While a new key is captured: what is held so far, or an empty slot that
+ *  says what to do. */
 export const CapturedKeys: React.FC<{
   partial: string;
-  osType: OSType;
-  size?: "sm" | "line";
-  /** On the keys and the slot alike. */
-  className?: string;
-  keysClassName?: string;
-  slotClassName?: string;
-  /** Words in the empty slot, announced. */
-  slotLabel?: string;
-}> = ({
-  partial,
-  osType,
-  size = "sm",
-  className = "",
-  keysClassName = "",
-  slotClassName = "",
-  slotLabel,
-}) =>
+  size?: Size;
+  /** The words in the empty slot. */
+  prompt: string;
+}> = ({ partial, size = "line", prompt }) =>
   bindingKeys(partial).length ? (
-    <Keycaps
-      binding={partial}
-      osType={osType}
-      size={size}
-      partial
-      className={`${className} ${keysClassName}`}
-    />
+    <Keycaps binding={partial} size={size} partial />
   ) : (
-    <KeySlot
-      size={size}
-      role={slotLabel ? "status" : undefined}
-      className={`${className} ${slotClassName}`}
+    <span
+      role="status"
+      className={`inline-flex items-center justify-center whitespace-nowrap border border-dashed border-line-strong font-medium text-ink-3 ${SIZES[size]} ${size === "title" ? "!text-[15px]" : ""}`}
     >
-      {slotLabel}
-    </KeySlot>
+      {prompt}
+    </span>
   );
