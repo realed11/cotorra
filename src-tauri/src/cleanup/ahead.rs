@@ -52,6 +52,7 @@ struct OwnedInput {
     tone: Option<CleanupTone>,
     vocabulary: Vec<String>,
     before: Option<String>,
+    names: Vec<String>,
 }
 
 impl OwnedInput {
@@ -64,6 +65,7 @@ impl OwnedInput {
             tone: input.tone,
             vocabulary: input.vocabulary.to_vec(),
             before: input.before.map(str::to_string),
+            names: input.names.to_vec(),
         }
     }
 
@@ -76,6 +78,7 @@ impl OwnedInput {
             tone: self.tone,
             vocabulary: &self.vocabulary,
             before: self.before.as_deref(),
+            names: &self.names,
         }
     }
 }
@@ -173,7 +176,7 @@ impl WorkAhead {
             &settings.custom_words,
         );
         let pieces = split::pieces(&spoken);
-        let vocabularies = piece_vocabularies(&pieces, input.vocabulary);
+        let vocabularies = piece_vocabularies(&pieces, &input);
         let mut inputs = piece_inputs(&input, &pieces, &vocabularies);
         inputs.retain(|piece| guard::skip_reason(piece.text).is_none());
 

@@ -1037,7 +1037,7 @@
     },
     "context": {
       "label": "Usar el contexto de la app",
-      "description": "Deja que Cotorra sepa en qué app dictas y el texto anterior al cursor, para ajustar el tono, los espacios y las mayúsculas. Los campos de contraseña nunca se leen."
+      "description": "Deja que Cotorra sepa en qué app dictas, el texto alrededor del cursor y los nombres que hay en él y en el portapapeles, para ajustar el tono, los espacios y cómo se escriben los nombres. Nada sale de tu Mac y los campos de contraseña nunca se leen."
     },
     "learn": {
       "label": "Aprender palabras de mis correcciones",
@@ -1059,6 +1059,12 @@
       "delete": "Eliminar {{model}}",
       "downloadFailed": "No se pudo descargar {{model}}",
       "deleteFailed": "No se pudo eliminar {{model}}"
+    },
+    "excluded": {
+      "title": "Apps que nunca se leen",
+      "description": "Cotorra no lee nada de estas apps, solo su nombre. Los gestores de contraseñas nunca se leen.",
+      "add": "Añadir una app",
+      "remove": "Volver a leer {{app}}"
     }
   },
   "style": {

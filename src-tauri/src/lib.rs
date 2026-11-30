@@ -797,6 +797,8 @@ pub fn run(cli_args: CliArgs) {
             commands::cleanup::change_cleanup_enabled_setting,
             commands::cleanup::change_cleanup_model_setting,
             commands::cleanup::change_cleanup_use_context_setting,
+            commands::cleanup::change_context_excluded_apps_setting,
+            commands::cleanup::get_running_apps,
             commands::cleanup::change_learn_from_corrections_setting,
             commands::cleanup::change_cleanup_tone_setting,
         ])

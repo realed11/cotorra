@@ -51,6 +51,10 @@ pub struct PromptInput<'a> {
     pub vocabulary: &'a [String],
     /// Text already written before the cursor.
     pub before: Option<&'a str>,
+    /// Names seen around the cursor (`DictationContext::names`). Never
+    /// written into the prompt as they are: `cleanup::piece_inputs` adds
+    /// the ones a piece may have said to its vocabulary.
+    pub names: &'a [String],
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -235,6 +239,7 @@ pub fn chat_prefix() -> Vec<ChatMessage> {
             tone: example.tone,
             vocabulary: &vocabulary,
             before: example.before,
+            names: &[],
         };
         messages.push(ChatMessage {
             role: "user",
@@ -318,6 +323,7 @@ mod tests {
             tone: Some(CleanupTone::Casual),
             vocabulary: &vocabulary,
             before: Some("Creo que"),
+            names: &[],
         });
         assert_eq!(
             turn,
@@ -469,6 +475,7 @@ mod tests {
             tone: Some(CleanupTone::VeryCasual),
             vocabulary: &vocabulary,
             before: Some("Vale.\nCreo que"),
+            names: &[],
         });
         assert_eq!(
             prompt,
