@@ -51,6 +51,9 @@ pub enum NoticeCode {
     PostProcessFailed,
     FileTranscriptionFailed,
     FilePostProcessFailed,
+    /// The local cleanup model could not run; the transcript was pasted as
+    /// it was heard.
+    CleanupFailed,
 }
 
 impl NoticeCode {
@@ -66,7 +69,9 @@ impl NoticeCode {
             | Self::ModelLoadFailed
             | Self::NoModelSelected
             | Self::FileTranscriptionFailed => NoticeLevel::Error,
-            Self::PostProcessFailed | Self::FilePostProcessFailed => NoticeLevel::Warning,
+            Self::PostProcessFailed | Self::FilePostProcessFailed | Self::CleanupFailed => {
+                NoticeLevel::Warning
+            }
         }
     }
 
@@ -85,6 +90,7 @@ impl NoticeCode {
             Self::PostProcessFailed => &strings.post_process_failed_title,
             Self::FileTranscriptionFailed => &strings.file_transcription_failed_title,
             Self::FilePostProcessFailed => &strings.file_post_process_failed_title,
+            Self::CleanupFailed => &strings.cleanup_failed_title,
         }
     }
 }

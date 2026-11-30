@@ -10,6 +10,7 @@ import type {
   ShortcutActivation,
   VadBackend,
   LanguageDetectionMode,
+  CleanupModelId,
 } from "@/bindings";
 import { commands } from "@/bindings";
 import { notify } from "@/stores/noticeStore";
@@ -218,6 +219,12 @@ const settingUpdaters: {
     commands.changeLanguageDetectionSetting(value as LanguageDetectionMode),
   language_detection_window_secs: (value) =>
     commands.changeLanguageDetectionWindowSetting(value as number),
+  cleanup_enabled: (value) =>
+    commands.changeCleanupEnabledSetting(value as boolean),
+  cleanup_model: (value) =>
+    commands.changeCleanupModelSetting(value as CleanupModelId),
+  cleanup_use_context: (value) =>
+    commands.changeCleanupUseContextSetting(value as boolean),
 };
 
 export const useSettingsStore = create<SettingsStore>()(

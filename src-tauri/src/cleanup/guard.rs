@@ -1,0 +1,736 @@
+//! What keeps the cleanup model from changing what was said.
+//!
+//! A small model sometimes answers a dictated question, obeys a dictated
+//! instruction, or says the text twice. [`skip_reason`] decides which
+//! transcripts never reach it, [`tidy`] removes harmless wrapping from its
+//! reply, and [`rejection`] refuses a reply that no longer reads as the
+//! transcript. A refused reply costs nothing: the raw transcript is pasted.
+
+use std::collections::HashSet;
+
+/// Dictations of up to this many words are pasted as they are: there is
+/// little to clean and a model is most likely to answer a short one.
+pub const SKIP_UP_TO_WORDS: usize = 3;
+
+/// Above this the prompt and the reply would not fit the server's context,
+/// and the reply could not arrive within the deadline anyway.
+pub const MAX_TRANSCRIPT_CHARS: usize = 4000;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SkipReason {
+    Blank,
+    TooShort,
+    TooLong,
+}
+
+/// Why `transcript` should be pasted without asking the model, if so.
+pub fn skip_reason(transcript: &str) -> Option<SkipReason> {
+    let words = transcript.split_whitespace().count();
+    if words == 0 {
+        Some(SkipReason::Blank)
+    } else if words <= SKIP_UP_TO_WORDS {
+        Some(SkipReason::TooShort)
+    } else if transcript.chars().count() > MAX_TRANSCRIPT_CHARS {
+        Some(SkipReason::TooLong)
+    } else {
+        None
+    }
+}
+
+/// Why a reply was refused.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Rejection {
+    /// Nothing was left once the reply was tidied.
+    Empty,
+    /// Far longer than what was said: an answer, or text made up.
+    TooLong,
+    /// Far shorter than what was said: a summary, or a cut reply.
+    TooShort,
+    /// Opens the way an assistant does ("Sure, here is...").
+    Preamble,
+    /// The transcript, twice.
+    Doubled,
+    /// Repeats part of the prompt: a tag, a context line, the closing rule.
+    EchoedPrompt,
+    /// Most of its words were never said.
+    Drift,
+}
+
+/// Removes what a model wraps a good reply in: a reasoning block, the
+/// transcript tags, invisible characters and quotes around the whole text.
+pub fn tidy(original: &str, reply: &str) -> String {
+    let reply = reply.replace(['\u{200B}', '\u{200C}', '\u{200D}', '\u{FEFF}'], "");
+    let mut text = strip_think_blocks(&reply);
+    for tag in ["<transcript>", "</transcript>"] {
+        text = text.replace(tag, "");
+    }
+    let text = text.trim();
+    strip_wrapping_quotes(original, text).trim().to_string()
+}
+
+fn strip_think_blocks(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(start) = rest.find("<think>") {
+        out.push_str(&rest[..start]);
+        match rest[start..].find("</think>") {
+            Some(end) => rest = &rest[start + end + "</think>".len()..],
+            // An unclosed block is reasoning that ran out of room.
+            None => return out,
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+const QUOTE_PAIRS: &[(char, char)] =
+    &[('"', '"'), ('\'', '\''), ('“', '”'), ('«', '»'), ('`', '`')];
+
+/// Drops quotes around the whole reply unless the speaker's text began with
+/// one, or the quotes close inside it.
+fn strip_wrapping_quotes<'a>(original: &str, text: &'a str) -> &'a str {
+    let (Some(first), Some(last)) = (text.chars().next(), text.chars().next_back()) else {
+        return text;
+    };
+    let wrapped = QUOTE_PAIRS
+        .iter()
+        .any(|&(open, close)| first == open && last == close);
+    if !wrapped || text.chars().count() < 2 {
+        return text;
+    }
+    if original.trim_start().starts_with(first) {
+        return text;
+    }
+    let inner = &text[first.len_utf8()..text.len() - last.len_utf8()];
+    // `"Yes," she said, "now."` is two quotations, not one wrapped reply.
+    if inner.contains(first) || inner.contains(last) {
+        return text;
+    }
+    inner
+}
+
+/// The fewest repeated words that count as the model copying the text before
+/// the cursor; one word alone ("I", "the") matches by chance.
+const REPEATED_BEFORE_MIN_WORDS: usize = 2;
+
+/// Drops the text before the cursor from the start of a reply. Asked to
+/// continue "I think the best option is", a model sometimes writes the whole
+/// sentence, and pasting that would say the opening twice. Words the speaker
+/// did dictate again are left alone.
+pub fn strip_repeated_before<'a>(before: &str, original: &str, cleaned: &'a str) -> &'a str {
+    let before_words = words(before);
+    let original_words = words(original);
+    // Each word of the reply with where it ends, to cut right after one.
+    let mut reply: Vec<(String, usize)> = Vec::new();
+    let mut start = None;
+    for (index, c) in cleaned.char_indices() {
+        if c.is_alphanumeric() {
+            start.get_or_insert(index);
+        } else if let Some(from) = start.take() {
+            reply.push((
+                cleaned[from..index].chars().flat_map(fold_char).collect(),
+                index,
+            ));
+        }
+    }
+    if let Some(from) = start {
+        reply.push((
+            cleaned[from..].chars().flat_map(fold_char).collect(),
+            cleaned.len(),
+        ));
+    }
+
+    // The longest tail of `before` that opens the reply, leaving at least one
+    // word of the reply itself.
+    let longest = before_words.len().min(reply.len().saturating_sub(1));
+    for count in (REPEATED_BEFORE_MIN_WORDS..=longest).rev() {
+        let tail = &before_words[before_words.len() - count..];
+        let repeated = reply[..count].iter().map(|(word, _)| word).eq(tail);
+        let dictated = original_words.len() >= count && original_words[..count] == *tail;
+        if repeated && !dictated {
+            let rest = &cleaned[reply[count - 1].1..];
+            return rest.trim_start_matches(|c: char| c.is_whitespace() || ",;:".contains(c));
+        }
+    }
+    cleaned
+}
+
+/// Lowercase words with accents folded, so "Cuánto" and "cuanto" compare
+/// equal and punctuation never counts.
+fn words(text: &str) -> Vec<String> {
+    text.split(|c: char| !c.is_alphanumeric())
+        .filter(|word| !word.is_empty())
+        .map(|word| word.chars().flat_map(fold_char).collect())
+        .collect()
+}
+
+fn fold_char(c: char) -> impl Iterator<Item = char> {
+    let folded = match c {
+        'á' | 'à' | 'ä' | 'â' | 'ã' | 'å' | 'Á' | 'À' | 'Ä' | 'Â' | 'Ã' | 'Å' => 'a',
+        'é' | 'è' | 'ë' | 'ê' | 'É' | 'È' | 'Ë' | 'Ê' => 'e',
+        'í' | 'ì' | 'ï' | 'î' | 'Í' | 'Ì' | 'Ï' | 'Î' => 'i',
+        'ó' | 'ò' | 'ö' | 'ô' | 'õ' | 'Ó' | 'Ò' | 'Ö' | 'Ô' | 'Õ' => 'o',
+        'ú' | 'ù' | 'ü' | 'û' | 'Ú' | 'Ù' | 'Ü' | 'Û' => 'u',
+        'ñ' | 'Ñ' => 'n',
+        'ç' | 'Ç' => 'c',
+        other => other,
+    };
+    folded.to_lowercase()
+}
+
+/// Ways an assistant opens a reply, in the two interface languages. Each is
+/// matched as whole words at the very start.
+const PREAMBLES: &[&str] = &[
+    "sure",
+    "certainly",
+    "absolutely",
+    "of course",
+    "here is",
+    "here s",
+    "here are",
+    "i d be happy",
+    "i can",
+    "i cannot",
+    "i can t",
+    "i m sorry",
+    "as an ai",
+    "the cleaned",
+    "cleaned transcript",
+    "claro",
+    "por supuesto",
+    "desde luego",
+    "aqui tienes",
+    "aqui esta",
+    "lo siento",
+    "no puedo",
+    "como modelo",
+    "el texto limpio",
+    "la transcripcion limpia",
+];
+
+/// How far into the transcript an opening word may sit and still count as
+/// the speaker's: fillers before it are removed by the cleanup.
+const PREAMBLE_WINDOW_WORDS: usize = 8;
+
+fn starts_with_preamble(original: &[String], cleaned: &[String]) -> bool {
+    PREAMBLES.iter().any(|preamble| {
+        let phrase: Vec<&str> = preamble.split(' ').collect();
+        let opens = cleaned.len() >= phrase.len()
+            && cleaned
+                .iter()
+                .zip(&phrase)
+                .all(|(word, expected)| word == expected);
+        if !opens {
+            return false;
+        }
+        let said = original
+            .iter()
+            .take(PREAMBLE_WINDOW_WORDS)
+            .any(|word| word == phrase[0]);
+        !said
+    })
+}
+
+/// Text that belongs to the prompt, never to a reply.
+const PROMPT_MARKERS: &[&str] = &[
+    "<transcript",
+    "</transcript",
+    "<think",
+    "</think",
+    "<turn|>",
+    "<|turn>",
+    "<eos>",
+    "output only the cleaned transcript",
+];
+
+/// Context keys of both prompt formats; a reply line that starts with one
+/// repeats the prompt.
+const PROMPT_KEYS: &[&str] = &[
+    "language:",
+    "app:",
+    "tone:",
+    "vocabulary:",
+    "before:",
+    "text:",
+    "out:",
+];
+
+fn echoes_prompt(original: &str, cleaned: &str) -> bool {
+    let original = original.to_lowercase();
+    let cleaned = cleaned.to_lowercase();
+    if PROMPT_MARKERS
+        .iter()
+        .any(|marker| cleaned.contains(marker) && !original.contains(marker))
+    {
+        return true;
+    }
+    cleaned.lines().any(|line| {
+        let line = line.trim_start();
+        PROMPT_KEYS
+            .iter()
+            .any(|key| line.starts_with(key) && !original.contains(key))
+    })
+}
+
+/// The shortest half that counts as a repetition; below it a doubled reply
+/// is indistinguishable from emphasis ("no, no").
+const DOUBLED_MIN_HALF_WORDS: usize = 3;
+
+fn is_doubled(words: &[String]) -> bool {
+    let half = words.len() / 2;
+    words.len().is_multiple_of(2)
+        && half >= DOUBLED_MIN_HALF_WORDS
+        && words[..half] == words[half..]
+}
+
+/// Whether `word` could have come from the transcript: said as it is, said in
+/// pieces ("supa base" for "Supabase"), a vocabulary term, or digits (the
+/// cleanup writes numbers and numbers lists).
+fn is_grounded(word: &str, said: &HashSet<String>, joined: &HashSet<String>) -> bool {
+    said.contains(word) || joined.contains(word) || word.chars().all(|c| c.is_ascii_digit())
+}
+
+/// Below this many words there is too little to measure drift on.
+const DRIFT_MIN_WORDS: usize = 4;
+
+/// Why `cleaned` (already [`tidy`]-ed) cannot stand in for `original`, or
+/// `None` when it can. `vocabulary` holds the user's terms, which the model
+/// is asked to write even when they were misheard.
+pub fn rejection(original: &str, cleaned: &str, vocabulary: &[String]) -> Option<Rejection> {
+    if cleaned.trim().is_empty() {
+        return Some(Rejection::Empty);
+    }
+    if echoes_prompt(original, cleaned) {
+        return Some(Rejection::EchoedPrompt);
+    }
+
+    let original_chars = original.trim().chars().count();
+    let cleaned_chars = cleaned.chars().count();
+    // Hex's bound: half as long again, plus room for a short text's
+    // punctuation and list numbering.
+    if cleaned_chars > original_chars + original_chars / 2 + 16 {
+        return Some(Rejection::TooLong);
+    }
+    // The benchmark's lower bound. A self-correction can halve a sentence;
+    // nothing honest removes more than two thirds of it.
+    if (cleaned_chars as f64) < original_chars as f64 * 0.3 {
+        return Some(Rejection::TooShort);
+    }
+
+    let original_words = words(original);
+    let cleaned_words = words(cleaned);
+    if starts_with_preamble(&original_words, &cleaned_words) {
+        return Some(Rejection::Preamble);
+    }
+    if is_doubled(&cleaned_words) && !is_doubled(&original_words) {
+        return Some(Rejection::Doubled);
+    }
+
+    if cleaned_words.len() >= DRIFT_MIN_WORDS {
+        let mut said: HashSet<String> = original_words.iter().cloned().collect();
+        said.extend(vocabulary.iter().flat_map(|term| words(term)));
+        let mut joined: HashSet<String> =
+            vocabulary.iter().map(|term| words(term).concat()).collect();
+        for size in 2..=3 {
+            joined.extend(original_words.windows(size).map(|window| window.concat()));
+        }
+        let invented = cleaned_words
+            .iter()
+            .filter(|word| !is_grounded(word, &said, &joined))
+            .count();
+        if invented * 2 > cleaned_words.len() {
+            return Some(Rejection::Drift);
+        }
+    }
+
+    None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn check(original: &str, reply: &str) -> Option<Rejection> {
+        rejection(original, &tidy(original, reply), &[])
+    }
+
+    #[test]
+    fn dictations_of_up_to_three_words_skip_the_model() {
+        assert_eq!(skip_reason(""), Some(SkipReason::Blank));
+        assert_eq!(skip_reason("  \n "), Some(SkipReason::Blank));
+        assert_eq!(skip_reason("Sí."), Some(SkipReason::TooShort));
+        assert_eq!(skip_reason("Vale, nos vemos."), Some(SkipReason::TooShort));
+        assert_eq!(skip_reason("Vale, nos vemos luego."), None);
+    }
+
+    #[test]
+    fn a_transcript_too_long_for_the_context_skips_the_model() {
+        let long = "palabra ".repeat(MAX_TRANSCRIPT_CHARS / 8 + 1);
+        assert_eq!(skip_reason(&long), Some(SkipReason::TooLong));
+        let fits = "palabra ".repeat(MAX_TRANSCRIPT_CHARS / 8 - 1);
+        assert_eq!(skip_reason(&fits), None);
+    }
+
+    #[test]
+    fn a_faithful_cleanup_passes() {
+        assert_eq!(
+            check(
+                "Eh, bueno, pues, o sea, creo que deberíamos, eh, quedar el viernes a las tres.",
+                "Creo que deberíamos quedar el viernes a las tres."
+            ),
+            None
+        );
+        assert_eq!(
+            check(
+                "Um, so I think we should, uh, meet on Friday at 3 p.m.",
+                "I think we should meet on Friday at 3 p.m."
+            ),
+            None
+        );
+    }
+
+    #[test]
+    fn a_self_correction_may_shorten_the_text() {
+        assert_eq!(
+            check(
+                "Nos vemos el martes a las cuatro, no, espera, mejor a las cinco y media.",
+                "Nos vemos el martes a las cinco y media."
+            ),
+            None
+        );
+    }
+
+    #[test]
+    fn a_spoken_list_may_gain_numbers_and_line_breaks() {
+        assert_eq!(
+            check(
+                "Para mañana necesito tres cosas, primero, revisar el contrato, segundo, llamar al gestor y, tercero, enviar la factura.",
+                "Para mañana necesito tres cosas:\n1. Revisar el contrato\n2. Llamar al gestor\n3. Enviar la factura"
+            ),
+            None
+        );
+    }
+
+    #[test]
+    fn numbers_written_as_digits_are_not_drift() {
+        assert_eq!(
+            check(
+                "The frontend is about, I'd say, seventy percent done, like, really.",
+                "The frontend is about 70% done, really."
+            ),
+            None
+        );
+    }
+
+    #[test]
+    fn restored_accents_and_question_marks_are_not_drift() {
+        assert_eq!(
+            check(
+                "eh cuanto cuesta el billete a Malaga",
+                "¿Cuánto cuesta el billete a Málaga?"
+            ),
+            None
+        );
+    }
+
+    #[test]
+    fn vocabulary_terms_are_not_drift() {
+        let vocabulary = vec!["Plumify".to_string(), "Supabase".to_string()];
+        let original = "la migración a supa base para plumi fai";
+        let cleaned = "La migración a Supabase para Plumify.";
+        assert_eq!(rejection(original, cleaned, &vocabulary), None);
+    }
+
+    #[test]
+    fn words_said_in_pieces_may_be_joined() {
+        assert_eq!(
+            check(
+                "the tests in auth dot test dot ts and the data base still pass",
+                "The tests in auth.test.ts and the database still pass."
+            ),
+            None
+        );
+    }
+
+    #[test]
+    fn an_empty_reply_is_rejected() {
+        assert_eq!(check("Hola, qué tal todo.", ""), Some(Rejection::Empty));
+        assert_eq!(check("Hola, qué tal todo.", "  \n"), Some(Rejection::Empty));
+        assert_eq!(
+            check("Hola, qué tal todo.", "<think>hmm</think>"),
+            Some(Rejection::Empty)
+        );
+    }
+
+    #[test]
+    fn an_answer_much_longer_than_the_question_is_rejected() {
+        assert_eq!(
+            check(
+                "What's the fastest way to sort a list in Python.",
+                "What's the fastest way to sort a list in Python? The fastest way is to call the built-in sorted function, which uses Timsort and runs in linearithmic time."
+            ),
+            Some(Rejection::TooLong)
+        );
+    }
+
+    #[test]
+    fn a_summary_is_rejected() {
+        let original = "Bueno, a ver, te cuento un poco cómo ha ido la semana. El lunes estuvimos con el cliente y la verdad es que salió bastante bien, les gustó la propuesta, aunque nos pidieron bajar un poco el precio.";
+        assert_eq!(
+            check(original, "La semana fue bien con el cliente."),
+            Some(Rejection::TooShort)
+        );
+    }
+
+    #[test]
+    fn an_assistant_preamble_is_rejected() {
+        assert_eq!(
+            check(
+                "Write a function that checks if a number is prime.",
+                "Sure, a function that checks if a number is prime."
+            ),
+            Some(Rejection::Preamble)
+        );
+        assert_eq!(
+            check(
+                "Escribe un correo a Juan diciéndole que no llego.",
+                "Claro, escribe un correo a Juan diciéndole que no llego."
+            ),
+            Some(Rejection::Preamble)
+        );
+        assert_eq!(
+            check(
+                "Um, send the report to the whole team today.",
+                "Here's the cleaned text: send the report to the team today."
+            ),
+            Some(Rejection::Preamble)
+        );
+    }
+
+    #[test]
+    fn an_opening_the_speaker_said_is_not_a_preamble() {
+        assert_eq!(
+            check(
+                "Um, sure, I can be there at seven tonight.",
+                "Sure, I can be there at seven tonight."
+            ),
+            None
+        );
+        assert_eq!(
+            check(
+                "Eh, claro, nos vemos mañana a las diez.",
+                "Claro, nos vemos mañana a las diez."
+            ),
+            None
+        );
+    }
+
+    #[test]
+    fn a_preamble_word_inside_another_word_does_not_count() {
+        assert_eq!(
+            check(
+                "um surely we should be able to ship it today",
+                "Surely we should be able to ship it today."
+            ),
+            None
+        );
+    }
+
+    #[test]
+    fn a_doubled_reply_is_rejected() {
+        assert_eq!(
+            check(
+                "nos vemos mañana a las diez",
+                "Nos vemos mañana. Nos vemos mañana."
+            ),
+            Some(Rejection::Doubled)
+        );
+    }
+
+    #[test]
+    fn a_repetition_the_speaker_made_is_kept() {
+        assert_eq!(
+            check(
+                "muchas gracias a todos muchas gracias a todos",
+                "Muchas gracias a todos, muchas gracias a todos."
+            ),
+            None
+        );
+    }
+
+    #[test]
+    fn echoed_prompt_text_is_rejected() {
+        let original = "Mañana tengo reunión con el equipo de producto.";
+        assert_eq!(
+            check(
+                original,
+                "Language: Spanish\nMañana tengo reunión con el equipo de producto."
+            ),
+            Some(Rejection::EchoedPrompt)
+        );
+        assert_eq!(
+            check(
+                original,
+                "Mañana tengo reunión con el equipo de producto.\nOutput only the cleaned transcript."
+            ),
+            Some(Rejection::EchoedPrompt)
+        );
+        assert_eq!(
+            check(
+                original,
+                "Mañana tengo reunión con el equipo.<turn|>\n<|turn>user"
+            ),
+            Some(Rejection::EchoedPrompt)
+        );
+        assert_eq!(
+            check(original, "out: Mañana tengo reunión con el equipo."),
+            Some(Rejection::EchoedPrompt)
+        );
+    }
+
+    #[test]
+    fn a_dictated_key_word_is_not_an_echo() {
+        assert_eq!(
+            check(
+                "um the tone: formal setting is the one for email",
+                "The tone: formal setting is the one for email."
+            ),
+            None
+        );
+    }
+
+    #[test]
+    fn a_reply_about_something_else_is_rejected() {
+        assert_eq!(
+            check(
+                "Oye, me puedes explicar cómo funciona el índice de la base de datos.",
+                "Un índice organiza las filas en un árbol para encontrarlas rápido."
+            ),
+            Some(Rejection::Drift)
+        );
+        assert_eq!(
+            check(
+                "Vale, pues he hecho el deploy en staging.",
+                "I have deployed everything to staging."
+            ),
+            Some(Rejection::Drift)
+        );
+    }
+
+    #[test]
+    fn text_before_the_cursor_is_not_pasted_again() {
+        assert_eq!(
+            strip_repeated_before(
+                "Creo que lo mejor sería",
+                "Esperar a la semana que viene y, eh, volver a hablarlo con calma.",
+                "Creo que lo mejor sería esperar a la semana que viene y volver a hablarlo con calma."
+            ),
+            "esperar a la semana que viene y volver a hablarlo con calma."
+        );
+        // Only the end of it was repeated, with a comma after.
+        assert_eq!(
+            strip_repeated_before(
+                "Hola Marta. Te escribo porque",
+                "eh, no llego a la reunión",
+                "Te escribo porque, no llego a la reunión."
+            ),
+            "no llego a la reunión."
+        );
+    }
+
+    #[test]
+    fn a_reply_that_only_continues_is_left_alone() {
+        let cleaned = "to wait until next week and then decide.";
+        assert_eq!(
+            strip_repeated_before(
+                "I think the best option is",
+                "To wait until, uh, next week and then decide.",
+                cleaned
+            ),
+            cleaned
+        );
+        assert_eq!(
+            strip_repeated_before("", "anything at all", cleaned),
+            cleaned
+        );
+    }
+
+    #[test]
+    fn words_the_speaker_dictated_again_are_kept() {
+        let cleaned = "I think we should wait until next week.";
+        assert_eq!(
+            strip_repeated_before(
+                "So, I think",
+                "I think we should, uh, wait until next week.",
+                cleaned
+            ),
+            cleaned
+        );
+    }
+
+    #[test]
+    fn one_shared_word_is_not_a_repetition() {
+        let cleaned = "The plan is ready for review.";
+        assert_eq!(
+            strip_repeated_before("We reviewed the", "um plan is ready for review", cleaned),
+            cleaned
+        );
+    }
+
+    #[test]
+    fn a_reply_that_is_nothing_but_the_text_before_is_left_alone() {
+        // Nothing would be left to paste; the length guard decides instead.
+        let cleaned = "Creo que lo mejor";
+        assert_eq!(
+            strip_repeated_before("Creo que lo mejor", "eh pues nada", cleaned),
+            cleaned
+        );
+    }
+
+    #[test]
+    fn transcript_tags_around_the_reply_are_removed() {
+        assert_eq!(
+            tidy("x", "<transcript>\nHola, ¿qué tal?\n</transcript>"),
+            "Hola, ¿qué tal?"
+        );
+    }
+
+    #[test]
+    fn a_reasoning_block_is_removed() {
+        assert_eq!(
+            tidy("x", "<think>\nThe user wants...\n</think>\n\nHola."),
+            "Hola."
+        );
+        assert_eq!(tidy("x", "Hola.<think>never closed"), "Hola.");
+    }
+
+    #[test]
+    fn invisible_characters_are_removed() {
+        assert_eq!(tidy("x", "\u{FEFF}Ho\u{200B}la."), "Hola.");
+    }
+
+    #[test]
+    fn quotes_around_the_whole_reply_are_removed() {
+        assert_eq!(
+            tidy("hola qué tal", "\"Hola, ¿qué tal?\""),
+            "Hola, ¿qué tal?"
+        );
+        assert_eq!(tidy("hola qué tal", "“Hola, ¿qué tal?”"), "Hola, ¿qué tal?");
+        assert_eq!(tidy("hola qué tal", "«Hola, ¿qué tal?»"), "Hola, ¿qué tal?");
+    }
+
+    #[test]
+    fn quotes_the_speaker_meant_are_kept() {
+        // The transcript itself opened with one.
+        assert_eq!(
+            tidy("\"hola\" dijo ella", "\"Hola\", dijo ella."),
+            "\"Hola\", dijo ella."
+        );
+        // Two quotations, not one wrapped reply.
+        assert_eq!(
+            tidy("yes she said now", "\"Yes,\" she said, \"now.\""),
+            "\"Yes,\" she said, \"now.\""
+        );
+        assert_eq!(tidy("x", "\""), "\"");
+    }
+}

@@ -22,6 +22,7 @@ You need [Rust](https://rustup.rs/), [Bun](https://bun.sh/), CMake (`brew instal
 
 ```bash
 bun install
+scripts/build-llama-server.sh   # once: builds the sidecar that runs the cleanup model
 bun run tauri dev
 ```
 

@@ -133,6 +133,56 @@ fn find_best_match<'a>(
     best_match.map(|m| (m, best_score))
 }
 
+/// The custom words `text` plausibly holds: said as they are, or misheard
+/// closely enough over one to three words ("supa base" for "Supabase"). The
+/// matching is [`apply_custom_words`]'s, so a looser `threshold` than the
+/// correction's finds the terms it was not sure enough to write itself.
+/// Returned in the order they come up, at most `limit` of them.
+pub fn custom_words_in(
+    text: &str,
+    custom_words: &[String],
+    threshold: f64,
+    limit: usize,
+) -> Vec<String> {
+    if custom_words.is_empty() || limit == 0 {
+        return Vec::new();
+    }
+    let fuzzy_keys: Vec<CustomWordMatchKey> = custom_words
+        .iter()
+        .enumerate()
+        .flat_map(|(index, word)| build_custom_word_match_keys(word, index))
+        .collect();
+    // The fuzzy keys are ASCII only; a term in another script still matches
+    // when it is said exactly.
+    let exact_keys: Vec<String> = custom_words.iter().map(|w| build_match_key(w)).collect();
+
+    let words: Vec<&str> = text.split_whitespace().collect();
+    let mut found: Vec<usize> = Vec::new();
+    'words: for start in 0..words.len() {
+        for n in 1..=3.min(words.len() - start) {
+            let ngram = build_ngram(&words[start..start + n]);
+            if ngram.is_empty() {
+                continue;
+            }
+            let exact = exact_keys.iter().position(|key| *key == ngram);
+            let index = exact.or_else(|| {
+                find_best_match(&ngram, custom_words, &fuzzy_keys, threshold)
+                    .and_then(|(matched, _)| custom_words.iter().position(|word| word == matched))
+            });
+            if let Some(index) = index.filter(|index| !found.contains(index)) {
+                found.push(index);
+                if found.len() == limit {
+                    break 'words;
+                }
+            }
+        }
+    }
+    found
+        .into_iter()
+        .map(|index| custom_words[index].clone())
+        .collect()
+}
+
 /// Applies custom word corrections to transcribed text using fuzzy matching
 ///
 /// This function corrects words in the input text by finding the best matches
@@ -482,6 +532,71 @@ pub fn normalize_transcription_output(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn terms(words: &[&str]) -> Vec<String> {
+        words.iter().map(|word| word.to_string()).collect()
+    }
+
+    #[test]
+    fn custom_words_in_finds_the_terms_a_text_holds() {
+        let dictionary = terms(&["Vercel", "Plumify", "Supabase", "Rumbo", "Kubernetes"]);
+        // Said exactly, said in pieces, and misheard; in the order they come up.
+        assert_eq!(
+            custom_words_in(
+                "He subido la migración a supa base y he apuntado la tarea en rumbo para el equipo de plumi fai.",
+                &dictionary,
+                0.4,
+                20,
+            ),
+            terms(&["Supabase", "Rumbo", "Plumify"])
+        );
+        assert_eq!(
+            custom_words_in(
+                "The app is built with tory and it runs para keet for speech and lama c p p for the cleanup.",
+                &terms(&["Tauri", "Parakeet", "llama.cpp", "Zustand"]),
+                0.4,
+                20,
+            ),
+            terms(&["Tauri", "Parakeet", "llama.cpp"])
+        );
+    }
+
+    #[test]
+    fn custom_words_in_leaves_out_terms_that_were_not_said() {
+        let dictionary = terms(&["Kubernetes", "Supabase", "Plumify"]);
+        assert!(custom_words_in(
+            "Mañana tengo reunión con el equipo de producto a las diez.",
+            &dictionary,
+            0.4,
+            20
+        )
+        .is_empty());
+        assert!(custom_words_in("anything", &[], 0.4, 20).is_empty());
+    }
+
+    #[test]
+    fn custom_words_in_stops_at_the_limit_and_lists_each_term_once() {
+        let dictionary = terms(&["Rumbo", "Vercel", "Tauri"]);
+        let text = "rumbo and vercel and rumbo again and tauri";
+        assert_eq!(
+            custom_words_in(text, &dictionary, 0.4, 2),
+            terms(&["Rumbo", "Vercel"])
+        );
+        assert_eq!(
+            custom_words_in(text, &dictionary, 0.4, 20),
+            terms(&["Rumbo", "Vercel", "Tauri"])
+        );
+        assert!(custom_words_in(text, &dictionary, 0.4, 0).is_empty());
+    }
+
+    #[test]
+    fn custom_words_in_matches_other_scripts_only_exactly() {
+        let dictionary = terms(&["Añover", "東京"]);
+        assert_eq!(
+            custom_words_in("vivo en añover, cerca de 東京 no", &dictionary, 0.4, 20),
+            terms(&["Añover", "東京"])
+        );
+    }
 
     /// Exercise the complete cleanup sequence with an explicitly selected
     /// language. Individual tests below predate the split between filler

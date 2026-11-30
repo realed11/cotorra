@@ -28,6 +28,7 @@
     "createUpdaterArtifacts": false,
     "targets": ["app", "dmg"],
     "resources": ["resources/**/*"],
+    "externalBin": ["binaries/llama-server"],
     "license": "MIT",
     "icon": [
       "icons/32x32.png",

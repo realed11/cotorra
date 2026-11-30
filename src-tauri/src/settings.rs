@@ -407,6 +407,53 @@ impl std::ops::DerefMut for SecretMap {
     }
 }
 
+/// The local model that cleans a transcript before it is pasted. The registry
+/// (file, size, prompt format) is in `cleanup::models`.
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Hash, Type)]
+pub enum CleanupModelId {
+    /// Gemma 4 E2B, a chat model: the better cleaner, and the default on
+    /// Macs with 16 GB of RAM or more.
+    #[serde(rename = "gemma-4-e2b")]
+    Gemma4E2b,
+    /// Spokenly Cleanup 1, a small fine-tune: lighter and faster, but it takes
+    /// no vocabulary and formats no lists.
+    #[serde(rename = "spokenly-cleanup-1")]
+    SpokenlyCleanup1,
+}
+
+/// How the cleanup writes for one kind of app. It only sets capitalisation
+/// and punctuation; the words stay the speaker's.
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Type)]
+#[serde(rename_all = "snake_case")]
+pub enum CleanupTone {
+    /// No tone line: plain cleanup.
+    None,
+    Formal,
+    Casual,
+    VeryCasual,
+}
+
+/// The tone for each app category (see `cleanup::apps`).
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Type)]
+#[serde(default)]
+pub struct CleanupTones {
+    pub personal: CleanupTone,
+    pub work: CleanupTone,
+    pub email: CleanupTone,
+    pub other: CleanupTone,
+}
+
+impl Default for CleanupTones {
+    fn default() -> Self {
+        Self {
+            personal: CleanupTone::Casual,
+            work: CleanupTone::Casual,
+            email: CleanupTone::Formal,
+            other: CleanupTone::None,
+        }
+    }
+}
+
 /* still handy for composing the initial JSON in the store ------------- */
 /// The container-level `serde(default)` (backed by the `Default` impl below)
 /// guarantees every field — including ones added in the future — falls back to
@@ -590,6 +637,18 @@ pub struct AppSettings {
     pub overlay_style: OverlayStyle,
     #[serde(default)]
     pub overlay_align: OverlayAlign,
+    /// Clean each dictation with the local model before pasting it.
+    #[serde(default = "default_cleanup_enabled")]
+    pub cleanup_enabled: bool,
+    /// Defaults by the Mac's memory; see `cleanup::models::default_model`.
+    #[serde(default = "default_cleanup_model")]
+    pub cleanup_model: CleanupModelId,
+    /// Let the cleanup see the app being dictated into and the text before
+    /// the cursor.
+    #[serde(default = "default_cleanup_use_context")]
+    pub cleanup_use_context: bool,
+    #[serde(default)]
+    pub cleanup_tones: CleanupTones,
 }
 
 fn default_model() -> String {
@@ -725,6 +784,18 @@ fn default_sound_theme() -> SoundTheme {
 
 fn default_theme() -> Theme {
     Theme::System
+}
+
+fn default_cleanup_enabled() -> bool {
+    true
+}
+
+fn default_cleanup_model() -> CleanupModelId {
+    crate::cleanup::models::default_model()
+}
+
+fn default_cleanup_use_context() -> bool {
+    true
 }
 
 fn default_post_process_enabled() -> bool {
@@ -1094,6 +1165,10 @@ pub fn get_default_settings() -> AppSettings {
         language_detection_window_secs: default_language_detection_window_secs(),
         overlay_style: default_overlay_style(),
         overlay_align: OverlayAlign::default(),
+        cleanup_enabled: default_cleanup_enabled(),
+        cleanup_model: default_cleanup_model(),
+        cleanup_use_context: default_cleanup_use_context(),
+        cleanup_tones: CleanupTones::default(),
     }
 }
 
@@ -1540,6 +1615,43 @@ mod tests {
 
     fn default_settings_json() -> serde_json::Value {
         serde_json::to_value(get_default_settings()).unwrap()
+    }
+
+    /// A store written before the local cleanup existed gets it switched on,
+    /// with the model for this Mac's memory and the tone of each category.
+    #[test]
+    fn cleanup_settings_default_on_for_a_store_without_them() {
+        let settings: AppSettings =
+            serde_json::from_value(serde_json::json!({})).expect("defaults fill an empty store");
+        assert!(settings.cleanup_enabled);
+        assert!(settings.cleanup_use_context);
+        assert_eq!(
+            settings.cleanup_model,
+            crate::cleanup::models::default_model()
+        );
+        assert_eq!(settings.cleanup_tones.personal, CleanupTone::Casual);
+        assert_eq!(settings.cleanup_tones.work, CleanupTone::Casual);
+        assert_eq!(settings.cleanup_tones.email, CleanupTone::Formal);
+        assert_eq!(settings.cleanup_tones.other, CleanupTone::None);
+    }
+
+    #[test]
+    fn cleanup_settings_keep_their_stored_names() {
+        let settings: AppSettings = serde_json::from_value(serde_json::json!({
+            "cleanup_enabled": false,
+            "cleanup_model": "spokenly-cleanup-1",
+            "cleanup_tones": { "email": "very_casual" }
+        }))
+        .expect("stored cleanup settings parse");
+        assert!(!settings.cleanup_enabled);
+        assert_eq!(settings.cleanup_model, CleanupModelId::SpokenlyCleanup1);
+        assert_eq!(settings.cleanup_tones.email, CleanupTone::VeryCasual);
+        // A category the store does not name keeps its default.
+        assert_eq!(settings.cleanup_tones.personal, CleanupTone::Casual);
+        assert_eq!(
+            serde_json::to_value(CleanupModelId::Gemma4E2b).unwrap(),
+            serde_json::json!("gemma-4-e2b")
+        );
     }
 
     /// Every field must survive a partial store: a missing key must never fail

@@ -6,7 +6,9 @@
 use base64::Engine;
 use objc2::rc::Retained;
 use objc2::AnyThread;
-use objc2_app_kit::{NSBitmapImageFileType, NSBitmapImageRep, NSImage, NSWorkspace};
+use objc2_app_kit::{
+    NSBitmapImageFileType, NSBitmapImageRep, NSImage, NSRunningApplication, NSWorkspace,
+};
 use objc2_foundation::{NSDictionary, NSPoint, NSRect, NSSize};
 use serde::Serialize;
 use std::collections::HashMap;
@@ -28,18 +30,51 @@ pub struct FrontmostApp {
 /// same handful of apps come up all day.
 static ICON_CACHE: Mutex<Option<HashMap<String, Option<String>>>> = Mutex::new(None);
 
-/// The frontmost app, or `None` when there is none or it is this app.
-pub fn current() -> Option<FrontmostApp> {
+/// Who the frontmost app is, without its icon: what the cleanup's context
+/// needs to read that app through Accessibility.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AppIdentity {
+    pub name: String,
+    pub bundle_id: String,
+    pub pid: i32,
+}
+
+fn frontmost() -> Option<(Retained<NSRunningApplication>, AppIdentity)> {
     let workspace = NSWorkspace::sharedWorkspace();
     let app = workspace.frontmostApplication()?;
     let bundle_id = app.bundleIdentifier()?.to_string();
-    if app.processIdentifier() == std::process::id() as i32 {
+    let pid = app.processIdentifier();
+    if pid == std::process::id() as i32 {
         return None;
     }
     let name = app
         .localizedName()
         .map(|name| name.to_string())
         .unwrap_or_default();
+    Some((
+        app,
+        AppIdentity {
+            name,
+            bundle_id,
+            pid,
+        },
+    ))
+}
+
+/// The frontmost app's name, bundle id and pid, or `None` when there is none
+/// or it is this app.
+pub fn identity() -> Option<AppIdentity> {
+    frontmost().map(|(_, identity)| identity)
+}
+
+/// The frontmost app, or `None` when there is none or it is this app.
+pub fn current() -> Option<FrontmostApp> {
+    let (
+        app,
+        AppIdentity {
+            name, bundle_id, ..
+        },
+    ) = frontmost()?;
 
     let cached = ICON_CACHE
         .lock()
