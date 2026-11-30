@@ -9,7 +9,7 @@ Open-source voice dictation for macOS that runs entirely on your Mac. Hold a key
 - **Dictation anywhere**: hold `Fn` to talk, double-tap for hands-free, `Esc` to cancel.
 - **Local speech recognition**: open models (Parakeet, Whisper) running on Apple Silicon.
 - **Local cleanup**: a small on-device language model removes fillers, fixes punctuation and applies your self-corrections, using the app you are in and your own vocabulary as context.
-- **Lives in the notch**: the indicator appears only while you dictate.
+- **Out of the way**: a small pill appears only while you dictate, wherever you drag it.
 - **No account, no telemetry**: audio and text stay on your computer.
 
 ## Requirements

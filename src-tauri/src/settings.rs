@@ -133,18 +133,27 @@ pub enum OverlayPosition {
     Bottom,
 }
 
-/// Where the dictation indicator shows. `Notch` grows out of the camera
-/// housing and falls back to the pill on a screen without one. `Pill` is a
-/// floating capsule at the top or bottom of the screen. `None` hides it.
-/// Nothing is ever shown while idle.
+/// Whether the dictation indicator shows. `Pill` is a small black capsule that
+/// rises from the screen edge while dictating; `None` hides it. Nothing is ever
+/// shown while idle.
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Type)]
 #[serde(rename_all = "lowercase")]
 pub enum OverlayStyle {
     None,
-    // Handy's two pill styles; the live-text panel does not exist here.
-    #[serde(alias = "minimal", alias = "live")]
+    // Handy's two pill styles and this fork's short-lived notch style.
+    #[serde(alias = "minimal", alias = "live", alias = "notch")]
     Pill,
-    Notch,
+}
+
+/// Which third of the screen the indicator sits in. With [`OverlayPosition`]
+/// it gives the six places the indicator can be dragged to.
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Type, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum OverlayAlign {
+    Left,
+    #[default]
+    Center,
+    Right,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Type, Default)]
@@ -575,9 +584,11 @@ pub struct AppSettings {
     /// [`AppSettings::language_detection_window_samples`], which clamps it.
     #[serde(default = "default_language_detection_window_secs")]
     pub language_detection_window_secs: u32,
-    /// Where the dictation indicator shows: Notch / Pill / None.
+    /// Whether the dictation indicator shows: Pill / None.
     #[serde(default = "default_overlay_style")]
     pub overlay_style: OverlayStyle,
+    #[serde(default)]
+    pub overlay_align: OverlayAlign,
 }
 
 fn default_model() -> String {
@@ -633,7 +644,7 @@ fn default_overlay_position() -> OverlayPosition {
 }
 
 fn default_overlay_style() -> OverlayStyle {
-    OverlayStyle::Notch
+    OverlayStyle::Pill
 }
 
 fn default_vad_enabled() -> bool {
@@ -1081,6 +1092,7 @@ pub fn get_default_settings() -> AppSettings {
         language_detection: LanguageDetectionMode::default(),
         language_detection_window_secs: default_language_detection_window_secs(),
         overlay_style: default_overlay_style(),
+        overlay_align: OverlayAlign::default(),
     }
 }
 
@@ -1805,16 +1817,17 @@ mod tests {
     }
 
     #[test]
-    fn overlay_style_defaults_to_the_notch() {
+    fn overlay_defaults_to_a_centred_pill() {
         let settings = get_default_settings();
-        assert_eq!(settings.overlay_style, OverlayStyle::Notch);
+        assert_eq!(settings.overlay_style, OverlayStyle::Pill);
+        assert_eq!(settings.overlay_align, OverlayAlign::Center);
     }
 
     #[test]
-    fn handy_overlay_styles_load_as_the_pill() {
-        for legacy in ["minimal", "live"] {
+    fn retired_overlay_styles_load_as_the_pill() {
+        for legacy in ["minimal", "live", "notch"] {
             let style: OverlayStyle = serde_json::from_value(serde_json::json!(legacy))
-                .expect("a Handy overlay style should still load");
+                .expect("a retired overlay style should still load");
             assert_eq!(style, OverlayStyle::Pill);
         }
     }

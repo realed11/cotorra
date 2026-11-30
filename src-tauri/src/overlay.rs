@@ -1,7 +1,7 @@
 use crate::input;
 use crate::notices::Notice;
 use crate::settings;
-use crate::settings::{OverlayPosition, OverlayStyle};
+use crate::settings::{OverlayAlign, OverlayPosition, OverlayStyle};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize};
@@ -17,11 +17,6 @@ use tauri::WebviewUrl;
 
 #[cfg(target_os = "macos")]
 use tauri_nspanel::{tauri_panel, CollectionBehavior, PanelBuilder, PanelLevel, StyleMask};
-
-#[cfg(target_os = "macos")]
-use crate::overlay_notch::{self, NotchLayout};
-#[cfg(target_os = "macos")]
-use std::sync::Mutex;
 
 #[cfg(target_os = "linux")]
 use crate::utils;
@@ -80,9 +75,16 @@ fn notice_state(session_is_live: bool) -> &'static str {
     }
 }
 
+// A notice is a card that rises from the screen edge: title, a line of
+// explanation and a close button. Keep in sync with the stylesheet.
+const NOTICE_WIDTH: f64 = 340.0;
+const NOTICE_HEIGHT: f64 = 132.0;
+
 /// Overlay window size (logical) for a given UI state.
 fn overlay_dimensions(state: &str) -> (f64, f64) {
-    if is_live_state(state) {
+    if state == NOTICE_STATE || state == LIVE_NOTICE_STATE {
+        (NOTICE_WIDTH, NOTICE_HEIGHT)
+    } else if is_live_state(state) {
         (OVERLAY_STREAM_WIDTH, OVERLAY_STREAM_HEIGHT)
     } else {
         (OVERLAY_WIDTH, OVERLAY_HEIGHT)
@@ -92,10 +94,11 @@ fn overlay_dimensions(state: &str) -> (f64, f64) {
 static LAST_MIC_LEVEL_EMIT: AtomicU64 = AtomicU64::new(0);
 const EMIT_THROTTLE_MS: u64 = 33; // ~30 FPS
 
-#[cfg(target_os = "macos")]
-const OVERLAY_TOP_OFFSET: f64 = 46.0;
 #[cfg(any(target_os = "windows", target_os = "linux"))]
 const OVERLAY_TOP_OFFSET: f64 = 4.0;
+
+/// Gap between a left- or right-aligned indicator and the side of the screen.
+const OVERLAY_SIDE_MARGIN: f64 = 12.0;
 
 // Flush with the screen edge: the pill rises out of it, and the stylesheet
 // leaves the gap below the pill once it has settled.
@@ -280,25 +283,23 @@ fn calculate_overlay_position(
     let monitor = get_monitor_with_cursor(app_handle)?;
     let scale = monitor.scale_factor();
     let monitor_x = monitor.position().x as f64 / scale;
-    let monitor_y = monitor.position().y as f64 / scale;
     let monitor_width = monitor.size().width as f64 / scale;
 
     let settings = settings::get_settings(app_handle);
 
-    let x = monitor_x + (monitor_width - width) / 2.0;
+    let x = match settings.overlay_align {
+        OverlayAlign::Left => monitor_x + OVERLAY_SIDE_MARGIN,
+        OverlayAlign::Center => monitor_x + (monitor_width - width) / 2.0,
+        OverlayAlign::Right => monitor_x + monitor_width - width - OVERLAY_SIDE_MARGIN,
+    };
+    // The work area excludes the menu bar and the Dock, so the indicator sits
+    // flush under one or on top of the other. It shares monitor.position's
+    // global coordinate space.
+    let work_area = monitor.work_area();
     let y = match settings.overlay_position {
-        OverlayPosition::Top => monitor_y + OVERLAY_TOP_OFFSET,
+        OverlayPosition::Top => work_area.position.y as f64 / scale,
         OverlayPosition::Bottom => {
-            // work_area.position shares monitor.position's global coordinate
-            // space, so no monitor offset is added.
-            #[cfg(target_os = "macos")]
-            let bottom = {
-                let wa = monitor.work_area();
-                (wa.position.y as f64 + wa.size.height as f64) / scale
-            };
-            #[cfg(not(target_os = "macos"))]
-            let bottom = monitor_y + monitor.size().height as f64 / scale;
-
+            let bottom = (work_area.position.y as f64 + work_area.size.height as f64) / scale;
             bottom - height - OVERLAY_BOTTOM_OFFSET
         }
     };
@@ -562,15 +563,6 @@ fn show_overlay_state_on_main(app_handle: &AppHandle, state: &str) {
         // (see `hide_recording_overlay`).
         OVERLAY_SHOW_GENERATION.fetch_add(1, Ordering::SeqCst);
 
-        // Notch mode replaces the pill only when the target screen has a notch;
-        // otherwise this falls through to the regular placement below.
-        #[cfg(target_os = "macos")]
-        if place_notch_overlay(app_handle, &overlay_window, state) {
-            emit_target_app(&overlay_window, state);
-            let _ = overlay_window.emit("show-overlay", state);
-            return;
-        }
-
         #[cfg(target_os = "linux")]
         let shown_with_layer_shell = if LAYER_SHELL_ACTIVE.load(Ordering::SeqCst) {
             let position = settings::get_settings(app_handle).overlay_position;
@@ -740,12 +732,6 @@ pub fn update_overlay_position(app_handle: &AppHandle) {
 }
 
 fn update_overlay_position_on_main(app_handle: &AppHandle) {
-    // A visible notch overlay is placed by its own tracker, not by position.
-    #[cfg(target_os = "macos")]
-    if notch_session().is_some() {
-        return;
-    }
-
     if let Some(overlay_window) = app_handle.get_webview_window("recording_overlay") {
         #[cfg(target_os = "linux")]
         if LAYER_SHELL_ACTIVE.load(Ordering::SeqCst) {
@@ -784,167 +770,57 @@ fn update_overlay_position_on_main(app_handle: &AppHandle) {
     }
 }
 
-/// A notch overlay that is currently shown: the state it shows, where it sits,
-/// and which tracker thread owns it.
-#[cfg(target_os = "macos")]
-#[derive(Clone)]
-struct NotchSession {
-    state: String,
-    layout: NotchLayout,
-    tracker: u64,
+/// The indicator was dragged and let go: adopt the nearest of the six anchors
+/// (top or bottom, by left, centre or right), remember it and settle there.
+pub fn snap_to_nearest_anchor(app_handle: &AppHandle) {
+    let handle = app_handle.clone();
+    let _ = app_handle.run_on_main_thread(move || {
+        let Some(window) = handle.get_webview_window("recording_overlay") else {
+            return;
+        };
+        let (Ok(position), Ok(size)) = (window.outer_position(), window.outer_size()) else {
+            return;
+        };
+        let centre_x = position.x as f64 + size.width as f64 / 2.0;
+        let centre_y = position.y as f64 + size.height as f64 / 2.0;
+        // Physical coordinates throughout: monitors report theirs the same way.
+        let monitor = handle.available_monitors().ok().and_then(|monitors| {
+            monitors.into_iter().find(|monitor| {
+                let origin = monitor.position();
+                let extent = monitor.size();
+                centre_x >= origin.x as f64
+                    && centre_x < origin.x as f64 + extent.width as f64
+                    && centre_y >= origin.y as f64
+                    && centre_y < origin.y as f64 + extent.height as f64
+            })
+        });
+        let Some(monitor) = monitor else {
+            update_overlay_position_on_main(&handle);
+            return;
+        };
+        let across = (centre_x - monitor.position().x as f64) / monitor.size().width as f64;
+        let down = (centre_y - monitor.position().y as f64) / monitor.size().height as f64;
+
+        let mut settings = settings::get_settings(&handle);
+        settings.overlay_align = nearest_align(across);
+        settings.overlay_position = if down < 0.5 {
+            OverlayPosition::Top
+        } else {
+            OverlayPosition::Bottom
+        };
+        settings::write_settings(&handle, settings);
+        update_overlay_position_on_main(&handle);
+    });
 }
 
-#[cfg(target_os = "macos")]
-static NOTCH_SESSION: Mutex<Option<NotchSession>> = Mutex::new(None);
-
-#[cfg(target_os = "macos")]
-static NOTCH_TRACKER_ID: AtomicU64 = AtomicU64::new(0);
-
-/// How often a visible notch overlay re-checks the pointer (for click-through)
-/// and its screen (for display changes).
-#[cfg(target_os = "macos")]
-const NOTCH_TRACK_INTERVAL_MS: u64 = 33;
-
-#[cfg(target_os = "macos")]
-fn notch_session() -> Option<NotchSession> {
-    NOTCH_SESSION
-        .lock()
-        .ok()
-        .and_then(|session| session.clone())
-}
-
-#[cfg(target_os = "macos")]
-fn end_notch_session() {
-    if let Ok(mut session) = NOTCH_SESSION.lock() {
-        *session = None;
-    }
-}
-
-#[cfg(target_os = "macos")]
-fn overlay_ns_window(
-    overlay_window: &tauri::webview::WebviewWindow,
-) -> Option<&objc2_app_kit::NSWindow> {
-    let ptr = overlay_window.ns_window().ok()?;
-    // SAFETY: Tauri returns the live NSWindow (here our NSPanel) backing the
-    // overlay; it outlives this borrow, which only lives within the current
-    // main-thread call.
-    unsafe { (ptr as *const objc2_app_kit::NSWindow).as_ref() }
-}
-
-/// Shows the overlay around the notch when notch mode is enabled and the screen
-/// under the cursor has one. Returns false (after restoring regular pill
-/// behavior) when the regular overlay should be shown instead.
-#[cfg(target_os = "macos")]
-fn place_notch_overlay(
-    app_handle: &AppHandle,
-    overlay_window: &tauri::webview::WebviewWindow,
-    state: &str,
-) -> bool {
-    // A session already in the notch keeps its screen for later states, so
-    // moving the pointer to another display mid-dictation doesn't make the
-    // indicator jump; a new session follows the cursor like the pill does.
-    let layout = if settings::get_settings(app_handle).overlay_style == OverlayStyle::Notch {
-        objc2::MainThreadMarker::new().and_then(|mtm| match notch_session() {
-            Some(session) => overlay_notch::layout_for_window_screen(mtm, &session.layout.window),
-            None => overlay_notch::layout_for_cursor_screen(mtm),
-        })
+/// Which third of the screen a point falls in, given its fraction across it.
+fn nearest_align(across: f64) -> OverlayAlign {
+    if across < 1.0 / 3.0 {
+        OverlayAlign::Left
+    } else if across > 2.0 / 3.0 {
+        OverlayAlign::Right
     } else {
-        None
-    };
-    let Some(ns_window) = overlay_ns_window(overlay_window) else {
-        return false;
-    };
-
-    let Some(layout) = layout else {
-        end_notch_session();
-        ns_window.setIgnoresMouseEvents(false);
-        let _ = overlay_window.emit("overlay-notch", None::<overlay_notch::NotchGeometry>);
-        return false;
-    };
-
-    let _ = overlay_window.emit("overlay-notch", Some(layout.geometry));
-    overlay_notch::set_window_frame(ns_window, layout.window);
-    overlay_notch::make_click_through(ns_window);
-    let _ = overlay_window.show();
-
-    let Ok(mut session) = NOTCH_SESSION.lock() else {
-        return true;
-    };
-    let tracker = match session.as_ref() {
-        Some(existing) => existing.tracker,
-        None => {
-            let id = NOTCH_TRACKER_ID.fetch_add(1, Ordering::SeqCst) + 1;
-            spawn_notch_tracker(app_handle.clone(), id);
-            id
-        }
-    };
-    *session = Some(NotchSession {
-        state: state.to_string(),
-        layout,
-        tracker,
-    });
-    true
-}
-
-/// While a notch overlay is visible, keeps clicks passing through to the menu
-/// bar except over the cancel button, and follows display changes (resolution,
-/// arrangement, the notched screen going away) without re-announcing the state.
-#[cfg(target_os = "macos")]
-fn spawn_notch_tracker(app_handle: AppHandle, id: u64) {
-    std::thread::spawn(move || loop {
-        std::thread::sleep(std::time::Duration::from_millis(NOTCH_TRACK_INTERVAL_MS));
-        match notch_session() {
-            Some(session) if session.tracker == id => {}
-            _ => return,
-        }
-        let handle = app_handle.clone();
-        let _ = app_handle.run_on_main_thread(move || track_notch_overlay(&handle, id));
-    });
-}
-
-#[cfg(target_os = "macos")]
-fn track_notch_overlay(app_handle: &AppHandle, id: u64) {
-    let Some(session) = notch_session().filter(|session| session.tracker == id) else {
-        return;
-    };
-    let Some(mtm) = objc2::MainThreadMarker::new() else {
-        return;
-    };
-    let Some(overlay_window) = app_handle.get_webview_window("recording_overlay") else {
-        return;
-    };
-    let Some(ns_window) = overlay_ns_window(&overlay_window) else {
-        return;
-    };
-
-    match overlay_notch::layout_for_window_screen(mtm, &session.layout.window) {
-        Some(layout) if layout == session.layout => {
-            overlay_notch::make_click_through(ns_window);
-        }
-        Some(layout) => {
-            let _ = overlay_window.emit("overlay-notch", Some(layout.geometry));
-            overlay_notch::set_window_frame(ns_window, layout.window);
-            overlay_notch::make_click_through(ns_window);
-            if let Ok(mut current) = NOTCH_SESSION.lock() {
-                if let Some(current) = current.as_mut().filter(|s| s.tracker == id) {
-                    current.layout = layout;
-                }
-            }
-        }
-        None => {
-            // The notched screen is gone or lost its notch: fall back to the
-            // regular pill on the cursor's screen, keeping the current state.
-            end_notch_session();
-            ns_window.setIgnoresMouseEvents(false);
-            let _ = overlay_window.emit("overlay-notch", None::<overlay_notch::NotchGeometry>);
-            let (width, height) = overlay_dimensions(&session.state);
-            let _ =
-                overlay_window.set_size(tauri::Size::Logical(tauri::LogicalSize { width, height }));
-            if let Some((x, y)) = calculate_overlay_position(app_handle, width, height) {
-                let _ = overlay_window
-                    .set_position(tauri::Position::Logical(tauri::LogicalPosition { x, y }));
-            }
-        }
+        OverlayAlign::Center
     }
 }
 
@@ -977,8 +853,6 @@ pub fn hide_recording_overlay(app_handle: &AppHandle) {
         // Snapshot before doing anything observable, so any show that lands
         // after this point invalidates the delayed hide below.
         let scheduled_at = OVERLAY_SHOW_GENERATION.load(Ordering::SeqCst);
-        #[cfg(target_os = "macos")]
-        end_notch_session();
         // Emit event to trigger fade-out animation
         let _ = overlay_window.emit("hide-overlay", ());
         // Hide the window after a short delay to allow animation to complete,
@@ -1057,14 +931,24 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_notice_keeps_the_size_of_its_session() {
-        for (session, live) in [("streaming", true), ("recording", false)] {
+    fn a_notice_gets_the_card_size_whatever_session_it_replaces() {
+        for session in ["streaming", "recording"] {
             assert_eq!(
                 overlay_dimensions(notice_state(is_live_state(session))),
-                overlay_dimensions(session)
+                (NOTICE_WIDTH, NOTICE_HEIGHT)
             );
-            assert_eq!(is_live_state(session), live);
         }
+        assert_eq!(
+            overlay_dimensions("recording"),
+            (OVERLAY_WIDTH, OVERLAY_HEIGHT)
+        );
+    }
+
+    #[test]
+    fn a_dragged_indicator_snaps_to_the_third_it_was_dropped_in() {
+        assert_eq!(nearest_align(0.05), OverlayAlign::Left);
+        assert_eq!(nearest_align(0.5), OverlayAlign::Center);
+        assert_eq!(nearest_align(0.9), OverlayAlign::Right);
     }
 
     #[test]

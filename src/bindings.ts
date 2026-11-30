@@ -125,6 +125,20 @@ async changeOverlayStyleSetting(style: string) : Promise<Result<null, string>> {
     else return { status: "error", error: e  as any };
 }
 },
+async changeOverlayAlignSetting(align: string) : Promise<Result<null, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("change_overlay_align_setting", { align }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * The indicator was dragged and released: settle it on the nearest anchor.
+ */
+async snapOverlay() : Promise<void> {
+    await TAURI_INVOKE("snap_overlay");
+},
 async changeDebugModeSetting(enabled: boolean) : Promise<Result<null, string>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("change_debug_mode_setting", { enabled }) };
@@ -1166,9 +1180,9 @@ long_form_chunking?: boolean; language_detection?: LanguageDetectionMode;
  */
 language_detection_window_secs?: number; 
 /**
- * Where the dictation indicator shows: Notch / Pill / None.
+ * Whether the dictation indicator shows: Pill / None.
  */
-overlay_style?: OverlayStyle }
+overlay_style?: OverlayStyle; overlay_align?: OverlayAlign }
 export type AudioDevice = { index: string; name: string; is_default: boolean }
 export type AutoSubmitKey = "enter" | "ctrl_enter" | "cmd_enter"
 export type AutoUnavailableReason = 
@@ -1360,14 +1374,18 @@ notices: Notice[];
  * `None` when a notice was cleared.
  */
 raised: Notice | null }
+/**
+ * Which third of the screen the indicator sits in. With [`OverlayPosition`]
+ * it gives the six places the indicator can be dragged to.
+ */
+export type OverlayAlign = "left" | "center" | "right"
 export type OverlayPosition = "top" | "bottom"
 /**
- * Where the dictation indicator shows. `Notch` grows out of the camera
- * housing and falls back to the pill on a screen without one. `Pill` is a
- * floating capsule at the top or bottom of the screen. `None` hides it.
- * Nothing is ever shown while idle.
+ * Whether the dictation indicator shows. `Pill` is a small black capsule that
+ * rises from the screen edge while dictating; `None` hides it. Nothing is ever
+ * shown while idle.
  */
-export type OverlayStyle = "none" | "pill" | "notch"
+export type OverlayStyle = "none" | "pill"
 export type PaginatedHistory = { entries: HistoryEntry[]; has_more: boolean }
 export type PasteMethod = "ctrl_v" | "direct" | "none" | "shift_insert" | "ctrl_shift_v" | "external_script"
 export type PermissionAccess = "allowed" | "denied" | "unknown"

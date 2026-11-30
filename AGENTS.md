@@ -13,7 +13,7 @@ These are settled; build on them.
   - Code handles text shortcuts, dictionary corrections, voice commands, and spacing/capitalisation around the cursor.
   - If the LLM takes over ~2 s or drifts from what was said, paste the text without it. Dictations of up to 3 words skip it.
 - **Context** comes from the Accessibility API: frontmost app, window title, text around the cursor, selection, visible proper nouns, clipboard. No screenshots. Skip secure fields and user-excluded apps.
-- **Indicator:** notch by default; a floating pill or hidden are the alternatives. Nothing is shown while idle. It is always black with white marks: the icon of the app being dictated into, a waveform that becomes a spinner, and a lock in a hands-free session. It has no buttons and takes no clicks. In the notch form the camera housing grows downward into a small island. Shapes move on springs (`motion`), slow to leave and slow to settle with a slight bounce on opening and none on closing; change the spring constants in `src/overlay/RecordingOverlay.tsx` and re-sample the CSS curve to match.
+- **Indicator:** a small black pill that rises from the screen edge while dictating, and a card that grows from the same edge for notices. Nothing is shown while idle. There is no notch mode: it was tried twice and dropped. The pill shows the icon of the app being dictated into, a waveform that becomes a spinner, and a lock in a hands-free session. It can be dragged and snaps to one of six anchors (top or bottom, by left, centre or right). Its sizes, timings and behaviour copy Willow's bar as measured in `.research/willow-bar`; keep them in step with that reference rather than restyling. `ECO_DEBUG_NOTICE=1` on a debug build raises a sample notice after launch.
 - **Identity:** own name, copy and visuals. Reproduce Willow's behaviour, never its assets or text. Icons come from Phosphor.
 - **Out of scope:** Scribe-style command mode, accounts, teams, billing, sync.
 
@@ -49,7 +49,7 @@ Backend, `src-tauri/src/`:
 - `transcription_coordinator.rs`, `actions.rs`: the dictation session from shortcut to paste.
 - `llm_client.rs`: post-processing providers.
 - `shortcut/`: global hotkeys (`handy-keys` on macOS).
-- `overlay.rs`, `overlay_notch.rs`: the indicator panel and its placement around the camera notch.
+- `overlay.rs`: the indicator panel and its placement.
 - `clipboard.rs`, `paste_tx/`, `input.rs`: text insertion.
 - `engine_supervisor/`: the speech engine runs in a separate worker process.
 - `commands/`: Tauri command handlers. `settings.rs`: persisted settings.

@@ -23,7 +23,7 @@ use tauri::{AppHandle, Emitter, Manager};
 use crate::settings::APPLE_INTELLIGENCE_DEFAULT_MODEL_ID;
 use crate::settings::{
     self, get_settings, AutoSubmitKey, ChineseScript, ClipboardHandling, KeyboardImplementation,
-    LLMPrompt, LanguageDetectionMode, OverlayPosition, OverlayStyle, PasteMethod,
+    LLMPrompt, LanguageDetectionMode, OverlayAlign, OverlayPosition, OverlayStyle, PasteMethod,
     ShortcutActivation, ShortcutBinding, SoundTheme, Theme, TypingTool, VadBackend,
     APPLE_INTELLIGENCE_PROVIDER_ID,
 };
@@ -760,15 +760,35 @@ pub fn change_overlay_position_setting(app: AppHandle, position: String) -> Resu
 
 #[tauri::command]
 #[specta::specta]
+pub fn change_overlay_align_setting(app: AppHandle, align: String) -> Result<(), String> {
+    let mut settings = settings::get_settings(&app);
+    settings.overlay_align = match align.as_str() {
+        "left" => OverlayAlign::Left,
+        "right" => OverlayAlign::Right,
+        _ => OverlayAlign::Center,
+    };
+    settings::write_settings(&app, settings);
+    crate::utils::update_overlay_position(&app);
+    Ok(())
+}
+
+/// The indicator was dragged and released: settle it on the nearest anchor.
+#[tauri::command]
+#[specta::specta]
+pub fn snap_overlay(app: AppHandle) {
+    crate::overlay::snap_to_nearest_anchor(&app);
+}
+
+#[tauri::command]
+#[specta::specta]
 pub fn change_overlay_style_setting(app: AppHandle, style: String) -> Result<(), String> {
     let mut settings = settings::get_settings(&app);
     let parsed = match style.as_str() {
         "none" => OverlayStyle::None,
         "pill" => OverlayStyle::Pill,
-        "notch" => OverlayStyle::Notch,
         other => {
-            warn!("Invalid overlay style '{}', defaulting to the notch", other);
-            OverlayStyle::Notch
+            warn!("Invalid overlay style '{}', defaulting to the pill", other);
+            OverlayStyle::Pill
         }
     };
     settings.overlay_style = parsed;

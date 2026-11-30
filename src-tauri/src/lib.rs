@@ -21,7 +21,6 @@ mod managers;
 mod memory;
 mod notices;
 mod overlay;
-mod overlay_notch;
 mod paste_tx;
 pub mod portable;
 #[cfg(target_os = "linux")]
@@ -404,6 +403,24 @@ fn initialize_core_logic(app_handle: &AppHandle) {
 
     // Create the recording overlay window (hidden by default)
     utils::create_recording_overlay(app_handle);
+
+    // Design aid for debug builds: `ECO_DEBUG_NOTICE=1` raises a notice a few
+    // seconds after launch, so the notice card can be looked at without
+    // breaking a microphone first.
+    #[cfg(debug_assertions)]
+    if std::env::var_os("ECO_DEBUG_NOTICE").is_some() {
+        let handle = app_handle.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_secs(6));
+            notices::raise(
+                &handle,
+                notices::Notice::new(
+                    notices::NoticeCode::MicrophoneSilent,
+                    notices::NoticeSource::Dictation,
+                ),
+            );
+        });
+    }
 }
 
 #[tauri::command]
@@ -706,6 +723,8 @@ pub fn run(cli_args: CliArgs) {
             shortcut::change_spoken_languages_setting,
             shortcut::change_overlay_position_setting,
             shortcut::change_overlay_style_setting,
+            shortcut::change_overlay_align_setting,
+            shortcut::snap_overlay,
             shortcut::change_debug_mode_setting,
             shortcut::change_word_correction_threshold_setting,
             shortcut::change_extra_recording_buffer_setting,
