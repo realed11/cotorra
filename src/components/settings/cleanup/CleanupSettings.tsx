@@ -220,7 +220,6 @@ export const CleanupSettings: React.FC = () => {
           checked={useContext}
           onChange={(value) => updateSetting("cleanup_use_context", value)}
           isUpdating={isUpdating("cleanup_use_context")}
-          disabled={!enabled}
           label={t("cleanup.context.label")}
           description={t("cleanup.context.description")}
           descriptionMode="tooltip"

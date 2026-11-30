@@ -9,6 +9,7 @@ import type {
   TranscribeAcceleratorSetting,
   ShortcutActivation,
   TextShortcut,
+  DictionaryCorrection,
   VadBackend,
   LanguageDetectionMode,
   CleanupModelId,
@@ -148,6 +149,12 @@ const settingUpdaters: {
   custom_words: (value) => commands.updateCustomWords(value as string[]),
   text_shortcuts: (value) =>
     commands.changeTextShortcutsSetting(value as TextShortcut[]),
+  dictionary_corrections: (value) =>
+    commands.changeDictionaryCorrectionsSetting(
+      value as DictionaryCorrection[],
+    ),
+  voice_press_enter: (value) =>
+    commands.changeVoicePressEnterSetting(value as boolean),
   word_correction_threshold: (value) =>
     commands.changeWordCorrectionThresholdSetting(value as number),
   paste_delay_ms: (value) =>

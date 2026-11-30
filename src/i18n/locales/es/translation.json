@@ -349,6 +349,10 @@
           "transcribe_with_post_process": {
             "name": "Tecla de post procesamiento",
             "description": "Opcional: Una tecla de acceso rápido dedicada que siempre aplica post procesamiento con IA a tu transcripción."
+          },
+          "paste_last_transcript": {
+            "name": "Atajo de pegar el último dictado",
+            "description": "El atajo de teclado para volver a pegar tu último dictado donde esté ahora el cursor."
           }
         },
         "errors": {
@@ -574,6 +578,10 @@
           "superEnter": "Super+Intro",
           "ctrlEnter": "Ctrl+Intro"
         }
+      },
+      "voicePressEnter": {
+        "label": "Pulsar Intro con la voz",
+        "description": "Termina un dictado con «pulsa enter», «pulsa intro» o «press enter» y Cotorra pulsará Intro en cuanto pegue el texto. La frase no se escribe."
       },
       "translateToEnglish": {
         "label": "Traducir al inglés",
@@ -1073,7 +1081,20 @@
       "help": "Escríbelo tal como debe aparecer. Cotorra lo escribirá así cuando lo oiga.",
       "placeholder": "El término, como quieres que se escriba",
       "cancel": "Cancelar",
-      "confirm": "Añadir término"
+      "confirm": "Añadir término",
+      "tabs": {
+        "term": "Término",
+        "correction": "Corrección"
+      },
+      "correction": {
+        "title": "Añadir una corrección",
+        "help": "Corrige lo que Cotorra escribe mal: indica qué escribe y qué debería escribir en su lugar.",
+        "wrong": "Cotorra escribe",
+        "right": "Debería escribir",
+        "wrongPlaceholder": "El texto incorrecto",
+        "rightPlaceholder": "El texto correcto",
+        "confirm": "Añadir corrección"
+      }
     }
   },
   "cleanup": {
@@ -1084,7 +1105,7 @@
     },
     "context": {
       "label": "Usar el contexto de la app",
-      "description": "Deja que el modelo sepa en qué app dictas y el texto anterior al cursor, para ajustar el tono y las mayúsculas. Los campos de contraseña nunca se leen."
+      "description": "Deja que Cotorra sepa en qué app dictas y el texto anterior al cursor, para ajustar el tono, los espacios y las mayúsculas. Los campos de contraseña nunca se leen."
     },
     "model": {
       "title": "Modelo",
