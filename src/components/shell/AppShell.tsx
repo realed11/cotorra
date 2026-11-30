@@ -2,6 +2,8 @@ import {
   BookBookmarkIcon,
   GearSixIcon,
   HouseIcon,
+  LightningIcon,
+  PenNibIcon,
 } from "@phosphor-icons/react";
 import React, { useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -9,15 +11,17 @@ import CotorraWordmark from "../icons/CotorraWordmark";
 import { SettingsModal } from "./SettingsModal";
 import type { SidebarSection } from "../Sidebar";
 
-export type Page = "home" | "dictionary";
+export type Page = "home" | "style" | "dictionary" | "shortcuts";
 
 const PAGES = [
   { id: "home", labelKey: "shell.nav.home", icon: HouseIcon },
+  { id: "style", labelKey: "shell.nav.style", icon: PenNibIcon },
   {
     id: "dictionary",
     labelKey: "shell.nav.dictionary",
     icon: BookBookmarkIcon,
   },
+  { id: "shortcuts", labelKey: "shell.nav.shortcuts", icon: LightningIcon },
 ] as const;
 
 interface AppShellProps {

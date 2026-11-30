@@ -585,6 +585,17 @@ async cancelOperation() : Promise<void> {
     await TAURI_INVOKE("cancel_operation");
 },
 /**
+ * Replaces the user's text shortcuts, tidied (see `text_shortcuts::sanitize`).
+ */
+async changeTextShortcutsSetting(shortcuts: TextShortcut[]) : Promise<Result<null, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("change_text_shortcuts_setting", { shortcuts }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
  * Writes an uncaught frontend error to the app log, where a blank window
  * would otherwise leave no trace.
  */
@@ -1273,7 +1284,11 @@ cleanup_model?: CleanupModelId;
  * Let the cleanup see the app being dictated into and the text before
  * the cursor.
  */
-cleanup_use_context?: boolean; cleanup_tones?: CleanupTones }
+cleanup_use_context?: boolean; cleanup_tones?: CleanupTones; 
+/**
+ * Phrases the user says that stand for a longer text.
+ */
+text_shortcuts?: TextShortcut[] }
 export type AudioDevice = { index: string; name: string; is_default: boolean }
 export type AutoSubmitKey = "enter" | "ctrl_enter" | "cmd_enter"
 export type AutoUnavailableReason = 
@@ -1684,6 +1699,15 @@ export type StreamTextEvent = { committed: string; tentative: string }
  * Semantic kind of "working" phase, used to localize the spinner label.
  */
 export type StreamWorkKind = "transcribing" | "polishing"
+export type TextShortcut = { 
+/**
+ * What the user says.
+ */
+trigger: string; 
+/**
+ * What gets written.
+ */
+replacement: string }
 /**
  * UI appearance mode. `System` follows the OS `prefers-color-scheme`; `Light`
  * and `Dark` force one of the two palettes Handy already ships.

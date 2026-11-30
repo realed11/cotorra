@@ -979,7 +979,15 @@ impl ShortcutAction for TranscribeAction {
                             // The user's hook only changes what gets pasted;
                             // history above keeps the text as produced.
                             let Some(final_text) = complete_unless_cancelled(
-                                crate::transcription_hook::apply(&ah, processed.final_text),
+                                crate::transcription_hook::apply(
+                                    &ah,
+                                    // Shortcuts have one right answer, so
+                                    // code expands them, after the cleanup.
+                                    crate::text_shortcuts::expand(
+                                        &processed.final_text,
+                                        &settings.text_shortcuts,
+                                    ),
+                                ),
                                 || rm.was_cancelled_since(cancel_generation),
                             )
                             .await

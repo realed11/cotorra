@@ -32,6 +32,7 @@ mod settings;
 mod shortcut;
 mod signal_handle;
 mod system_languages;
+mod text_shortcuts;
 mod transcription_coordinator;
 mod transcription_hook;
 mod tray;
@@ -790,6 +791,7 @@ pub fn run(cli_args: CliArgs) {
             trigger_update_check,
             show_main_window_command,
             commands::cancel_operation,
+            commands::change_text_shortcuts_setting,
             commands::report_frontend_error,
             commands::is_portable,
             commands::is_update_checks_locked,

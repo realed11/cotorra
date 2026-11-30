@@ -1014,7 +1014,9 @@
     "nav": {
       "home": "Inicio",
       "dictionary": "Diccionario",
-      "settings": "Ajustes"
+      "settings": "Ajustes",
+      "style": "Estilo",
+      "shortcuts": "Atajos"
     },
     "close": "Cerrar"
   },
@@ -1093,6 +1095,74 @@
       "delete": "Eliminar {{model}}",
       "downloadFailed": "No se pudo descargar {{model}}",
       "deleteFailed": "No se pudo eliminar {{model}}"
+    }
+  },
+  "style": {
+    "title": "Estilo",
+    "subtitle": "Elige cómo escribe Cotorra según dónde dictes. El tono solo cambia mayúsculas y puntuación; las palabras siguen siendo las tuyas.",
+    "needsCleanup": "El estilo lo aplica la limpieza con IA. Actívala y descarga un modelo para usarlo.",
+    "openCleanup": "Abrir ajustes de limpieza",
+    "categories": {
+      "personal": {
+        "name": "Mensajes personales",
+        "heading": "Tono en mensajes personales",
+        "apps": "Mensajes, WhatsApp, Telegram y similares."
+      },
+      "work": {
+        "name": "Mensajes de trabajo",
+        "heading": "Tono en mensajes de trabajo",
+        "apps": "Slack, Teams, Discord y similares."
+      },
+      "email": {
+        "name": "Correo",
+        "heading": "Tono en el correo",
+        "apps": "Mail, Gmail, Outlook, Superhuman y similares."
+      },
+      "other": {
+        "name": "Todo lo demás",
+        "heading": "Tono en todo lo demás",
+        "apps": "Notas, documentos, navegadores, editores y cualquier otra app."
+      }
+    },
+    "tones": {
+      "none": {
+        "name": "Tal como lo dictas",
+        "description": "Solo limpia, sin aplicar ningún tono.",
+        "example": "Hola, Marta, ¿te viene bien mañana a las diez?"
+      },
+      "formal": {
+        "name": "Formal",
+        "description": "Frases completas y toda la puntuación.",
+        "example": "Hola, Marta. ¿Te viene bien mañana a las diez?"
+      },
+      "casual": {
+        "name": "Cercano",
+        "description": "Puntuación relajada, mayúsculas normales.",
+        "example": "Hola Marta, ¿te viene bien mañana a las diez"
+      },
+      "very_casual": {
+        "name": "Muy informal",
+        "description": "Todo en minúsculas y sin punto final.",
+        "example": "hola marta, te viene bien mañana a las diez"
+      }
+    }
+  },
+  "shortcuts": {
+    "title": "Atajos",
+    "subtitle": "Di una frase corta y Cotorra escribe el texto largo: tu correo, una dirección, una respuesta que envías a menudo.",
+    "search_one": "{{count}} atajo",
+    "search_other": "{{count}} atajos",
+    "add": "Añadir atajo",
+    "empty": "Aún no hay atajos. Añade una frase y el texto que representa.",
+    "noMatches": "Ningún atajo coincide con esa búsqueda.",
+    "remove": "Quitar {{trigger}}",
+    "dialog": {
+      "title": "Añadir un atajo",
+      "help": "Cuando digas la frase, Cotorra escribirá el texto. Si dices solo la frase, obtienes el texto y nada más.",
+      "trigger": "Lo que dices, por ejemplo «mi correo»",
+      "replacement": "Lo que se escribe",
+      "cancel": "Cancelar",
+      "confirm": "Añadir atajo"
     }
   }
 }

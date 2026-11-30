@@ -649,6 +649,9 @@ pub struct AppSettings {
     pub cleanup_use_context: bool,
     #[serde(default)]
     pub cleanup_tones: CleanupTones,
+    /// Phrases the user says that stand for a longer text.
+    #[serde(default)]
+    pub text_shortcuts: Vec<crate::text_shortcuts::TextShortcut>,
 }
 
 fn default_model() -> String {
@@ -1169,6 +1172,7 @@ pub fn get_default_settings() -> AppSettings {
         cleanup_model: default_cleanup_model(),
         cleanup_use_context: default_cleanup_use_context(),
         cleanup_tones: CleanupTones::default(),
+        text_shortcuts: Vec::new(),
     }
 }
 
