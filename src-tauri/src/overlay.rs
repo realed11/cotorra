@@ -1,8 +1,9 @@
 use crate::input;
-use crate::notices::Notice;
+use crate::notices::{Notice, NoticeLevel};
 use crate::settings;
 use crate::settings::{OverlayAlign, OverlayPosition, OverlayStyle};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::Mutex;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize};
 
@@ -58,8 +59,11 @@ const OVERLAY_STREAM_HEIGHT: f64 = 120.0;
 const NOTICE_STATE: &str = "notice";
 const LIVE_NOTICE_STATE: &str = "live_notice";
 
-/// How long a notice holds before the overlay fades it.
-const NOTICE_HOLD: Duration = Duration::from_secs(4);
+/// The longest a notice stays up. The card itself dismisses it sooner, when
+/// the countdown around its close button runs out (4 s, or 6 s with a
+/// button), and holds it while the pointer is over the card; this only
+/// clears a card whose countdown never finished.
+const NOTICE_HOLD: Duration = Duration::from_secs(60);
 
 fn is_live_state(state: &str) -> bool {
     state == "streaming" || state == LIVE_NOTICE_STATE
@@ -686,6 +690,10 @@ pub fn show_processing_overlay(app_handle: &AppHandle) {
 /// [`NOTICE_HOLD`] unless something newer has shown. With the overlay off, it
 /// still hides the session's overlay in case the setting changed mid-session.
 pub fn show_overlay_notice(app_handle: &AppHandle, notice: &Notice) {
+    // A failure about the session outranks what was waiting for it to end.
+    if notice.level != NoticeLevel::Info {
+        take_pending_info();
+    }
     if !OVERLAY_ENABLED.load(Ordering::Relaxed) {
         hide_recording_overlay(app_handle);
         return;
@@ -709,6 +717,30 @@ pub fn show_overlay_notice(app_handle: &AppHandle, notice: &Notice) {
             }
         });
     });
+}
+
+/// An informational notice that waits for the session on the indicator to
+/// end; see [`show_info_notice`].
+static PENDING_INFO: Mutex<Option<Notice>> = Mutex::new(None);
+
+fn take_pending_info() -> Option<Notice> {
+    PENDING_INFO
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .take()
+}
+
+/// Shows an informational notice now, or, while a dictation owns the
+/// indicator, when that dictation ends: a card in place of the pill would hide
+/// the waveform while the user speaks. A newer one replaces a waiting one.
+pub fn show_info_notice(app_handle: &AppHandle, notice: Notice) {
+    if OVERLAY_SESSION_SHOWING.load(Ordering::SeqCst) {
+        *PENDING_INFO
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(notice);
+        return;
+    }
+    show_overlay_notice(app_handle, &notice);
 }
 
 /// Hides the notice early, unless a new session has replaced it.
@@ -845,7 +877,14 @@ static OVERLAY_SESSION_LIVE: AtomicBool = AtomicBool::new(false);
 
 /// Hides the recording overlay window with fade-out animation
 pub fn hide_recording_overlay(app_handle: &AppHandle) {
-    OVERLAY_SESSION_SHOWING.store(false, Ordering::SeqCst);
+    let session_ended = OVERLAY_SESSION_SHOWING.swap(false, Ordering::SeqCst);
+    if session_ended {
+        if let Some(notice) = take_pending_info() {
+            OVERLAY_SESSION_LIVE.store(false, Ordering::SeqCst);
+            show_overlay_notice(app_handle, &notice);
+            return;
+        }
+    }
     OVERLAY_SESSION_LIVE.store(false, Ordering::SeqCst);
     // Always hide the overlay regardless of settings - if setting was changed while recording,
     // we still want to hide it properly

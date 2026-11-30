@@ -46,12 +46,16 @@ static MIGRATIONS: &[M] = &[
 
 /// Nullable columns added outside [`MIGRATIONS`]; see
 /// [`HistoryManager::apply_migrations`].
-const ADDED_COLUMNS: &[&str] = &["source_name", "language", "language_source"];
+const ADDED_COLUMNS: &[&str] = &["source_name", "language", "language_source", "status"];
+
+/// `status` of a dictation that was cancelled and kept so it can be
+/// recovered. Any other entry has no status.
+const STATUS_CANCELLED: &str = "cancelled";
 
 /// Every column a [`HistoryEntry`] is read from.
 const ENTRY_COLUMNS: &str = "id, file_name, timestamp, saved, title, transcription_text, \
     post_processed_text, post_process_prompt, post_process_requested, source_name, language, \
-    language_source";
+    language_source, status";
 
 /// What the home screen shows about all dictation so far.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, Type)]
@@ -124,6 +128,9 @@ pub struct HistoryEntry {
     pub language: Option<String>,
     /// How that language was chosen; `None` before it was recorded.
     pub language_source: Option<LanguageSource>,
+    /// A dictation the user cancelled, kept untranscribed so they can
+    /// recover it.
+    pub cancelled: bool,
 }
 
 pub struct HistoryManager {
@@ -351,6 +358,7 @@ impl HistoryManager {
                 .get::<_, Option<String>>("language_source")?
                 .as_deref()
                 .and_then(LanguageSource::parse),
+            cancelled: row.get::<_, Option<String>>("status")?.as_deref() == Some(STATUS_CANCELLED),
         })
     }
 
@@ -383,10 +391,33 @@ impl HistoryManager {
             source_name: None,
             language,
             language_source,
+            cancelled: false,
         })?;
 
         self.cleanup_old_entries()?;
 
+        Ok(entry)
+    }
+
+    /// Keep a cancelled dictation whose WAV is already at `file_name`, so the
+    /// user can still recover it.
+    pub fn save_cancelled_entry(&self, file_name: String) -> Result<HistoryEntry> {
+        let entry = self.insert_entry(HistoryEntry {
+            id: 0,
+            file_name,
+            timestamp: Utc::now().timestamp(),
+            saved: false,
+            title: String::new(),
+            transcription_text: String::new(),
+            post_processed_text: None,
+            post_process_prompt: None,
+            post_process_requested: false,
+            source_name: None,
+            language: None,
+            language_source: None,
+            cancelled: true,
+        })?;
+        self.cleanup_old_entries()?;
         Ok(entry)
     }
 
@@ -407,6 +438,7 @@ impl HistoryManager {
             source_name: Some(source_name),
             language: None,
             language_source: None,
+            cancelled: false,
         })
     }
 
@@ -427,8 +459,9 @@ impl HistoryManager {
                 post_process_requested,
                 source_name,
                 language,
-                language_source
-            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+                language_source,
+                status
+            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
             params![
                 &entry.file_name,
                 entry.timestamp,
@@ -441,6 +474,7 @@ impl HistoryManager {
                 &entry.source_name,
                 &entry.language,
                 entry.language_source.map(LanguageSource::as_str),
+                entry.cancelled.then_some(STATUS_CANCELLED),
             ],
         )?;
         entry.id = conn.last_insert_rowid();
@@ -459,7 +493,9 @@ impl HistoryManager {
         Ok(entry)
     }
 
-    /// Update an existing history entry with new transcription results (used by retry).
+    /// Update an existing history entry with new transcription results (used
+    /// by retry and recovery). A recovered cancelled dictation becomes an
+    /// ordinary one.
     pub fn update_transcription(
         &self,
         id: i64,
@@ -476,7 +512,8 @@ impl HistoryManager {
                  post_processed_text = ?2,
                  post_process_prompt = ?3,
                  language = ?4,
-                 language_source = ?5
+                 language_source = ?5,
+                 status = NULL
              WHERE id = ?6",
             params![
                 transcription_text,
@@ -843,7 +880,8 @@ mod tests {
                 post_process_requested BOOLEAN NOT NULL DEFAULT 0,
                 source_name TEXT,
                 language TEXT,
-                language_source TEXT
+                language_source TEXT,
+                status TEXT
             );",
         )
         .expect("create transcription_history table");
@@ -933,6 +971,28 @@ mod tests {
         assert_eq!(entry.language.as_deref(), Some("de"));
         assert_eq!(entry.language_source, Some(LanguageSource::Detected));
         assert_eq!(latest("from_the_future").language_source, None);
+    }
+
+    #[test]
+    fn a_cancelled_dictation_is_marked_and_is_never_the_last_transcript() {
+        let conn = setup_conn();
+        insert_entry(&conn, 100, "completed", None);
+        conn.execute(
+            "INSERT INTO transcription_history (file_name, timestamp, title, transcription_text, status)
+             VALUES ('c.wav', 200, 'c', '', 'cancelled')",
+            [],
+        )
+        .expect("insert cancelled entry");
+
+        let latest = HistoryManager::get_latest_entry_with_conn(&conn)
+            .unwrap()
+            .unwrap();
+        assert!(latest.cancelled);
+        let completed = HistoryManager::get_latest_completed_entry_with_conn(&conn)
+            .unwrap()
+            .unwrap();
+        assert_eq!(completed.transcription_text, "completed");
+        assert!(!completed.cancelled);
     }
 
     #[test]

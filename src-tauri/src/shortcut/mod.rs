@@ -939,6 +939,11 @@ pub fn change_whats_new_last_seen_version_setting(
 #[specta::specta]
 pub fn update_custom_words(app: AppHandle, words: Vec<String>) -> Result<(), String> {
     let mut settings = settings::get_settings(&app);
+    // A learned term the user removed is no longer learned, should they add
+    // it again by hand.
+    settings
+        .learned_words
+        .retain(|learned| words.contains(learned));
     settings.custom_words = words;
     settings::write_settings(&app, settings);
     Ok(())

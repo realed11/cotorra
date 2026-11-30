@@ -25,6 +25,7 @@ import React, {
 import { useTranslation } from "react-i18next";
 import { commands, events } from "@/bindings";
 import type { DictationStats, HistoryEntry } from "@/bindings";
+import { notify } from "@/stores/noticeStore";
 import { CleanupSetup } from "./CleanupSetup";
 
 const PAGE_SIZE = 60;
@@ -84,6 +85,7 @@ export const Home: React.FC = () => {
   // One recording plays at a time.
   const [playing, setPlaying] = useState<number | null>(null);
   const player = useRef<HTMLAudioElement | null>(null);
+  const [recovering, setRecovering] = useState<number | null>(null);
 
   const loadStats = useCallback(async () => {
     const result = await commands.getDictationStats();
@@ -154,6 +156,16 @@ export const Home: React.FC = () => {
     void audio.play().catch(stop);
   };
 
+  // Transcribes a cancelled dictation; the entry comes back as an update.
+  const recover = async (entry: HistoryEntry) => {
+    setRecovering(entry.id);
+    const result = await commands.recoverCancelledDictation(entry.id);
+    setRecovering(null);
+    if (result.status === "error") {
+      notify({ title: t("home.history.recoverFailed"), detail: result.error });
+    }
+  };
+
   const remove = async (entry: HistoryEntry) => {
     if (playing === entry.id) stop();
     setEntries((prev) => prev.filter((e) => e.id !== entry.id));
@@ -174,7 +186,11 @@ export const Home: React.FC = () => {
       [];
     for (const entry of entries) {
       const text = textOf(entry);
-      if (!text || (needle && !text.toLowerCase().includes(needle))) continue;
+      // A cancelled dictation has no text yet, only its recording.
+      if (
+        entry.cancelled ? needle : !text || !text.toLowerCase().includes(needle)
+      )
+        continue;
       const date = new Date(entry.timestamp * 1000);
       const key = date.toDateString();
       const last = groups[groups.length - 1];
@@ -287,9 +303,24 @@ export const Home: React.FC = () => {
                     <span className="w-[52px] shrink-0 pt-[3px] text-[11.5px] tabular-nums text-ink-3">
                       {timeFormat.format(new Date(entry.timestamp * 1000))}
                     </span>
-                    <p className="min-w-0 flex-1 select-text whitespace-pre-wrap text-[14.5px] leading-[1.45]">
-                      {textOf(entry)}
-                    </p>
+                    {entry.cancelled ? (
+                      <button
+                        type="button"
+                        disabled={recovering === entry.id}
+                        className="min-w-0 flex-1 text-start text-[14.5px] leading-[1.45] text-ink-2 transition-colors duration-150 hover:text-text disabled:hover:text-ink-2"
+                        onClick={() => recover(entry)}
+                      >
+                        {t(
+                          recovering === entry.id
+                            ? "home.history.recovering"
+                            : "home.history.cancelled",
+                        )}
+                      </button>
+                    ) : (
+                      <p className="min-w-0 flex-1 select-text whitespace-pre-wrap text-[14.5px] leading-[1.45]">
+                        {textOf(entry)}
+                      </p>
+                    )}
                     <span
                       className={`flex shrink-0 gap-1 transition-opacity duration-150 group-hover:opacity-100 ${playing === entry.id ? "opacity-100" : "opacity-0"}`}
                     >
@@ -316,7 +347,7 @@ export const Home: React.FC = () => {
                           )}
                         </button>
                       )}
-                      {entry.file_name && (
+                      {entry.file_name && !entry.cancelled && (
                         <button
                           type="button"
                           aria-label={t("home.history.retry")}
@@ -329,19 +360,21 @@ export const Home: React.FC = () => {
                           <Icon icon={ArrowReloadHorizontalIcon} size={15} />
                         </button>
                       )}
-                      <button
-                        type="button"
-                        aria-label={t("home.history.copy")}
-                        title={t("home.history.copy")}
-                        className="grid size-7 place-items-center rounded-full text-ink-2 transition-[background-color,transform] duration-150 hover:bg-line hover:text-text active:scale-95"
-                        onClick={() => copy(entry)}
-                      >
-                        {copied === entry.id ? (
-                          <Icon icon={Tick02Icon} size={15} strokeWidth={2} />
-                        ) : (
-                          <Icon icon={Copy01Icon} size={15} />
-                        )}
-                      </button>
+                      {!entry.cancelled && (
+                        <button
+                          type="button"
+                          aria-label={t("home.history.copy")}
+                          title={t("home.history.copy")}
+                          className="grid size-7 place-items-center rounded-full text-ink-2 transition-[background-color,transform] duration-150 hover:bg-line hover:text-text active:scale-95"
+                          onClick={() => copy(entry)}
+                        >
+                          {copied === entry.id ? (
+                            <Icon icon={Tick02Icon} size={15} strokeWidth={2} />
+                          ) : (
+                            <Icon icon={Copy01Icon} size={15} />
+                          )}
+                        </button>
+                      )}
                       <button
                         type="button"
                         aria-label={t("home.history.delete")}

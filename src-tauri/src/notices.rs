@@ -5,6 +5,12 @@
 //! A dictation notice replaces the overlay, so a failure site calls [`raise`]
 //! instead of hiding it. If another session owns the overlay by then, call
 //! [`raise_without_overlay`].
+//!
+//! [`inform`] is the one exception to "notices are failures": something the
+//! user may want to know about or undo, such as a word learned from their
+//! correction. It is shown on the indicator's card only, never kept in the
+//! store, the tray or the main window, and it may carry a [`NoticeAction`]
+//! that the card offers as a button.
 
 use crate::overlay;
 use crate::tray;
@@ -23,6 +29,8 @@ pub enum NoticeLevel {
     Error,
     /// The user got a result, but not the one they set up.
     Warning,
+    /// Nothing went wrong; see [`inform`].
+    Info,
 }
 
 /// Each source has one slot in the store. Only dictation notices use the
@@ -54,6 +62,16 @@ pub enum NoticeCode {
     /// The local cleanup model could not run; the transcript was pasted as
     /// it was heard.
     CleanupFailed,
+    /// No text field had the focus, so the text was left on the clipboard.
+    NoTextField,
+    /// A word from the user's correction went into the dictionary; `detail`
+    /// is the word.
+    WordLearned,
+    /// A recording was cancelled and kept in history in case it was a slip.
+    DictationCancelled,
+    /// The recording microphone changed without the user choosing it;
+    /// `detail` is its name.
+    MicrophoneChanged,
 }
 
 impl NoticeCode {
@@ -69,8 +87,12 @@ impl NoticeCode {
             | Self::ModelLoadFailed
             | Self::NoModelSelected
             | Self::FileTranscriptionFailed => NoticeLevel::Error,
-            Self::PostProcessFailed | Self::FilePostProcessFailed | Self::CleanupFailed => {
-                NoticeLevel::Warning
+            Self::PostProcessFailed
+            | Self::FilePostProcessFailed
+            | Self::CleanupFailed
+            | Self::NoTextField => NoticeLevel::Warning,
+            Self::WordLearned | Self::DictationCancelled | Self::MicrophoneChanged => {
+                NoticeLevel::Info
             }
         }
     }
@@ -91,8 +113,22 @@ impl NoticeCode {
             Self::FileTranscriptionFailed => &strings.file_transcription_failed_title,
             Self::FilePostProcessFailed => &strings.file_post_process_failed_title,
             Self::CleanupFailed => &strings.cleanup_failed_title,
+            Self::NoTextField => &strings.no_text_field_title,
+            Self::WordLearned => &strings.word_learned_title,
+            Self::DictationCancelled => &strings.dictation_cancelled_title,
+            Self::MicrophoneChanged => &strings.microphone_changed_title,
         }
     }
+}
+
+/// What the button on an informational notice does.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum NoticeAction {
+    /// Undo learning these words: take them out of the dictionary again.
+    ForgetWords { words: Vec<String> },
+    /// Undo a cancel: transcribe the kept recording and paste it.
+    RecoverDictation { entry_id: i64 },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -102,6 +138,8 @@ pub struct Notice {
     pub source: NoticeSource,
     /// What only Rust knows, such as a model name or a raw error.
     pub detail: Option<String>,
+    /// The card's button, for an informational notice.
+    pub action: Option<NoticeAction>,
 }
 
 impl Notice {
@@ -111,11 +149,17 @@ impl Notice {
             level: code.level(),
             source,
             detail: None,
+            action: None,
         }
     }
 
     pub fn with_detail(mut self, detail: impl Into<Option<String>>) -> Self {
         self.detail = detail.into();
+        self
+    }
+
+    pub fn with_action(mut self, action: NoticeAction) -> Self {
+        self.action = Some(action);
         self
     }
 }
@@ -151,7 +195,8 @@ fn remove(active: &mut Vec<Notice>, source: NoticeSource, code: Option<NoticeCod
     active.len() != before
 }
 
-/// The notice the tray shows: the newest at the highest level.
+/// The notice the tray shows: the newest at the highest level. Informational
+/// notices are never stored, so they never get here.
 fn headline(active: &[Notice]) -> Option<&Notice> {
     active
         .iter()
@@ -189,6 +234,13 @@ pub fn raise_without_overlay(app: &AppHandle, notice: Notice) {
         publish(app, &active, Some(notice));
     }
     tray::refresh_tray_icon(app);
+}
+
+/// Shows an informational notice on the indicator's card, and nowhere else.
+/// While a dictation owns the indicator it waits for that dictation to end.
+pub fn inform(app: &AppHandle, notice: Notice) {
+    debug_assert_eq!(notice.level, NoticeLevel::Info);
+    overlay::show_info_notice(app, notice);
 }
 
 /// Call when `source` next succeeds, before raising anything about that run.
@@ -237,6 +289,19 @@ pub fn dismiss_notice(app: AppHandle, source: NoticeSource, code: NoticeCode) {
 #[specta::specta]
 pub fn dismiss_overlay_notice(app: AppHandle) {
     overlay::dismiss_overlay_notice(&app);
+}
+
+/// The button on an informational notice's card was pressed.
+#[tauri::command]
+#[specta::specta]
+pub fn run_notice_action(app: AppHandle, action: NoticeAction) {
+    overlay::dismiss_overlay_notice(&app);
+    match action {
+        NoticeAction::ForgetWords { words } => crate::learning::forget(&app, &words),
+        NoticeAction::RecoverDictation { entry_id } => {
+            crate::recovery::recover_in_background(&app, entry_id)
+        }
+    }
 }
 
 #[cfg(test)]

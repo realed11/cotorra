@@ -52,7 +52,9 @@ Backend, `src-tauri/src/`:
 - `transcription_coordinator.rs`, `actions.rs`: the dictation session from shortcut to paste.
 - `cleanup/`: the local cleanup pass of the main shortcut. `models.rs` is the registry and download, `server.rs` the `llama-server` sidecar (started when a recording starts, stopped when idle, killed with the app), `prompt.rs` the prompt, `guard.rs` what skips the model and which replies are refused, `apps.rs` the app categories.
 - `output_rules/`: the rules with one right answer, in code around the cleanup. `voice_commands.rs` runs before it; `corrections.rs`, `punctuation.rs` and `join.rs` (space and capital against the text before the cursor) after it. Each file documents the exact rule it applies.
-- `context.rs`: where the text goes, read through Accessibility when a recording starts, for the cleanup and for the join.
+- `context.rs`: where the text goes, read through Accessibility when a recording starts, for the cleanup and for the join; also whether the focused element can take a paste at all (`paste_target`; with no text field the text stays on the clipboard).
+- `learning/`: the auto-dictionary. After a paste it follows the field in a sequential Accessibility loop and adds a name or term the user corrects to `custom_words` (also listed in `learned_words`). `rules.rs` documents what counts.
+- `recovery.rs`: a cancelled recording with speech is kept as a history entry marked cancelled, and can be transcribed and pasted after all.
 - `llm_client.rs`: post-processing providers, used by the second shortcut.
 - `shortcut/`: global hotkeys (`handy-keys` on macOS).
 - `overlay.rs`: the indicator panel and its placement.
@@ -88,6 +90,8 @@ Rules:
 - There is one notice per `NoticeSource`; a newer one replaces it. When a source next succeeds, call `notices::clear` before raising anything about that session.
 - A message from the frontend goes through `notify` in `stores/noticeStore.ts`, the app's only toast.
 - A dictation notice replaces the indicator, so call `raise` instead of hiding it. If a newer session owns the indicator by then, call `raise_without_overlay`.
+
+**Informational notices** (level `Info`: a word learned, a dictation cancelled, the microphone changed) go through `notices::inform`. They show on the indicator's card only, are never stored, and never reach the tray or the main window. While a dictation owns the indicator, one waits for it to end. One may carry a `NoticeAction`, which the card offers as an Undo button and `run_notice_action` carries out. The card dismisses itself when the countdown ring around its close button runs out (4 s, 6 s with a button), and the pointer over it holds it.
 
 ## Conventions
 

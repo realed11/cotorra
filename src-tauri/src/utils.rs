@@ -227,7 +227,8 @@ pub fn cancel_current_operation(app: &AppHandle) {
     // Cancel any ongoing recording
     let audio_manager = app.state::<Arc<AudioRecordingManager>>();
     let recording_was_active = audio_manager.is_recording();
-    audio_manager.cancel_recording();
+    let cancelled_samples = audio_manager.cancel_recording();
+    let input_silent = audio_manager.last_input_silent();
 
     // Abandon any live streaming transcription, and stop a transcription
     // already in progress
@@ -238,6 +239,12 @@ pub fn cancel_current_operation(app: &AppHandle) {
     // Update tray icon and hide overlay
     set_tray_state(app, crate::tray::TrayIconState::Idle);
     hide_recording_overlay(app);
+
+    // A cancel can be a slip: keep a recording with speech in it, and offer
+    // it back on the indicator.
+    if let Some(samples) = cancelled_samples {
+        crate::recovery::keep_cancelled(app, samples, input_silent);
+    }
 
     // Unload model if immediate unload is enabled. Done before notifying the
     // coordinator, so a recording started next always loads afresh; it
