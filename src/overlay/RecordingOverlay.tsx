@@ -1,5 +1,11 @@
 import { listen } from "@tauri-apps/api/event";
-import { LockSimpleIcon } from "@phosphor-icons/react";
+import {
+  animate,
+  motion,
+  useMotionValue,
+  useTransform,
+  type MotionValue,
+} from "motion/react";
 import React, { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import "./RecordingOverlay.css";
@@ -57,8 +63,168 @@ const BAR_MAX = 14;
 // Matches the delay in `hide_recording_overlay`, so a notice can fade out.
 const FADE_MS = 300;
 
+// Springs. A spring starts from rest, so the shape is slow to leave, fast
+// through the middle and slow to settle, which is how Apple's Dynamic Island
+// moves. Opening overshoots by about 5% (response 0.45 s, damping 0.68);
+// closing is critically damped, so the shape slips back behind the camera
+// housing without a wobble. The open-source notch apps use the same response
+// times with a little less bounce.
+const OPEN_SPRING = { type: "spring", stiffness: 195, damping: 19 } as const;
+const CLOSE_SPRING = { type: "spring", stiffness: 195, damping: 28 } as const;
+
+// How far the island grows below the camera housing, and how much wider than
+// it, in points.
+const ISLAND_DROP = 34;
+const ISLAND_EXTRA_WIDTH = 22;
+const ISLAND_HANDS_FREE_EXTRA_WIDTH = 46;
+
 const cx = (...parts: (string | false | null | undefined)[]) =>
   parts.filter(Boolean).join(" ");
+
+// A padlock drawn for this app: the hands-free mark.
+const Lock: React.FC = () => (
+  <svg className="ind-lock" viewBox="0 0 18 24" aria-hidden="true">
+    <path
+      d="M5 11V7.5a4 4 0 0 1 8 0V11"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2.6"
+      strokeLinecap="round"
+    />
+    <rect
+      x="1.5"
+      y="10"
+      width="15"
+      height="12.5"
+      rx="3.2"
+      fill="currentColor"
+    />
+  </svg>
+);
+
+/** The outline of the island: a notch with concave top corners that blend
+ *  into the menu bar and round bottom corners, centred in a `total`-wide box. */
+const islandPath = (
+  total: number,
+  width: number,
+  height: number,
+  topRadius: number,
+  bottomRadius: number,
+) => {
+  const h = Math.max(height, topRadius + bottomRadius);
+  const left = (total - width) / 2;
+  const right = left + width;
+  return [
+    `M${left - topRadius} 0`,
+    `Q${left} 0 ${left} ${topRadius}`,
+    `L${left} ${h - bottomRadius}`,
+    `Q${left} ${h} ${left + bottomRadius} ${h}`,
+    `L${right - bottomRadius} ${h}`,
+    `Q${right} ${h} ${right} ${h - bottomRadius}`,
+    `L${right} ${topRadius}`,
+    `Q${right} 0 ${right + topRadius} 0`,
+    "Z",
+  ].join(" ");
+};
+
+interface IslandProps {
+  geometry: NotchGeometry;
+  open: boolean;
+  mode: Mode;
+  handsFree: boolean;
+  label: string;
+  children: React.ReactNode;
+}
+
+/** The notch form: the camera housing grows downward into a small island that
+ *  holds the marks, and shrinks back into it when done. */
+const NotchIsland: React.FC<IslandProps> = ({
+  geometry,
+  open,
+  mode,
+  handsFree,
+  label,
+  children,
+}) => {
+  const total =
+    geometry.notch_width + 2 * (geometry.side_width + geometry.ear_width);
+  const closed = {
+    width: geometry.notch_width,
+    height: geometry.height,
+    top: 6,
+    bottom: 12,
+  };
+  const target = !open
+    ? closed
+    : {
+        width:
+          mode === "notice"
+            ? geometry.notch_width + 2 * geometry.side_width
+            : geometry.notch_width +
+              (handsFree ? ISLAND_HANDS_FREE_EXTRA_WIDTH : ISLAND_EXTRA_WIDTH),
+        height: geometry.height + ISLAND_DROP,
+        top: 9,
+        bottom: 20,
+      };
+
+  const width = useMotionValue(closed.width);
+  const height = useMotionValue(closed.height);
+  const top = useMotionValue(closed.top);
+  const bottom = useMotionValue(closed.bottom);
+
+  // `animate` retargets a value that is already moving and keeps its
+  // velocity, so a state change mid-flight bends the motion instead of
+  // restarting it.
+  useEffect(() => {
+    const spring = open ? OPEN_SPRING : CLOSE_SPRING;
+    const controls = [
+      animate(width, target.width, spring),
+      animate(height, target.height, spring),
+      animate(top, target.top, spring),
+      animate(bottom, target.bottom, spring),
+    ];
+    return () => controls.forEach((control) => control.stop());
+    // The motion values are stable; only the targets matter.
+  }, [open, target.width, target.height, target.top, target.bottom]);
+
+  const d = useTransform(
+    [width, height, top, bottom] as MotionValue<number>[],
+    ([w, h, t, b]: number[]) => islandPath(total, w, h, t, b),
+  );
+
+  return (
+    <div
+      className={cx("island", open && "is-open")}
+      role="status"
+      aria-label={label}
+    >
+      <svg className="island-shape" width={total} height="100%">
+        <motion.path d={d} />
+      </svg>
+      <motion.div
+        className="island-content"
+        style={{ top: geometry.height, height: ISLAND_DROP }}
+        initial={false}
+        animate={
+          open
+            ? { opacity: 1, scale: 1, filter: "blur(0px)" }
+            : { opacity: 0, scale: 0.86, filter: "blur(5px)" }
+        }
+        transition={
+          open
+            ? {
+                ...OPEN_SPRING,
+                delay: 0.07,
+                opacity: { duration: 0.16, delay: 0.07 },
+              }
+            : { duration: 0.1, ease: "easeOut" }
+        }
+      >
+        {children}
+      </motion.div>
+    </div>
+  );
+};
 
 const RecordingOverlay: React.FC = () => {
   const { t } = useTranslation();
@@ -161,39 +327,34 @@ const RecordingOverlay: React.FC = () => {
       ? t(polishing ? "overlay.processing" : "overlay.transcribing")
       : t("overlay.listening");
 
-  const appIcon = app?.icon && (
-    <img className="ind-app" src={app.icon} alt="" />
-  );
-
-  // The waveform and the spinner share one slot and crossfade, so the
-  // indicator keeps its size when the recording ends.
-  const slot = (
-    <div className="ind-slot">
-      <div className={cx("ind-wave", !captureReady && "is-arming")}>
-        {levels.map((level, i) => {
-          const loudness = Math.min(1, Math.pow(level, 0.6) * 2);
-          return (
-            <i
-              key={i}
-              style={{
-                height: `${BAR_MIN + loudness * SHAPE[i] * (BAR_MAX - BAR_MIN)}px`,
-              }}
-            />
-          );
-        })}
-      </div>
-      <span className="ind-spinner" />
-    </div>
-  );
-
-  // Hands-free: the recording is locked on until the shortcut is pressed again.
-  const lock = <LockSimpleIcon className="ind-lock" weight="fill" />;
-
-  const noticeLabel = shownNotice && (
+  const marks = shownNotice ? (
     <span className={cx("ind-notice", `level-${shownNotice.level}`)}>
       <i />
       {label}
     </span>
+  ) : (
+    <>
+      {app?.icon && <img className="ind-app" src={app.icon} alt="" />}
+      {/* The waveform and the spinner share one slot and crossfade, so the
+          indicator keeps its size when the recording ends. */}
+      <div className="ind-slot">
+        <div className={cx("ind-wave", !captureReady && "is-arming")}>
+          {levels.map((level, i) => {
+            const loudness = Math.min(1, Math.pow(level, 0.6) * 2);
+            return (
+              <i
+                key={i}
+                style={{
+                  height: `${BAR_MIN + loudness * SHAPE[i] * (BAR_MAX - BAR_MIN)}px`,
+                }}
+              />
+            );
+          })}
+        </div>
+        <span className="ind-spinner" />
+      </div>
+      <Lock />
+    </>
   );
 
   const stateClasses = cx(
@@ -207,50 +368,43 @@ const RecordingOverlay: React.FC = () => {
   // camera housing; the native window hides once that has played.
   if (notch) {
     return (
-      <div
-        className={cx("notch", stateClasses)}
-        style={
-          {
-            "--n-notch-w": `${notch.notch_width}px`,
-            "--n-h": `${notch.height}px`,
-            "--n-side-w": `${notch.side_width}px`,
-            "--n-ear-w": `${notch.ear_width}px`,
-            "--n-drop-h": `${notch.drop_height}px`,
-          } as React.CSSProperties
-        }
-      >
-        <div className="notch-body" role="status" aria-label={label}>
-          <div className="notch-side notch-left">{appIcon}</div>
-          <div className="notch-side notch-right">
-            {slot}
-            {lock}
-          </div>
-          <div className="notch-drop">{noticeLabel}</div>
-        </div>
+      <div className={cx("notch", stateClasses)}>
+        <NotchIsland
+          geometry={notch}
+          open={open}
+          mode={mode}
+          handsFree={handsFree}
+          label={label}
+        >
+          {marks}
+        </NotchIsland>
       </div>
     );
   }
 
   return (
     <div className={cx("pill-stage", `at-${position}`)}>
-      <div
+      <motion.div
         className={cx("pill", stateClasses)}
         role="status"
         aria-label={label}
+        initial={false}
+        animate={
+          open
+            ? { opacity: 1, y: 0, scale: 1 }
+            : { opacity: 0, y: position === "top" ? -14 : 14, scale: 0.82 }
+        }
+        transition={
+          open
+            ? { ...OPEN_SPRING, opacity: { duration: 0.12 } }
+            : { duration: 0.14, ease: "easeOut" }
+        }
         onClick={
           shownNotice ? () => commands.dismissOverlayNotice() : undefined
         }
       >
-        {shownNotice ? (
-          noticeLabel
-        ) : (
-          <>
-            {appIcon}
-            {slot}
-            {lock}
-          </>
-        )}
-      </div>
+        {marks}
+      </motion.div>
     </div>
   );
 };

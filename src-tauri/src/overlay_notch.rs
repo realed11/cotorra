@@ -24,8 +24,9 @@ use serde::Serialize;
 pub const SIDE_WIDTH: f64 = 72.0;
 /// Concave "ear" that blends each top corner into the menu bar.
 pub const EAR_WIDTH: f64 = 16.0;
-/// Room below the notch that the body grows into to show a notice.
-pub const DROP_HEIGHT: f64 = 34.0;
+/// Room below the notch for the island to grow into, with slack for the
+/// overshoot of its spring and for its shadow.
+pub const DROP_HEIGHT: f64 = 64.0;
 
 /// Rectangle in Cocoa global coordinates (bottom-left origin, points).
 #[derive(Clone, Copy, Debug, PartialEq)]
