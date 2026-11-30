@@ -13,9 +13,19 @@ These are settled; build on them.
   - Code handles text shortcuts, dictionary corrections, voice commands, and spacing/capitalisation around the cursor.
   - If the LLM takes over ~2 s or drifts from what was said, paste the text without it. Dictations of up to 3 words skip it.
 - **Context** comes from the Accessibility API: frontmost app, window title, text around the cursor, selection, visible proper nouns, clipboard. No screenshots. Skip secure fields and user-excluded apps.
-- **Indicator:** notch by default; a floating pill or hidden are the alternatives. Nothing is shown while idle.
+- **Indicator:** notch by default; a floating pill or hidden are the alternatives. Nothing is shown while idle, nor for a lone tap of the shortcut. It is always black with white marks. A hands-free session adds cancel and done buttons.
 - **Identity:** own name, copy and visuals. Reproduce Willow's behaviour, never its assets or text. Icons come from Phosphor.
 - **Out of scope:** Scribe-style command mode, accounts, teams, billing, sync.
+
+## Research notes
+
+`.research/` is git-ignored and exists only on the maintainer's machine. Read the matching file before designing a feature that mirrors Willow, choosing a model, or changing the cleanup prompt:
+
+- `willow-feature-inventory.md`, `willow-mac-release-notes.txt`: what Willow Voice does, down to sizes and copy. Reference for behaviour only.
+- `stack-research.md`: Handy's internals, alternative apps, speech models, notch and Accessibility techniques, distribution.
+- `llm-cleanup-research.md`: how other apps prompt and guard the cleanup model, and why the LLM must run as a separate `llama-server` process (two copies of ggml cannot share a binary with `transcribe-cpp`).
+
+`bench/cleanup/` measures cleanup models and holds the prompt under test.
 
 ## Fork relationship
 
@@ -39,7 +49,7 @@ Backend, `src-tauri/src/`:
 - `transcription_coordinator.rs`, `actions.rs`: the dictation session from shortcut to paste.
 - `llm_client.rs`: post-processing providers.
 - `shortcut/`: global hotkeys (`handy-keys` on macOS).
-- `overlay.rs`: the recording indicator panel.
+- `overlay.rs`, `overlay_notch.rs`: the indicator panel and its placement around the camera notch.
 - `clipboard.rs`, `paste_tx/`, `input.rs`: text insertion.
 - `engine_supervisor/`: the speech engine runs in a separate worker process.
 - `commands/`: Tauri command handlers. `settings.rs`: persisted settings.

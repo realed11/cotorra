@@ -760,11 +760,11 @@ pub fn change_overlay_style_setting(app: AppHandle, style: String) -> Result<(),
     let mut settings = settings::get_settings(&app);
     let parsed = match style.as_str() {
         "none" => OverlayStyle::None,
-        "minimal" => OverlayStyle::Minimal,
-        "live" => OverlayStyle::Live,
+        "pill" => OverlayStyle::Pill,
+        "notch" => OverlayStyle::Notch,
         other => {
-            warn!("Invalid overlay style '{}', defaulting to minimal", other);
-            OverlayStyle::Minimal
+            warn!("Invalid overlay style '{}', defaulting to the notch", other);
+            OverlayStyle::Notch
         }
     };
     settings.overlay_style = parsed;

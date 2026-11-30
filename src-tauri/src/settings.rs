@@ -133,16 +133,18 @@ pub enum OverlayPosition {
     Bottom,
 }
 
-/// Which recording overlay to display. `Minimal` and `Live` share one base
-/// (the pill); `Live` grows into the panel that shows live transcription text.
-/// `None` hides the overlay entirely. Decoupled from whether the model runs in
-/// streaming mode (that is driven purely by model capability).
+/// Where the dictation indicator shows. `Notch` grows out of the camera
+/// housing and falls back to the pill on a screen without one. `Pill` is a
+/// floating capsule at the top or bottom of the screen. `None` hides it.
+/// Nothing is ever shown while idle.
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Type)]
 #[serde(rename_all = "lowercase")]
 pub enum OverlayStyle {
     None,
-    Minimal,
-    Live,
+    // Handy's two pill styles; the live-text panel does not exist here.
+    #[serde(alias = "minimal", alias = "live")]
+    Pill,
+    Notch,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Type, Default)]
@@ -570,9 +572,7 @@ pub struct AppSettings {
     /// [`AppSettings::language_detection_window_samples`], which clamps it.
     #[serde(default = "default_language_detection_window_secs")]
     pub language_detection_window_secs: u32,
-    /// Which recording overlay to show: None / Minimal / Live. Streaming mode is
-    /// not gated on this — that follows model capability. Migrated from the old
-    /// `overlay_position` (position `none` → style `None`).
+    /// Where the dictation indicator shows: Notch / Pill / None.
     #[serde(default = "default_overlay_style")]
     pub overlay_style: OverlayStyle,
 }
@@ -630,12 +630,7 @@ fn default_overlay_position() -> OverlayPosition {
 }
 
 fn default_overlay_style() -> OverlayStyle {
-    // Linux hides the overlay by default; other platforms show the live overlay.
-    // Position is independent and only selects top vs. bottom placement.
-    #[cfg(target_os = "linux")]
-    return OverlayStyle::None;
-    #[cfg(not(target_os = "linux"))]
-    return OverlayStyle::Live;
+    OverlayStyle::Notch
 }
 
 fn default_vad_enabled() -> bool {
@@ -1356,24 +1351,6 @@ fn apply_settings_migrations(
         updated = true;
     }
 
-    // One-time overlay migration (only while the new key is absent): the retired
-    // overlay_position `none` meant "hide the overlay" → OverlayStyle::None; any
-    // other position had it visible → Live. The position enum no longer has a
-    // `none` variant (legacy "none" deserializes to Bottom via a serde alias), so
-    // read the raw stored string to recover the old intent.
-    if settings_value.get("overlay_style").is_none() {
-        let was_hidden = settings_value
-            .get("overlay_position")
-            .and_then(|v| v.as_str())
-            == Some("none");
-        settings.overlay_style = if was_hidden {
-            OverlayStyle::None
-        } else {
-            OverlayStyle::Live
-        };
-        updated = true;
-    }
-
     updated
 }
 
@@ -1820,25 +1797,19 @@ mod tests {
         );
     }
 
-    #[cfg(not(target_os = "linux"))]
     #[test]
-    fn default_overlay_style_is_live_when_overlay_defaults_on() {
+    fn overlay_style_defaults_to_the_notch() {
         let settings = get_default_settings();
-        assert_eq!(settings.overlay_style, OverlayStyle::Live);
+        assert_eq!(settings.overlay_style, OverlayStyle::Notch);
     }
 
     #[test]
-    fn overlay_migration_keeps_disabled_overlay_off() {
-        let mut settings = get_default_settings();
-
-        // Legacy store: overlay was hidden via the retired position "none".
-        let raw = serde_json::json!({
-            "selected_model": "",
-            "overlay_position": "none"
-        });
-
-        assert!(apply_settings_migrations(&mut settings, &raw));
-        assert_eq!(settings.overlay_style, OverlayStyle::None);
+    fn handy_overlay_styles_load_as_the_pill() {
+        for legacy in ["minimal", "live"] {
+            let style: OverlayStyle = serde_json::from_value(serde_json::json!(legacy))
+                .expect("a Handy overlay style should still load");
+            assert_eq!(style, OverlayStyle::Pill);
+        }
     }
 
     #[test]
@@ -1850,22 +1821,6 @@ mod tests {
             serde_json::from_value(raw.get("overlay_position").unwrap().clone())
                 .expect("legacy \"none\" should deserialize, not error");
         assert_eq!(position, OverlayPosition::Bottom);
-    }
-
-    #[test]
-    fn overlay_migration_promotes_enabled_overlay_to_live() {
-        let mut settings = get_default_settings();
-        settings.overlay_position = OverlayPosition::Top;
-        settings.overlay_style = OverlayStyle::Minimal;
-
-        let raw = serde_json::json!({
-            "selected_model": "",
-            "overlay_position": "top"
-        });
-
-        assert!(apply_settings_migrations(&mut settings, &raw));
-        assert_eq!(settings.overlay_style, OverlayStyle::Live);
-        assert_eq!(settings.overlay_position, OverlayPosition::Top);
     }
 
     #[test]

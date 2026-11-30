@@ -570,6 +570,13 @@ async showMainWindowCommand() : Promise<Result<null, string>> {
 async cancelOperation() : Promise<void> {
     await TAURI_INVOKE("cancel_operation");
 },
+/**
+ * End the running recording and transcribe it: the "done" button the
+ * indicator shows during a hands-free session.
+ */
+async finishRecording() : Promise<void> {
+    await TAURI_INVOKE("finish_recording");
+},
 async isPortable() : Promise<boolean> {
     return await TAURI_INVOKE("is_portable");
 },
@@ -1166,9 +1173,7 @@ long_form_chunking?: boolean; language_detection?: LanguageDetectionMode;
  */
 language_detection_window_secs?: number; 
 /**
- * Which recording overlay to show: None / Minimal / Live. Streaming mode is
- * not gated on this — that follows model capability. Migrated from the old
- * `overlay_position` (position `none` → style `None`).
+ * Where the dictation indicator shows: Notch / Pill / None.
  */
 overlay_style?: OverlayStyle }
 export type AudioDevice = { index: string; name: string; is_default: boolean }
@@ -1364,12 +1369,12 @@ notices: Notice[];
 raised: Notice | null }
 export type OverlayPosition = "top" | "bottom"
 /**
- * Which recording overlay to display. `Minimal` and `Live` share one base
- * (the pill); `Live` grows into the panel that shows live transcription text.
- * `None` hides the overlay entirely. Decoupled from whether the model runs in
- * streaming mode (that is driven purely by model capability).
+ * Where the dictation indicator shows. `Notch` grows out of the camera
+ * housing and falls back to the pill on a screen without one. `Pill` is a
+ * floating capsule at the top or bottom of the screen. `None` hides it.
+ * Nothing is ever shown while idle.
  */
-export type OverlayStyle = "none" | "minimal" | "live"
+export type OverlayStyle = "none" | "pill" | "notch"
 export type PaginatedHistory = { entries: HistoryEntry[]; has_more: boolean }
 export type PasteMethod = "ctrl_v" | "direct" | "none" | "shift_insert" | "ctrl_shift_v" | "external_script"
 export type PermissionAccess = "allowed" | "denied" | "unknown"
@@ -1400,6 +1405,12 @@ export type RecordingPhase =
  * recording stays on until the next press.
  */
 "locked" | 
+/**
+ * Hold-or-double-tap: the key came up after a tap. The recording keeps
+ * running while a second tap may still come, but there is nothing to show
+ * for it yet: it either becomes `Locked` or is `Cancelled`.
+ */
+"tapped" | 
 /**
  * Recording ended; transcription follows.
  */

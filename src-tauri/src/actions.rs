@@ -203,8 +203,10 @@ where
     }
 }
 
-fn should_use_streaming_overlay(style: OverlayStyle, is_streaming: bool) -> bool {
-    style == OverlayStyle::Live && is_streaming
+/// The live-text panel does not exist in this fork: every style shows the
+/// compact indicator, also while a streaming model is transcribing.
+fn should_use_streaming_overlay(_style: OverlayStyle, _is_streaming: bool) -> bool {
+    false
 }
 
 /// What became of a transcription's post-processing.
@@ -601,8 +603,7 @@ impl ShortcutAction for TranscribeAction {
         // pill instead of an oversized transparent live window.
         let overlay_started = Instant::now();
         match settings.overlay_style {
-            OverlayStyle::Live if model_supports_streaming => utils::show_streaming_overlay(app),
-            OverlayStyle::Live | OverlayStyle::Minimal => show_recording_overlay(app),
+            OverlayStyle::Notch | OverlayStyle::Pill => show_recording_overlay(app),
             OverlayStyle::None => {} // show_overlay_state no-ops on None anyway
         }
         // Everything above runs before capture can begin, so each span here is
@@ -1298,10 +1299,9 @@ mod tests {
     }
 
     #[test]
-    fn live_overlay_uses_streaming_states_only_for_streaming_models() {
-        assert!(should_use_streaming_overlay(OverlayStyle::Live, true));
-        assert!(!should_use_streaming_overlay(OverlayStyle::Live, false));
-        assert!(!should_use_streaming_overlay(OverlayStyle::Minimal, true));
+    fn no_style_uses_the_streaming_overlay() {
+        assert!(!should_use_streaming_overlay(OverlayStyle::Notch, true));
+        assert!(!should_use_streaming_overlay(OverlayStyle::Pill, true));
         assert!(!should_use_streaming_overlay(OverlayStyle::None, true));
     }
 }
