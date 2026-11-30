@@ -15,7 +15,7 @@ const DEBOUNCE: Duration = Duration::from_millis(30);
 const RELEASE_GRACE: Duration = Duration::from_millis(50);
 /// Hold-or-double-tap: how long after a tap's release a second press still
 /// counts as a double tap. A lone tap is discarded when this runs out.
-const DOUBLE_TAP_WINDOW: Duration = Duration::from_millis(350);
+const DOUBLE_TAP_WINDOW: Duration = Duration::from_millis(450);
 
 /// Recording phase events for windows that follow along (onboarding's Try it).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -375,8 +375,19 @@ impl CoordinatorState {
             held_binding,
         ) {
             PttAction::CancelRelease => {
-                self.pending_release = None;
-                return None;
+                if input.mode != ShortcutActivation::HoldOrDoubleTap {
+                    self.pending_release = None;
+                    return None;
+                }
+                // In hold-or-double-tap a press this soon after a release is
+                // the second tap of a quick double tap, not an auto-repeat:
+                // macOS never sends a held key as release/press pairs, and a
+                // fast double tap leaves well under `RELEASE_GRACE` between
+                // its taps. Settle the release now, as a tap or as the end of
+                // a hold, and let the press through to be read against that.
+                if let Some(effect) = self.on_grace_expired() {
+                    return Some(effect);
+                }
             }
             PttAction::DeferRelease => {
                 self.pending_release = Some(PendingRelease {
@@ -1458,6 +1469,48 @@ mod tests {
         state.on_cancel(true);
         assert_eq!(state.stage, Stage::Idle);
         assert!(state.next_deadline().is_none());
+    }
+
+    /// A quick double tap leaves less than `RELEASE_GRACE` between the first
+    /// release and the second press. That press used to be taken for an
+    /// auto-repeat and swallow the release, so the two taps read as one and
+    /// the recording was discarded as a lone tap.
+    #[test]
+    fn double_tap_quick_second_tap_inside_the_release_grace_locks() {
+        let mode = ShortcutActivation::HoldOrDoubleTap;
+        let mut state = CoordinatorState::new();
+        let t0 = Instant::now();
+        assert!(matches!(
+            state.on_input(input(mode, true), t0),
+            Some(Effect::Start { .. })
+        ));
+        assert!(state.on_input(input(mode, false), t0 + ms(80)).is_none());
+        // 35 ms later, before the grace runs out.
+        assert!(state.on_input(input(mode, true), t0 + ms(115)).is_none());
+        assert!(state.is_recording_locked(), "the second tap must lock");
+        assert!(state.on_input(input(mode, false), t0 + ms(190)).is_none());
+        assert!(state.next_deadline().is_none(), "no window left open");
+        assert!(state.is_recording_locked());
+
+        assert!(matches!(
+            state.on_input(input(mode, true), t0 + ms(4000)),
+            Some(Effect::Stop { .. })
+        ));
+    }
+
+    /// A press right after a long hold's release still ends that hold.
+    #[test]
+    fn double_tap_press_inside_the_grace_after_a_hold_stops_the_hold() {
+        let mode = ShortcutActivation::HoldOrDoubleTap;
+        let mut state = CoordinatorState::new();
+        let t0 = Instant::now();
+        state.on_input(input(mode, true), t0);
+        let released = t0 + HOLD_THRESHOLD + ms(500);
+        assert!(state.on_input(input(mode, false), released).is_none());
+        assert!(matches!(
+            state.on_input(input(mode, true), released + ms(30)),
+            Some(Effect::Stop { .. })
+        ));
     }
 
     #[test]
