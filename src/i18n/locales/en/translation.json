@@ -1014,7 +1014,9 @@
     "nav": {
       "home": "Home",
       "dictionary": "Dictionary",
-      "settings": "Settings"
+      "settings": "Settings",
+      "style": "Style",
+      "shortcuts": "Shortcuts"
     },
     "close": "Close"
   },
@@ -1093,6 +1095,74 @@
       "delete": "Delete {{model}}",
       "downloadFailed": "Couldn't download {{model}}",
       "deleteFailed": "Couldn't delete {{model}}"
+    }
+  },
+  "style": {
+    "title": "Style",
+    "subtitle": "Choose how Cotorra writes depending on where you dictate. A tone only changes capitals and punctuation; the words stay yours.",
+    "needsCleanup": "Style is applied by the AI cleanup. Turn it on and download a model to use it.",
+    "openCleanup": "Open cleanup settings",
+    "categories": {
+      "personal": {
+        "name": "Personal messages",
+        "heading": "Tone for personal messages",
+        "apps": "Messages, WhatsApp, Telegram and similar."
+      },
+      "work": {
+        "name": "Work messages",
+        "heading": "Tone for work messages",
+        "apps": "Slack, Teams, Discord and similar."
+      },
+      "email": {
+        "name": "Email",
+        "heading": "Tone for email",
+        "apps": "Mail, Gmail, Outlook, Superhuman and similar."
+      },
+      "other": {
+        "name": "Everything else",
+        "heading": "Tone for everything else",
+        "apps": "Notes, documents, browsers, editors and any other app."
+      }
+    },
+    "tones": {
+      "none": {
+        "name": "As dictated",
+        "description": "Clean up only, with no tone applied.",
+        "example": "Hi Marta, does tomorrow at ten work for you?"
+      },
+      "formal": {
+        "name": "Formal",
+        "description": "Full sentences and full punctuation.",
+        "example": "Hi Marta. Does tomorrow at ten work for you?"
+      },
+      "casual": {
+        "name": "Casual",
+        "description": "Relaxed punctuation, normal capitals.",
+        "example": "Hi Marta, does tomorrow at ten work for you"
+      },
+      "very_casual": {
+        "name": "Very casual",
+        "description": "Lowercase, no final full stop.",
+        "example": "hi marta, does tomorrow at ten work for you"
+      }
+    }
+  },
+  "shortcuts": {
+    "title": "Shortcuts",
+    "subtitle": "Say a short phrase and Cotorra writes the long text: your email, an address, a reply you send often.",
+    "search_one": "{{count}} shortcut",
+    "search_other": "{{count}} shortcuts",
+    "add": "Add shortcut",
+    "empty": "No shortcuts yet. Add a phrase and the text it stands for.",
+    "noMatches": "No shortcut matches that search.",
+    "remove": "Remove {{trigger}}",
+    "dialog": {
+      "title": "Add a shortcut",
+      "help": "When you say the phrase, Cotorra writes the text. Say only the phrase and you get the text and nothing else.",
+      "trigger": "What you say, for example \"my email\"",
+      "replacement": "What gets written",
+      "cancel": "Cancel",
+      "confirm": "Add shortcut"
     }
   }
 }

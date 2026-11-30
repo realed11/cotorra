@@ -25,6 +25,19 @@ pub fn report_frontend_error(message: String) {
     log::error!("[frontend] {message}");
 }
 
+/// Replaces the user's text shortcuts, tidied (see `text_shortcuts::sanitize`).
+#[tauri::command]
+#[specta::specta]
+pub fn change_text_shortcuts_setting(
+    app: AppHandle,
+    shortcuts: Vec<crate::text_shortcuts::TextShortcut>,
+) -> Result<(), String> {
+    let mut settings = crate::settings::get_settings(&app);
+    settings.text_shortcuts = crate::text_shortcuts::sanitize(shortcuts);
+    crate::settings::write_settings(&app, settings);
+    Ok(())
+}
+
 #[tauri::command]
 #[specta::specta]
 pub fn is_portable() -> bool {

@@ -32,6 +32,8 @@ import { SidebarSection, SECTIONS_CONFIG } from "./components/Sidebar";
 import { AppShell, type Page } from "./components/shell/AppShell";
 import { Home } from "./components/home/Home";
 import { Dictionary } from "./components/dictionary/Dictionary";
+import { Style } from "./components/style/Style";
+import { Shortcuts } from "./components/shortcuts/Shortcuts";
 import { WhatsNewGate } from "./components/whats-new";
 import { useSettings } from "./hooks/useSettings";
 import { useSettingsStore } from "./stores/settingsStore";
@@ -352,7 +354,17 @@ function App() {
           )}
           footer={<Footer onShowHistory={showHistory} />}
         >
-          {page === "home" ? <Home /> : <Dictionary />}
+          {page === "home" && <Home />}
+          {page === "style" && (
+            <Style
+              onOpenCleanupSettings={() => {
+                setCurrentSection("cleanup");
+                setSettingsOpen(true);
+              }}
+            />
+          )}
+          {page === "dictionary" && <Dictionary />}
+          {page === "shortcuts" && <Shortcuts />}
         </AppShell>
         <FileDropOverlay onDropped={showHistory} />
       </div>
