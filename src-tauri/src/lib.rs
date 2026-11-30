@@ -743,8 +743,6 @@ pub fn run(cli_args: CliArgs) {
             commands::models::download_language_detector,
             commands::models::is_language_detector_downloaded,
             commands::models::delete_model,
-            commands::models::get_retired_models,
-            commands::models::delete_retired_model,
             commands::models::cancel_download,
             commands::models::set_active_model,
             commands::models::get_current_model,

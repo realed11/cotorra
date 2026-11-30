@@ -11,6 +11,7 @@ import {
   type MachineTier,
 } from "@handy-computer/models";
 import type { GradeLetter } from "@/components/shared/GradeChip";
+import type { ModelInfo } from "@/bindings";
 
 export type { CatalogModel, MachineTier };
 
@@ -195,3 +196,9 @@ export const groupModels = (
       ),
   };
 };
+
+/** The Hugging Face repo a model downloads from, if it is a catalog model. */
+export const repoIdOf = (model: ModelInfo): string | null =>
+  typeof model.source === "object" && "HuggingFace" in model.source
+    ? model.source.HuggingFace.repo_id
+    : null;

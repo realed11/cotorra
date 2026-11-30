@@ -43,11 +43,8 @@ export const OnboardingPreview: React.FC<OnboardingPreviewProps> = ({
 };
 
 interface DebugRunProps {
-  /**
-   * Runs the real flow (prompts, downloads, setting writes).
-   * `modelMigration` needs old-format models on disk.
-   */
-  run: "onboardingRun" | "modelMigration";
+  /** Runs the real flow (prompts, downloads, setting writes). */
+  run: "onboardingRun";
   onRun: () => void;
   descriptionMode?: "inline" | "tooltip";
   grouped?: boolean;

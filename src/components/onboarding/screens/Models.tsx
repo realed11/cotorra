@@ -104,8 +104,6 @@ interface ModelsProps {
   };
   title: string;
   sub: string;
-  /** Moving on needs the speech model on disk (replacing a retired one). */
-  waitForSpeech?: boolean;
   onContinue: () => void;
 }
 
@@ -118,7 +116,6 @@ export const Models: React.FC<ModelsProps> = ({
   cleanup,
   title,
   sub,
-  waitForSpeech = false,
   onContinue,
 }) => {
   const { t } = useTranslation();
@@ -216,17 +213,13 @@ export const Models: React.FC<ModelsProps> = ({
       )}
 
       <StepActions
-        hint={
-          // Replacing a model waits for it: nothing to carry on with.
-          !waitForSpeech &&
-          t(
-            missingMb > 0
-              ? "onboarding.download.hint.before"
-              : anythingLeft
-                ? "onboarding.download.hint.during"
-                : "onboarding.download.hint.after",
-          )
-        }
+        hint={t(
+          missingMb > 0
+            ? "onboarding.download.hint.before"
+            : anythingLeft
+              ? "onboarding.download.hint.during"
+              : "onboarding.download.hint.after",
+        )}
       >
         {missingMb > 0 ? (
           <MainButton disabled={!speech} onClick={download}>
@@ -235,10 +228,7 @@ export const Models: React.FC<ModelsProps> = ({
             })}
           </MainButton>
         ) : (
-          <MainButton
-            disabled={waitForSpeech && speechLoad.state !== "ready"}
-            onClick={onContinue}
-          >
+          <MainButton onClick={onContinue}>
             {t("onboarding.shell.continue")}
           </MainButton>
         )}

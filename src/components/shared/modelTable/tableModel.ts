@@ -1,7 +1,7 @@
 import type { TFunction } from "i18next";
 import { catalog } from "@handy-computer/models";
 import type { ModelInfo } from "@/bindings";
-import { repoIdOf } from "@/lib/models/retired";
+import { repoIdOf } from "@/lib/models/catalog";
 import {
   getTranslatedModelDescription,
   getTranslatedModelName,

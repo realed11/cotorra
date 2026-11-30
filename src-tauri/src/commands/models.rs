@@ -1,4 +1,4 @@
-use crate::managers::model::{ModelInfo, ModelManager, RetiredModel, LANGUAGE_DETECTOR_ID};
+use crate::managers::model::{ModelInfo, ModelManager, LANGUAGE_DETECTOR_ID};
 use crate::managers::transcription::{ModelStateEvent, TranscriptionManager};
 use crate::notices::{self, NoticeSource};
 use crate::settings::{get_settings, write_settings, ModelUnloadTimeout};
@@ -90,24 +90,6 @@ pub async fn download_language_detector(
         );
     }
     result
-}
-
-#[tauri::command]
-#[specta::specta]
-pub fn get_retired_models(model_manager: State<'_, Arc<ModelManager>>) -> Vec<RetiredModel> {
-    model_manager.get_retired_models()
-}
-
-#[tauri::command]
-#[specta::specta]
-pub async fn delete_retired_model(
-    model_manager: State<'_, Arc<ModelManager>>,
-    model_id: String,
-) -> Result<(), String> {
-    model_manager.delete_retired_model(&model_id).map_err(|e| {
-        error!("Retired model delete failed for {}: {}", model_id, e);
-        e.to_string()
-    })
 }
 
 #[tauri::command]

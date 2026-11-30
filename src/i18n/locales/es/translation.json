@@ -179,22 +179,6 @@
       "atLogin": "Abrir Cotorra al iniciar sesión",
       "enter": "Entrar en Cotorra",
       "skip": "Saltar por ahora"
-    },
-    "replace": {
-      "title": "Otro modelo de voz",
-      "subtitle": "Este es el recomendado para tus idiomas. Luego puedes elegir otro en Ajustes → Modelos."
-    },
-    "migration": {
-      "title": "Tus modelos necesitan una actualización",
-      "description": "Cotorra usa ahora un formato de modelo más nuevo. Descarga la versión nueva para seguir dictando; la antigua se borra.",
-      "replaces": "Reemplaza a {{name}}",
-      "oldFormat": "Formato antiguo",
-      "failed": "Error en la descarga",
-      "retry": "Intentar de nuevo",
-      "chooseAnother": "Elegir otro modelo",
-      "download": "Descargar modelos ({{size}})",
-      "continue": "Continuar",
-      "timeLeft": "Quedan {{time}}"
     }
   },
   "modelTable": {
@@ -402,12 +386,6 @@
           "cpu": "Cuánto tarda en transcribirse 30 segundos de voz con el procesador de nuestra laptop de pruebas. Este equipo puede variar."
         },
         "marks": "? aún no se ha medido. — no entiende ese idioma."
-      },
-      "retiredNotice": {
-        "title": "Los modelos antiguos ya no funcionan con Cotorra",
-        "description": "Ocupan {{size}} en tu equipo.",
-        "delete": "Eliminar modelos",
-        "deleteFailed": "No se pudieron eliminar algunos modelos antiguos. Consulta el registro para más detalles."
       },
       "rescan": {
         "tooltip": "Vuelve a escanear en busca de modelos añadidos a la carpeta de modelos o a la caché de Hugging Face fuera de Cotorra"
@@ -724,11 +702,6 @@
         "title": "Ejecutar introducción",
         "description": "Recorre la introducción de verdad desde el principio: pide permisos, descarga modelos y guarda tus elecciones",
         "button": "Iniciar"
-      },
-      "modelMigration": {
-        "title": "Migración de modelos",
-        "description": "Abre de verdad la pantalla de actualización de modelos de formato antiguo: descarga reemplazos, cambia de modelo y elimina los archivos antiguos",
-        "button": "Abrir"
       },
       "soundTheme": {
         "label": "Tema de sonido",
