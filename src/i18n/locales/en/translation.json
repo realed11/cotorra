@@ -1044,7 +1044,10 @@
       "noMatches": "Nothing matches that search.",
       "copy": "Copy",
       "delete": "Delete",
-      "more": "Show older"
+      "more": "Show older",
+      "play": "Play the recording",
+      "stop": "Stop",
+      "retry": "Transcribe again"
     }
   },
   "dictionary": {
