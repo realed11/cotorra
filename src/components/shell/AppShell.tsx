@@ -13,7 +13,7 @@ import { useTranslation } from "react-i18next";
 import CotorraWordmark from "../icons/CotorraWordmark";
 import { Icon, type IconSvgElement } from "../ui/Icon";
 import { SettingsModal } from "./SettingsModal";
-import type { SidebarSection } from "../Sidebar";
+import type { SettingsSection } from "../settings/sections";
 
 export type Page = "home" | "dictations" | "style" | "dictionary" | "shortcuts";
 
@@ -22,7 +22,7 @@ interface NavEntry {
   icon: IconSvgElement;
   /** A page of the window, or the settings section the entry opens. */
   page?: Page;
-  settings?: SidebarSection;
+  settings?: SettingsSection;
 }
 
 // What you did, how Cotorra writes for you, and what runs on this Mac. The
@@ -59,9 +59,9 @@ interface AppShellProps {
   page: Page;
   onPageChange: (page: Page) => void;
   /** Open on this settings section; null keeps the modal closed. */
-  settingsSection: SidebarSection | null;
-  onSettingsSectionChange: (section: SidebarSection | null) => void;
-  renderSettings: (section: SidebarSection) => React.ReactNode;
+  settingsSection: SettingsSection | null;
+  onSettingsSectionChange: (section: SettingsSection | null) => void;
+  renderSettings: (section: SettingsSection) => React.ReactNode;
   /** The model in use and anything that needs attention, above Settings. */
   status?: React.ReactNode;
   children: React.ReactNode;
