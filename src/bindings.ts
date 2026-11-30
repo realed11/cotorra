@@ -1497,7 +1497,7 @@ export type SoundTheme =
 /**
  * The app's own sounds (`scripts/generate-sounds.py`).
  */
-"eco" | "marimba" | "pop" | "custom"
+"cotorra" | "marimba" | "pop" | "custom"
 /**
  * Phase of the streaming overlay card, emitted to drive its UI state.
  */

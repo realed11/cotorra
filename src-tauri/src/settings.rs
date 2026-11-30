@@ -302,7 +302,8 @@ impl ModelUnloadTimeout {
 #[serde(rename_all = "snake_case")]
 pub enum SoundTheme {
     /// The app's own sounds (`scripts/generate-sounds.py`).
-    Eco,
+    #[serde(alias = "eco")]
+    Cotorra,
     Marimba,
     Pop,
     Custom,
@@ -311,7 +312,7 @@ pub enum SoundTheme {
 impl SoundTheme {
     fn as_str(&self) -> &'static str {
         match self {
-            SoundTheme::Eco => "eco",
+            SoundTheme::Cotorra => "cotorra",
             SoundTheme::Marimba => "marimba",
             SoundTheme::Pop => "pop",
             SoundTheme::Custom => "custom",
@@ -719,7 +720,7 @@ fn default_audio_feedback_volume() -> f32 {
 }
 
 fn default_sound_theme() -> SoundTheme {
-    SoundTheme::Eco
+    SoundTheme::Cotorra
 }
 
 fn default_theme() -> Theme {

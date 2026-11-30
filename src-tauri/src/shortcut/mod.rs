@@ -629,7 +629,7 @@ pub fn change_audio_feedback_volume_setting(app: AppHandle, volume: f32) -> Resu
 pub fn change_sound_theme_setting(app: AppHandle, theme: String) -> Result<(), String> {
     let mut settings = settings::get_settings(&app);
     let parsed = match theme.as_str() {
-        "eco" => SoundTheme::Eco,
+        "cotorra" | "eco" => SoundTheme::Cotorra,
         "marimba" => SoundTheme::Marimba,
         "pop" => SoundTheme::Pop,
         "custom" => SoundTheme::Custom,
@@ -638,7 +638,7 @@ pub fn change_sound_theme_setting(app: AppHandle, theme: String) -> Result<(), S
                 "Invalid sound theme '{}', defaulting to the app's own",
                 other
             );
-            SoundTheme::Eco
+            SoundTheme::Cotorra
         }
     };
     settings.sound_theme = parsed;

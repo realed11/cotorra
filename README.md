@@ -1,8 +1,8 @@
-# Eco (working name)
+# Cotorra
 
 Open-source voice dictation for macOS that runs entirely on your Mac. Hold a key, speak, and cleaned-up text appears in whatever app you are using.
 
-> Early development. The name, icon and identifier are provisional and there are no public builds yet.
+> Early development. There are no public builds yet.
 
 ## What it does
 
@@ -29,7 +29,7 @@ See [AGENTS.md](AGENTS.md) for the architecture and conventions.
 
 ## Credits
 
-Eco is a fork of [Handy](https://github.com/cjpais/Handy) by CJ Pais, which provides the speech engine, recording and text insertion this app builds on. It is not affiliated with or endorsed by Handy.
+Cotorra is a fork of [Handy](https://github.com/cjpais/Handy) by CJ Pais, which provides the speech engine, recording and text insertion this app builds on. It is not affiliated with or endorsed by Handy.
 
 ## License
 
