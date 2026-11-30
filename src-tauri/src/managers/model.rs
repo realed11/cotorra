@@ -314,9 +314,9 @@ pub struct DownloadProgress {
     pub bytes_per_sec: Option<f64>,
 }
 
-/// Return the active HF cache followed by the pre-v0.9.6 cache for portable
-/// upgrades. Downloads still use `Cache::from_env()` and therefore only write
-/// to the active portable cache.
+/// Return the active HF cache followed by the one in use before a data folder
+/// of its own redirected it (see `portable`). Downloads still use
+/// `Cache::from_env()` and therefore only write to the active cache.
 fn hf_caches() -> Vec<Cache> {
     let current = Cache::from_env();
     let mut caches = vec![current.clone()];
@@ -2837,7 +2837,6 @@ mod tests {
 
     /// An HF-style cached file: a snapshot symlink to a blob named after its
     /// content, so copies at several revisions can share one blob.
-    #[cfg(unix)]
     fn add_cached_blob(cache: &Path, repo_id: &str, commit: &str, filename: &str) -> PathBuf {
         let repo_dir = cache.join(format!("models--{}", repo_id.replace('/', "--")));
         let blob = repo_dir.join("blobs").join("b".repeat(64));
@@ -2849,7 +2848,6 @@ mod tests {
         pointer
     }
 
-    #[cfg(unix)]
     #[test]
     fn test_delete_preserves_other_filenames_sharing_a_blob() {
         let cache = TempDir::new().unwrap();
@@ -2872,10 +2870,9 @@ mod tests {
         assert!(!blob.exists());
     }
 
-    #[cfg(unix)]
     #[test]
     fn test_delete_reports_a_file_it_cant_remove() {
-        // A file that can't be removed (in use on Windows, permissions) must
+        // A file that can't be removed (permissions) must
         // fail the delete, not report success while the model stays on disk.
         use std::os::unix::fs::PermissionsExt;
 

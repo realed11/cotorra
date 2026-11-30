@@ -336,7 +336,7 @@ impl EngineSupervisor {
     /// Without `gpu_allowed`, every worker is CPU-only, so no GPU driver is
     /// ever loaded.
     pub fn new(gpu_allowed: bool) -> Self {
-        #[cfg(all(unix, not(test)))]
+        #[cfg(not(test))]
         record_launched_exe();
         let (commands, queue) = mpsc::channel();
         let shared = Arc::new(Shared {
@@ -1175,12 +1175,6 @@ impl Worker {
         #[cfg(not(test))]
         let exe = worker_exe()?;
         let mut command = ProcessCommand::new(exe);
-        #[cfg(target_os = "linux")]
-        if let Some(arg0) = std::env::args_os().next() {
-            // Keep `ps` showing Handy's own path rather than /proc/self/exe.
-            use std::os::unix::process::CommandExt;
-            command.arg0(arg0);
-        }
         command.arg(WORKER_FLAG);
         if cpu_only {
             command.arg(CPU_ONLY_FLAG);
@@ -1190,12 +1184,6 @@ impl Worker {
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
-        #[cfg(windows)]
-        {
-            use std::os::windows::process::CommandExt;
-            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-            command.creation_flags(CREATE_NO_WINDOW);
-        }
         let mut child = command.spawn()?;
         let pid = child.id();
         let stdin = child.stdin.take().expect("stdin is piped");
@@ -1395,11 +1383,11 @@ static LIVE_WORKERS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicU
 /// The file Handy was started from, with its identity (device and inode),
 /// recorded at startup; see [`worker_exe`]. `None` if either couldn't be
 /// read, which skips the check.
-#[cfg(all(unix, not(test)))]
+#[cfg(not(test))]
 static LAUNCHED_EXE: std::sync::OnceLock<Option<(PathBuf, (u64, u64))>> =
     std::sync::OnceLock::new();
 
-#[cfg(all(unix, not(test)))]
+#[cfg(not(test))]
 fn file_id(path: &std::path::Path) -> io::Result<(u64, u64)> {
     use std::os::unix::fs::MetadataExt;
     let metadata = std::fs::metadata(path)?;
@@ -1407,7 +1395,7 @@ fn file_id(path: &std::path::Path) -> io::Result<(u64, u64)> {
 }
 
 /// Must run before an upgrade can replace the file, so at startup.
-#[cfg(all(unix, not(test)))]
+#[cfg(not(test))]
 fn record_launched_exe() {
     LAUNCHED_EXE.get_or_init(|| {
         std::env::current_exe()
@@ -1423,14 +1411,10 @@ fn record_launched_exe() {
 /// The executable a worker runs: always this very binary, so the two agree
 /// on the protocol and on transcribe.cpp's backend libraries. Upgrading or
 /// moving Handy while it runs replaces or removes the file it started from,
-/// and a worker started from there would be the new version (macOS), or this
-/// binary loading the new version's backend libraries (Linux). Only a
-/// restart fixes that, so refuse to start one and say so. Windows locks a
-/// running executable against replacement. On Linux the worker runs from
-/// `/proc/self/exe`, which is this binary even once its file is replaced.
+/// and a worker started from there would be the new version. Only a restart
+/// fixes that, so refuse to start one and say so.
 #[cfg(not(test))]
 fn worker_exe() -> io::Result<PathBuf> {
-    #[cfg(unix)]
     if let Some((path, launched)) = LAUNCHED_EXE.get().and_then(Option::as_ref) {
         if file_id(path).ok().as_ref() != Some(launched) {
             return Err(io::Error::other(
@@ -1438,9 +1422,6 @@ fn worker_exe() -> io::Result<PathBuf> {
             ));
         }
     }
-    #[cfg(target_os = "linux")]
-    return Ok(PathBuf::from("/proc/self/exe"));
-    #[cfg(not(target_os = "linux"))]
     std::env::current_exe()
 }
 

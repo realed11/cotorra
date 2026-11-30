@@ -304,7 +304,7 @@ pub struct TranscriptionManager {
 impl TranscriptionManager {
     pub fn new(app_handle: &AppHandle, model_manager: Arc<ModelManager>) -> Result<Self> {
         let manager = Self {
-            engine: EngineSupervisor::new(!transcribe_gpu_disabled_for_host()),
+            engine: EngineSupervisor::new(true),
             model_manager,
             app_handle: app_handle.clone(),
             current_model_id: Arc::new(Mutex::new(None)),
@@ -1911,12 +1911,6 @@ fn drain_until_finalize(rx: mpsc::Receiver<StreamCmd>) {
 /// (the first launch after an install or update), so the app calls this from
 /// a background thread instead of its startup path.
 pub fn report_compute_devices(tm: &TranscriptionManager) {
-    if transcribe_gpu_disabled_for_host() {
-        warn!(
-            "Windows x64 build is running under emulation on an ARM64 host; \
-             disabling transcribe.cpp GPU acceleration and using CPU"
-        );
-    }
     match transcribe_compute_devices(&tm.engine) {
         Ok(devices) => info!(
             "transcribe-cpp initialized with {} compute device(s): [{}]",
@@ -1959,17 +1953,9 @@ pub fn describe_compute_devices(tm: &TranscriptionManager) -> Result<Vec<String>
 /// `Auto` lets the library pick the best device (with CPU fallback), while
 /// `Cpu` forces strict CPU. `Gpu` only remains as the companion setting for an
 /// exact device; without a valid exact device it has the retired generic GPU
-/// state's new Auto semantics. An emulated x64 process on Windows ARM64 forces
-/// strict CPU for every setting.
+/// state's new Auto semantics.
 fn select_transcribe_backend(setting: TranscribeAcceleratorSetting) -> Backend {
-    select_transcribe_backend_for_host(setting, transcribe_gpu_disabled_for_host())
-}
-
-fn select_transcribe_backend_for_host(
-    setting: TranscribeAcceleratorSetting,
-    gpu_disabled: bool,
-) -> Backend {
-    match effective_transcribe_accelerator(setting, gpu_disabled) {
+    match setting {
         TranscribeAcceleratorSetting::Cpu => Backend::Cpu,
         TranscribeAcceleratorSetting::Auto | TranscribeAcceleratorSetting::Gpu => Backend::Auto,
     }
@@ -1984,7 +1970,7 @@ fn resolve_gpu_device(
     setting: TranscribeAcceleratorSetting,
     gpu_device: Option<&str>,
 ) -> Option<String> {
-    if transcribe_gpu_disabled_for_host() || setting != TranscribeAcceleratorSetting::Gpu {
+    if setting != TranscribeAcceleratorSetting::Gpu {
         return None;
     }
     gpu_device.map(str::to_string)
@@ -1997,35 +1983,15 @@ pub struct GpuDeviceOption {
     pub total_vram_mb: usize,
 }
 
-fn transcribe_gpu_disabled_for_host() -> bool {
-    crate::utils::is_windows_x64_emulated_on_arm64()
-}
-
-fn effective_transcribe_accelerator(
-    setting: TranscribeAcceleratorSetting,
-    gpu_disabled: bool,
-) -> TranscribeAcceleratorSetting {
-    if gpu_disabled {
-        TranscribeAcceleratorSetting::Cpu
-    } else {
-        setting
-    }
-}
-
-/// The compute devices the latest worker listed. On a host without GPU
-/// access every worker is CPU-only, so it lists no GPU.
+/// The compute devices the latest worker listed.
 fn transcribe_compute_devices(engine: &EngineSupervisor) -> Result<Vec<DeviceInfo>> {
     engine
         .devices()
         .ok_or_else(|| anyhow::anyhow!("compute devices could not be listed (see the log for why)"))
 }
 
-fn available_transcribe_accelerators(gpu_disabled: bool) -> Vec<String> {
-    if gpu_disabled {
-        vec!["cpu".to_string()]
-    } else {
-        vec!["auto".to_string(), "cpu".to_string(), "gpu".to_string()]
-    }
+fn available_transcribe_accelerators() -> Vec<String> {
+    vec!["auto".to_string(), "cpu".to_string(), "gpu".to_string()]
 }
 
 fn gpu_device_options(engine: &EngineSupervisor) -> Vec<GpuDeviceOption> {
@@ -2054,7 +2020,7 @@ pub struct AvailableAccelerators {
 
 /// Return the accelerators available to this process on its current host.
 pub fn get_available_accelerators(tm: &TranscriptionManager) -> AvailableAccelerators {
-    let transcribe_options = available_transcribe_accelerators(transcribe_gpu_disabled_for_host());
+    let transcribe_options = available_transcribe_accelerators();
 
     AvailableAccelerators {
         transcribe: transcribe_options,
@@ -2071,49 +2037,20 @@ mod tests {
     }
 
     #[test]
-    fn normal_hosts_preserve_every_transcribe_accelerator_setting() {
-        for setting in [
-            TranscribeAcceleratorSetting::Auto,
-            TranscribeAcceleratorSetting::Cpu,
-            TranscribeAcceleratorSetting::Gpu,
-        ] {
-            assert_eq!(effective_transcribe_accelerator(setting, false), setting);
-        }
+    fn every_transcribe_accelerator_setting_is_kept() {
+        assert_eq!(available_transcribe_accelerators(), ["auto", "cpu", "gpu"]);
         assert_eq!(
-            available_transcribe_accelerators(false),
-            ["auto", "cpu", "gpu"]
-        );
-        assert_eq!(
-            select_transcribe_backend_for_host(TranscribeAcceleratorSetting::Auto, false),
+            select_transcribe_backend(TranscribeAcceleratorSetting::Auto),
             Backend::Auto
         );
         assert_eq!(
-            select_transcribe_backend_for_host(TranscribeAcceleratorSetting::Cpu, false),
+            select_transcribe_backend(TranscribeAcceleratorSetting::Cpu),
             Backend::Cpu
         );
         assert_eq!(
-            select_transcribe_backend_for_host(TranscribeAcceleratorSetting::Gpu, false),
+            select_transcribe_backend(TranscribeAcceleratorSetting::Gpu),
             Backend::Auto
         );
-    }
-
-    #[test]
-    fn emulated_x64_on_arm64_forces_every_transcribe_setting_to_cpu() {
-        for setting in [
-            TranscribeAcceleratorSetting::Auto,
-            TranscribeAcceleratorSetting::Cpu,
-            TranscribeAcceleratorSetting::Gpu,
-        ] {
-            assert_eq!(
-                effective_transcribe_accelerator(setting, true),
-                TranscribeAcceleratorSetting::Cpu
-            );
-            assert_eq!(
-                select_transcribe_backend_for_host(setting, true),
-                Backend::Cpu
-            );
-        }
-        assert_eq!(available_transcribe_accelerators(true), ["cpu"]);
     }
 
     #[test]

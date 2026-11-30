@@ -96,12 +96,6 @@ pub struct InstalledApp {
 
 #[tauri::command]
 #[specta::specta]
-pub fn is_portable() -> bool {
-    crate::portable::is_portable()
-}
-
-#[tauri::command]
-#[specta::specta]
 pub fn is_update_checks_locked() -> bool {
     update_checks_forced_disabled()
 }
@@ -234,14 +228,10 @@ pub fn initialize_enigo(app: AppHandle) -> Result<(), String> {
             Ok(())
         }
         Err(e) => {
-            if cfg!(target_os = "macos") {
-                log::warn!(
-                    "Failed to initialize Enigo: {} (accessibility permissions may not be granted)",
-                    e
-                );
-            } else {
-                log::warn!("Failed to initialize Enigo: {}", e);
-            }
+            log::warn!(
+                "Failed to initialize Enigo: {} (accessibility permissions may not be granted)",
+                e
+            );
             Err(format!("Failed to initialize input system: {}", e))
         }
     }

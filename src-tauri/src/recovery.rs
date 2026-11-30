@@ -218,7 +218,6 @@ fn deliver(app: &AppHandle, recovered: Recovered) {
     let notice = match run_output_actions(actions, app) {
         Ok(utils::PasteOutcome::Pasted) => None,
         Ok(utils::PasteOutcome::Copied) => Some(NoticeCode::NoTextField),
-        Ok(utils::PasteOutcome::Blocked) => Some(NoticeCode::PasteBlockedElevated),
         Err(e) => {
             error!("Failed to paste the recovered dictation: {e}");
             Some(NoticeCode::PasteFailed)

@@ -517,19 +517,8 @@
         "description": "Elige cómo se inserta el texto. Directo: simula escritura mediante entrada del sistema. Ninguno: omite el pegado, solo actualiza historial/portapapeles.",
         "options": {
           "clipboard": "Portapapeles ({{modifier}}+V)",
-          "clipboardCtrlShiftV": "Portapapeles (Ctrl+Shift+V)",
-          "clipboardShiftInsert": "Portapapeles (Shift+Insert)",
           "direct": "Directo",
-          "none": "Ninguno",
-          "externalScript": "Script externo"
-        },
-        "externalScriptPlaceholder": "/ruta/a/su/script.sh"
-      },
-      "typingTool": {
-        "title": "Herramienta de escritura",
-        "description": "Elige qué herramienta de escritura de Linux usar para el método de pegado directo. Auto detectará y usará automáticamente la mejor herramienta disponible para tu sistema.",
-        "options": {
-          "auto": "Auto (recomendado)"
+          "none": "Ninguno"
         }
       },
       "clipboardHandling": {
@@ -890,12 +879,7 @@
     "downloading": "Descargando... {{progress}}%",
     "installing": "Instalando...",
     "preparing": "Preparando...",
-    "checkForUpdates": "Buscar actualizaciones",
-    "portableUpdateTitle": "Actualización manual necesaria",
-    "portableUpdateMessage": "Las instalaciones portátiles no se pueden actualizar automáticamente. Descarga abajo el instalador para tu sistema, ejecútalo e instálalo en la misma carpeta: tu carpeta Data/ (ajustes, modelos, grabaciones) se conserva.",
-    "portableUpdateButton": "Descargar instalador",
-    "portableUpdateBrowseMessage": "Las instalaciones portátiles no se pueden actualizar automáticamente. Descarga la versión más reciente para tu sistema desde GitHub Releases e instálala en la misma carpeta: tu carpeta Data/ (ajustes, modelos, grabaciones) se conserva.",
-    "portableUpdateBrowseButton": "Abrir GitHub Releases"
+    "checkForUpdates": "Buscar actualizaciones"
   },
   "whatsNew": {
     "title": "Nuevo en Cotorra v{{version}}"
@@ -933,8 +917,6 @@
     "modelDownloadFailed": "Error en la descarga",
     "pasteFailedTitle": "Error al pegar el texto",
     "pasteFailed": "No se pudo pegar el texto en la aplicación activa.",
-    "pasteBlockedElevatedTitle": "No se puede pegar en apps admin",
-    "pasteBlockedElevated": "La aplicación activa se ejecuta como administrador, así que Cotorra no puede pegar en ella. Puedes copiar la transcripción desde Historial.",
     "cleanupFailedTitle": "Pegado sin limpieza",
     "cleanupFailed": "El modelo de limpieza no pudo ejecutarse, así que la transcripción se pegó tal cual.",
     "postProcessFailedTitle": "Pegado sin post proceso",
