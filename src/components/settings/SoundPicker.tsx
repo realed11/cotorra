@@ -22,14 +22,14 @@ export const SoundPicker: React.FC<SoundPickerProps> = ({
     (state) => state.checkCustomSounds,
   );
 
-  const selectedTheme = getSetting("sound_theme") ?? "eco";
+  const selectedTheme = getSetting("sound_theme") ?? "cotorra";
 
   useEffect(() => {
     checkCustomSounds();
   }, [checkCustomSounds]);
 
   const options: DropdownOption[] = [
-    { value: "eco", label: "Eco" },
+    { value: "cotorra", label: "Cotorra" },
     { value: "marimba", label: "Marimba" },
     { value: "pop", label: "Pop" },
   ];
@@ -57,7 +57,7 @@ export const SoundPicker: React.FC<SoundPickerProps> = ({
           onSelect={(value) =>
             updateSetting(
               "sound_theme",
-              value as "eco" | "marimba" | "pop" | "custom",
+              value as "cotorra" | "marimba" | "pop" | "custom",
             )
           }
           options={options}

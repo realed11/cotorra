@@ -7,7 +7,7 @@ exponential decay, so it reads as a small tap rather than a beep.
 
     python3 scripts/generate-sounds.py
 
-Writes src-tauri/resources/eco_start.wav and eco_stop.wav. Standard library only.
+Writes src-tauri/resources/cotorra_start.wav and cotorra_stop.wav. Standard library only.
 """
 
 import math
@@ -56,5 +56,5 @@ def write(name: str, frames: bytes) -> None:
     print(f"wrote {OUT / name}")
 
 
-write("eco_start.wav", render(LOW, HIGH))
-write("eco_stop.wav", render(HIGH, LOW))
+write("cotorra_start.wav", render(LOW, HIGH))
+write("cotorra_stop.wav", render(HIGH, LOW))
