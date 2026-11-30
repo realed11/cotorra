@@ -510,17 +510,17 @@
       },
       "overlay": {
         "style": {
-          "title": "Superposición",
-          "description": "Elige la superposición de grabación: Ninguna la oculta, Minimalista muestra una píldora compacta, En vivo muestra la transcripción en tiempo real mientras hablas (solo modelos compatibles con streaming — busca la insignia Streaming en el selector de modelos). En Linux se recomienda 'Ninguna'.",
+          "title": "Indicador",
+          "description": "Dónde se muestra el indicador de dictado. Solo aparece mientras dictas. Notch crece desde la cámara y pasa a ser una píldora en pantallas sin notch.",
           "options": {
-            "none": "Ninguna",
-            "minimal": "Minimalista",
-            "live": "En vivo"
+            "notch": "Notch",
+            "pill": "Píldora flotante",
+            "none": "Oculto"
           }
         },
         "position": {
-          "title": "Posición de superposición",
-          "description": "Dónde aparece la superposición en la pantalla durante la grabación y la transcripción.",
+          "title": "Posición de la píldora",
+          "description": "Dónde aparece la píldora flotante en la pantalla.",
           "options": {
             "bottom": "Abajo",
             "top": "Arriba"
@@ -982,9 +982,12 @@
     }
   },
   "overlay": {
-    "transcribing": "Transcribiendo...",
-    "processing": "Procesando...",
-    "loadingModel": "Cargando modelo..."
+    "listening": "Escuchando",
+    "transcribing": "Transcribiendo",
+    "processing": "Puliendo",
+    "loadingModel": "Cargando modelo",
+    "cancel": "Cancelar",
+    "done": "Terminar"
   },
   "secureInput": {
     "blockedWithCulprit_one": "{{name}} puede estar bloqueando 1 atajo",

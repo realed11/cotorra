@@ -1,459 +1,357 @@
-@import "../styles/theme.css";
+/* The dictation indicator. It is always black with white marks, whatever the
+   app theme: in the notch it has to read as part of the hardware, and the pill
+   keeps the same look so both forms are one object.
+
+   Two forms share the marks (waveform, sweep, buttons, notice):
+   - .notch  grows out of the camera housing (sizes come from overlay_notch.rs)
+   - .pill   floats at the top or bottom of the screen */
 
 :root {
-  --s-font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  /* Near-opaque app surface (theme.css --color-background at 98%). Auto-flips
-     light/dark with --color-background, so no dark-mode override is needed. */
-  --s-surface: color-mix(in srgb, var(--color-background) 98%, transparent);
-  /* Accent = logo pink; flips automatically via --color-logo-primary. */
-  --s-accent: var(--color-logo-primary);
-  /* The rest come from theme.css, which already follows the theme setting. */
-  --s-accent-soft: color-mix(
-    in srgb,
-    var(--color-logo-primary) 20%,
-    transparent
-  );
-  --s-muted: var(--color-ink-2);
-  --s-faint: var(--color-ink-3);
-  --s-border: var(--color-line);
-  --s-hair: var(--color-wash);
-
-  /* Card geometry — single source of truth for the visible overlay sizes. The
-     native overlay window (overlay.rs) is sized from these: it must be at least
-     the card's max footprint (--ov-work-w for compact, --ov-open-w for Live),
-     since the card is anchored flush to the screen edge in CSS. Keep overlay.rs
-     in sync when these change. */
-  --ov-rest-w: 172px; /* resting compact pill (minimal, recording) -- roomy enough
-                         for the English working label before the grow starts */
-  --ov-pill-w: 184px; /* base width / Live pill before it opens or collapses */
-  --ov-work-w: 216px; /* working pill (transcribing / polishing) -- wide enough to
-                         center longer labels; shared by Live (collapsed) + minimal */
-  --ov-open-w: 392px; /* Live panel, expanded */
-  --ov-base-h: 40px; /* control-row height (.sbase) */
-  --ov-cap-max-h: 64px; /* max height of the scrolling live-text region */
-}
-/* ============================================================
-   Unified overlay stage — one fixed, transparent container shared by the compact
-   pill and the Live panel (both render the same `.scard` base). The card is
-   anchored flush to the screen-edge side (bottom by default, top when placed up
-   top) and centered horizontally, so the visible card sits exactly
-   OVERLAY_*_OFFSET from the screen edge regardless of window height — only the
-   offsets in overlay.rs move it. Pops scale from that edge, so the card is never
-   drawn past it (matters for the 4px top offset on Windows/Linux).
-   ============================================================ */
-.ov-stage {
-  position: fixed;
-  inset: 0;
-  display: flex;
-  justify-content: center; /* horizontal centering, kept for both forms */
-  align-items: flex-end; /* bottom placement: flush to the bottom edge */
-  font-family: var(--s-font);
-}
-.ov-stage.top {
-  align-items: flex-start; /* top placement: flush to the top edge */
+  --ind-bg: #000;
+  --ind-fg: #fff;
+  --ind-fg-dim: rgb(255 255 255 / 62%);
+  --ind-chip: rgb(255 255 255 / 14%);
+  --ind-chip-hover: rgb(255 255 255 / 22%);
+  --ind-warning: #ffb224;
+  --ind-error: #ff5d55;
+  --ind-font: -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif;
+  /* Fast start, long settle: reads as the shape being pulled out, not tweened. */
+  --ind-ease: cubic-bezier(0.32, 0.72, 0, 1);
 }
 
-/* Compact pill: fade the whole container in/out (the pill itself never pops or
-   morphs). */
-.ov-fade {
-  opacity: 0;
-  transition: opacity 200ms ease-out;
-}
-.ov-fade.show {
-  opacity: 1;
-}
+/* ---------- Marks ---------- */
 
-/* Top placement, Live panel: stack the control pill above the text region so the
-   card grows downward from its top edge (oldest line under the pill, newest at
-   the bottom) — mirroring the bottom overlay's upward flow. The compact pill has
-   no flowing text, so this only affects the Live panel. The text region keeps the
-   same fade + scroll-pin; older lines dissolve up under the pill. */
-.ov-stage.top .scard {
-  /* column-reverse stacks the control pill above the text region. */
-  flex-direction: column-reverse;
-  transform-origin: top center;
-}
-.ov-stage.top .stext-cap {
-  /* Mirror of the bottom overlay (top: 12 / bottom: 0): the first line sits flush
-     under the pill and the breathing room moves below the text. The top fade is
-     off at rest — at zero top padding it would dim the resting first line — and
-     switches on (below) only once text overflows. */
-  padding-top: 0;
-  padding-bottom: 12px;
-  -webkit-mask-image: none;
-  mask-image: none;
-}
-/* Once live text overflows, fade older lines up under the pill, matching the
-   bottom overlay's top fade. Gated on `.overflowing` so a short resting line
-   (sitting at the very top) is never dimmed. */
-.ov-stage.top .stext-cap.overflowing {
-  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 18px);
-  mask-image: linear-gradient(to bottom, transparent 0, #000 18px);
-}
-.ov-stage.top .stext-cap p {
-  /* Top-anchor short text just under the pill; on overflow the cap still pins to
-     the bottom (newest visible) and older lines fade off the top, same as bottom. */
-  margin: 0;
-}
-
-/* Shared base card. Flat: theme surface + hairline border, no shadow or blur. */
-.scard {
-  width: var(--ov-pill-w);
-  /* Never wider than the window: an unaccounted content zoom degrades to a
-     narrower card instead of clipping. 2px = our border (no border-box reset). */
-  max-width: calc(100vw - 2px);
-  border-radius: 24px;
-  overflow: hidden;
-  display: flex;
-  flex-direction: column;
-  flex: none; /* hold our own width; never let the stage flex shrink the card */
-  transform-origin: bottom center;
-  background: var(--s-surface);
-  border: 1px solid var(--s-border);
-  /* Flat: no drop shadow, no backdrop blur/saturate (was a glassy gradient look). */
-  /* pop-in plays on mount; morph (width/radius) is a transition */
-  animation: scard-pop 460ms cubic-bezier(0.22, 1, 0.36, 1);
-  transition:
-    width 460ms cubic-bezier(0.22, 1, 0.36, 1),
-    border-radius 460ms cubic-bezier(0.22, 1, 0.36, 1);
-  will-change: transform, width, opacity;
-}
-@keyframes scard-pop {
-  from {
-    opacity: 0;
-    /* Scale from the anchored edge (transform-origin) — never translate past it. */
-    transform: scale(0.92);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
-}
-.scard.leaving {
-  opacity: 0;
-  transform: scale(0.96);
-  transition:
-    opacity 240ms ease,
-    transform 300ms ease;
-}
-.scard.open {
-  width: var(--ov-open-w);
-  border-radius: 16px;
-}
-.scard.working {
-  width: var(--ov-work-w);
-  border-radius: 18px;
-}
-
-/* Compact form: two fixed widths so the recording→working change is an animatable
-   width transition (intrinsic max-content can't be transitioned, and every label
-   is short enough to fit the resting pill, so content-sizing produced no visible
-   grow). The resting pill hugs the waveform; the working pill is roomy enough to
-   center the longest label — the .swork-label ellipsis is only a safety net past it.
-   A notice hugs its title instead, so RecordingOverlay.tsx measures that width and
-   sets it inline, which keeps it animatable. */
-.scard.compact {
-  animation: none;
-  width: var(--ov-rest-w);
-}
-.scard.compact.cworking {
-  width: var(--ov-work-w);
-}
-
-/* Notice: badge and title, in the pill and the Live panel. */
-.scard.cnotice {
-  cursor: pointer;
-}
-.scard.cnotice:not(.open) {
-  border-radius: 24px;
-}
-.scard.level-error {
-  --notice: var(--color-error);
-}
-.scard.level-warning {
-  --notice: var(--color-warning);
-}
-.sbase.snotice {
-  grid-template-columns: auto minmax(0, max-content);
-  justify-content: center;
-  gap: 7px;
-  padding: 0 13px;
-}
-.nglyph {
-  display: block;
-  width: 16px;
-  height: 16px;
-  flex: none;
-  color: var(--notice);
-}
-.nlabel {
-  font-size: 12px;
-  color: var(--color-text);
-  white-space: nowrap;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-/* Measures the full title, since the visible one can be cut off. */
-.nlabel.nprobe {
-  position: absolute;
-  visibility: hidden;
-  overflow: visible;
-}
-.stext-cap .ndetail {
-  display: block;
-  color: var(--s-muted);
-  font-style: normal;
-  font-size: 13px;
-  line-height: 1.4;
-}
-
-/* text region — auto-height open via grid-rows trick; region fades as a whole */
-.stext {
-  display: grid;
-  grid-template-rows: 0fr;
-  opacity: 0;
-  transition:
-    grid-template-rows 440ms cubic-bezier(0.22, 1, 0.36, 1),
-    opacity 260ms ease;
-}
-.scard.open .stext {
-  grid-template-rows: 1fr;
-  opacity: 1;
-}
-.stext-clip {
-  overflow: hidden;
-  min-height: 0;
-}
-.stext-cap {
-  /* Vertical counterpart of the .scard clamp: show fewer lines rather than clip.
-     20px = cap padding (12) + card borders (2) + 6px slack for zoom rounding. */
-  max-height: min(var(--ov-cap-max-h), calc(100vh - var(--ov-base-h) - 20px));
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  display: flex;
-  flex-direction: column;
-  padding-top: 12px;
-  padding-bottom: 0px;
-  padding-left: 14px;
-  padding-right: 14px;
-  font-size: 15px;
-  font-style: italic;
-  line-height: 1.35;
-  letter-spacing: -0.003em;
-  color: var(--color-text);
-  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 18px);
-  mask-image: linear-gradient(to bottom, transparent 0, #000 18px);
-  scrollbar-width: none; /* Firefox */
-  -ms-overflow-style: none; /* legacy Edge */
-}
-/* Hide the scrollbar (WebKit/Chromium) — scroll-back is signalled by the fade. */
-.stext-cap::-webkit-scrollbar {
-  display: none;
-}
-.stext-cap p {
-  /* Bottom-anchor the text when it's shorter than the viewport, avoiding the
-     justify-content:flex-end overflow bug that makes the top unscrollable. */
-  margin: auto 0 0;
-}
-.stext-cap .tentative {
-  color: inherit;
-}
-.stext-cap .sloading {
-  color: var(--s-muted);
-}
-.scaret {
-  display: inline-block;
-  width: 2px;
-  height: 1.02em;
-  translate: 0 3px;
-  margin-left: 1px;
-  background: var(--s-accent);
-  border-radius: 2px;
-  animation: scaret-blink 1.05s steps(1) infinite;
-}
-@keyframes scaret-blink {
-  50% {
-    opacity: 0;
-  }
-}
-
-/* base row — dot (left) | waveform (center) | timer + cancel (right).
-   Same structure for pill & panel; the dot stays anchored left in both. */
-.sbase {
-  height: var(--ov-base-h);
-  flex: none; /* the control row never squashes; only the text region gives */
-  padding: 0 10px;
-  display: grid;
-  /* Equal side columns (min 22px to hold the cancel button) keep the center item
-     — waveform or label — centered whether the pill is at min width or content-
-     sized. */
-  grid-template-columns: minmax(22px, 1fr) auto minmax(22px, 1fr);
-  align-items: center;
-}
-.sbase-l {
-  display: flex;
-  padding-left: 5px;
-  align-items: center;
-  justify-self: start;
-}
-.sbase-r {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  justify-self: end;
-}
-.sdot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  flex: none;
-  box-sizing: border-box;
-  transition:
-    background-color 180ms ease,
-    opacity 180ms ease;
-}
-.sdot.ready {
-  background: var(--s-accent);
-  opacity: 1;
-  animation: sdot-pulse 1.9s infinite;
-}
-/* A quiet neutral dot while the host has not delivered its first sample yet. */
-.sdot.arming {
-  background: var(--s-muted);
-  opacity: 0.45;
-  animation: none;
-}
-@keyframes sdot-pulse {
-  0% {
-    box-shadow: 0 0 0 0 var(--s-accent-soft);
-  }
-  70% {
-    box-shadow: 0 0 0 7px transparent;
-  }
-}
-.stimer {
-  font-size: 12px;
-  color: var(--s-faint);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-  opacity: 0;
-  transition: opacity 240ms ease 80ms;
-}
-.scard.open .stimer {
-  opacity: 1;
-}
-
-/* Waveform — reactive only after the first microphone callback. While arming,
-   a muted travelling pulse acknowledges the shortcut without pretending that
-   audio levels are already being received. */
-.swave {
+.ind-wave,
+.ind-sweep {
   display: flex;
   align-items: center;
   gap: 3px;
-  padding-right: 8px;
   height: 18px;
-  flex: none;
 }
-.swave i {
-  width: 4px;
-  min-height: 3px;
-  max-height: 18px;
-  border-radius: 2px;
-  background: var(--s-accent);
-  transition:
-    height 80ms linear,
-    background-color 180ms ease,
-    opacity 180ms ease;
+
+.ind-wave i,
+.ind-sweep i {
+  width: 3px;
+  height: 18px;
+  border-radius: 1.5px;
+  background: var(--ind-fg);
 }
-.swave.arming i {
-  height: 6px !important;
-  background: var(--s-muted);
+
+.ind-wave i {
+  transition: transform 90ms linear;
+}
+
+/* Shortcut acknowledged, microphone not delivering samples yet. */
+.ind-wave.is-arming i {
   opacity: 0.35;
-  animation: swave-arming 900ms ease-in-out infinite;
 }
-.swave.arming i:nth-child(2),
-.swave.arming i:nth-child(8) {
-  animation-delay: 75ms;
+
+.ind-sweep i {
+  transform: scaleY(0.22);
+  opacity: 0.35;
+  animation: ind-sweep 1.05s ease-in-out infinite;
 }
-.swave.arming i:nth-child(3),
-.swave.arming i:nth-child(7) {
-  animation-delay: 150ms;
-}
-.swave.arming i:nth-child(4),
-.swave.arming i:nth-child(6) {
-  animation-delay: 225ms;
-}
-.swave.arming i:nth-child(5) {
-  animation-delay: 300ms;
-}
-@keyframes swave-arming {
-  0%,
-  100% {
-    transform: scaleY(0.55);
-    opacity: 0.25;
+
+@keyframes ind-sweep {
+  40% {
+    transform: scaleY(0.78);
+    opacity: 1;
   }
-  50% {
-    transform: scaleY(1.5);
-    opacity: 0.7;
+  80% {
+    transform: scaleY(0.22);
+    opacity: 0.35;
   }
 }
-.sx {
+
+.ind-btn {
+  flex: none;
   width: 22px;
   height: 22px;
-  border-radius: 50%;
-  flex: none;
   padding: 0;
   border: 0;
-  -webkit-appearance: none;
+  border-radius: 50%;
   appearance: none;
   display: flex;
   align-items: center;
   justify-content: center;
-  color: var(--s-muted);
-  background: var(--s-hair);
+  color: var(--ind-fg);
+  background: var(--ind-chip);
   cursor: pointer;
   transition:
     background-color 150ms ease,
-    color 150ms ease,
-    transform 100ms ease;
-}
-.sx svg {
-  width: 9px;
-  height: 9px;
-  display: block;
-}
-.sx:hover {
-  background: var(--s-accent-soft);
-  color: var(--color-text);
-  transform: scale(1.05);
-}
-.sx:active {
-  transform: scale(0.95);
+    transform 120ms ease,
+    opacity 200ms ease;
 }
 
-/* working state (transcribing / polishing) — spinner + label */
-.sspinner {
-  width: 13px;
-  height: 13px;
-  border-radius: 50%;
-  border: 2px solid var(--s-hair);
-  border-top-color: var(--s-accent);
-  animation: sspin 0.7s linear infinite;
-  flex: none;
+.ind-btn svg {
+  width: 11px;
+  height: 11px;
+  display: block;
 }
-@keyframes sspin {
-  to {
-    transform: rotate(1turn);
-  }
+
+.ind-btn:hover {
+  background: var(--ind-chip-hover);
 }
-.swork-label {
-  font-size: 12px;
-  color: var(--s-muted);
+
+.ind-btn:active {
+  transform: scale(0.92);
+}
+
+.ind-btn.is-primary {
+  color: var(--ind-bg);
+  background: var(--ind-fg);
+}
+
+.ind-btn.is-primary:hover {
+  background: rgb(255 255 255 / 86%);
+}
+
+.ind-notice {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  max-width: 100%;
+  font: 500 12px/1 var(--ind-font);
+  letter-spacing: 0.01em;
+  color: var(--ind-fg);
   white-space: nowrap;
-  padding: 0 8px; /* breathing room from the spinner / cancel when content-sized */
-  /* Safety net: ellipsize rather than clip if a label exceeds the max pill width. */
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
+}
+
+.ind-notice i {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--ind-fg-dim);
+}
+
+.ind-notice.level-warning i {
+  background: var(--ind-warning);
+}
+
+.ind-notice.level-error i {
+  background: var(--ind-error);
+}
+
+/* ---------- Notch form ---------- */
+
+.notch {
+  /* The hardware's own corner sizes, so the open shape continues its lines. */
+  --n-radius: 11px;
+  --n-ear: min(8px, var(--n-ear-w));
+  position: fixed;
+  inset: 0;
+}
+
+.notch-body {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  width: var(--n-notch-w);
+  height: var(--n-h);
+  transform: translateX(-50%);
+  background: var(--ind-bg);
+  border-radius: 0 0 var(--n-radius) var(--n-radius);
+  transition:
+    width 420ms var(--ind-ease),
+    height 320ms var(--ind-ease),
+    border-radius 320ms var(--ind-ease);
+}
+
+.notch.is-open .notch-body {
+  width: calc(var(--n-notch-w) + 2 * var(--n-side-w));
+}
+
+.notch.is-open.is-notice .notch-body {
+  height: calc(var(--n-h) + var(--n-drop-h));
+  border-radius: 0 0 18px 18px;
+}
+
+/* Concave ears that blend the top corners into the menu bar, as the notch's
+   own corners do. */
+.notch-body::before,
+.notch-body::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  width: var(--n-ear);
+  height: var(--n-ear);
+  opacity: 0;
+  transition: opacity 200ms ease;
+}
+
+.notch-body::before {
+  left: calc(-1 * var(--n-ear));
+  background: radial-gradient(
+    circle at 0 100%,
+    transparent calc(var(--n-ear) - 0.5px),
+    var(--ind-bg) var(--n-ear)
+  );
+}
+
+.notch-body::after {
+  right: calc(-1 * var(--n-ear));
+  background: radial-gradient(
+    circle at 100% 100%,
+    transparent calc(var(--n-ear) - 0.5px),
+    var(--ind-bg) var(--n-ear)
+  );
+}
+
+.notch.is-open .notch-body::before,
+.notch.is-open .notch-body::after {
+  opacity: 1;
+}
+
+.notch-side {
+  position: absolute;
+  top: 0;
+  width: var(--n-side-w);
+  height: var(--n-h);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0;
+  transition: opacity 160ms ease;
+}
+
+.notch-left {
+  left: 0;
+}
+
+.notch-right {
+  right: 0;
+  gap: 8px;
+  pointer-events: none;
+}
+
+/* The marks arrive once the shape has mostly opened, and leave before it
+   closes, so they never slide over the camera housing. */
+.notch.is-open:not(.is-notice) .notch-left {
+  opacity: 1;
+  transition: opacity 220ms ease 140ms;
+}
+
+.notch.is-open.is-hands-free .notch-right {
+  opacity: 1;
+  pointer-events: auto;
+  transition: opacity 220ms ease 60ms;
+}
+
+.notch-drop {
+  position: absolute;
+  top: var(--n-h);
+  left: 0;
+  right: 0;
+  height: var(--n-drop-h);
+  padding: 0 14px 4px;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0;
+  transition: opacity 140ms ease;
+}
+
+.notch.is-open.is-notice .notch-drop {
+  opacity: 1;
+  transition: opacity 220ms ease 160ms;
+}
+
+/* ---------- Pill form ---------- */
+
+.pill-stage {
+  position: fixed;
+  inset: 0;
+  padding: 6px;
+  box-sizing: border-box;
+  display: flex;
+  justify-content: center;
+  align-items: flex-end;
+}
+
+.pill-stage.at-top {
+  align-items: flex-start;
+}
+
+.pill {
+  height: 36px;
+  padding: 0 14px;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  border-radius: 18px;
+  background: var(--ind-bg);
+  box-shadow:
+    inset 0 0 0 1px rgb(255 255 255 / 9%),
+    0 6px 18px rgb(0 0 0 / 28%);
+  opacity: 0;
+  transform: translateY(6px) scale(0.96);
+  transform-origin: 50% 100%;
+  pointer-events: none;
+  transition:
+    opacity 180ms ease,
+    transform 260ms var(--ind-ease);
+}
+
+.pill-stage.at-top .pill {
+  transform: translateY(-6px) scale(0.96);
+  transform-origin: 50% 0;
+}
+
+.pill.is-open {
+  opacity: 1;
+  transform: none;
+  pointer-events: auto;
+}
+
+/* The buttons take no room until a hands-free session opens the pill up. */
+.pill .ind-btn {
+  width: 0;
+  margin: 0;
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    width 260ms var(--ind-ease),
+    margin 260ms var(--ind-ease),
+    opacity 160ms ease,
+    background-color 150ms ease,
+    transform 120ms ease;
+}
+
+.pill.is-hands-free .ind-btn {
+  width: 22px;
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.pill.is-hands-free .ind-btn:first-child {
+  margin: 0 12px 0 -6px;
+}
+
+.pill.is-hands-free .ind-btn:last-child {
+  margin: 0 -6px 0 12px;
+}
+
+.pill.is-notice {
+  cursor: pointer;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .notch-body,
+  .notch-body::before,
+  .notch-body::after,
+  .notch-side,
+  .notch-drop,
+  .pill,
+  .ind-btn,
+  .ind-wave i {
+    transition: none !important;
+  }
+
+  .ind-sweep i {
+    animation: none;
+    transform: scaleY(0.5);
+    opacity: 0.7;
+  }
 }

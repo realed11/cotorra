@@ -510,17 +510,17 @@
       },
       "overlay": {
         "style": {
-          "title": "Overlay",
-          "description": "Choose the recording overlay: None hides it, Minimal shows a compact pill, Live shows transcription in real time as you speak (streaming-capable models only — look for the Streaming badge in the model picker). On Linux 'None' is recommended.",
+          "title": "Indicator",
+          "description": "Where the dictation indicator shows. It only appears while you dictate. Notch grows out of the camera housing and becomes a pill on screens without one.",
           "options": {
-            "none": "None",
-            "minimal": "Minimal",
-            "live": "Live"
+            "notch": "Notch",
+            "pill": "Floating pill",
+            "none": "Hidden"
           }
         },
         "position": {
-          "title": "Overlay Position",
-          "description": "Where the overlay appears on screen during recording and transcription.",
+          "title": "Pill position",
+          "description": "Where the floating pill appears on screen.",
           "options": {
             "bottom": "Bottom",
             "top": "Top"
@@ -982,9 +982,12 @@
     }
   },
   "overlay": {
-    "transcribing": "Transcribing...",
-    "processing": "Processing...",
-    "loadingModel": "Loading model..."
+    "listening": "Listening",
+    "transcribing": "Transcribing",
+    "processing": "Polishing",
+    "loadingModel": "Loading model",
+    "cancel": "Cancel",
+    "done": "Done"
   },
   "secureInput": {
     "blockedWithCulprit_one": "{{name}} may be blocking 1 shortcut",
