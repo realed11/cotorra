@@ -1,4 +1,6 @@
 import React from "react";
+import { InformationCircleIcon } from "@hugeicons/core-free-icons";
+import { Icon } from "./Icon";
 import { Tooltip } from "./Tooltip";
 
 interface InfoTooltipProps {
@@ -17,22 +19,9 @@ export const InfoTooltip: React.FC<InfoTooltipProps> = ({
     <button
       type="button"
       aria-label="More information"
-      className="grid cursor-help text-ink-3 transition-colors duration-200 hover:text-logo-primary"
+      className="grid cursor-help text-ink-3 transition-colors duration-200 hover:text-text"
     >
-      <svg
-        className="w-4 h-4"
-        fill="none"
-        stroke="currentColor"
-        viewBox="0 0 24 24"
-        aria-hidden="true"
-      >
-        <path
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          strokeWidth={2}
-          d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"
-        />
-      </svg>
+      <Icon icon={InformationCircleIcon} size={16} />
     </button>
   </Tooltip>
 );

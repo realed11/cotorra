@@ -16,7 +16,8 @@ interface SettingContainerProps {
 }
 
 /** One settings row: a title, a line of grey explanation under it, and the
- *  control on the right. Rows sit in a SettingsGroup card. */
+ *  control on the right. Rows sit in a SettingsGroup, between hairlines;
+ *  nothing frames a row, grouped or not. */
 export const SettingContainer: React.FC<SettingContainerProps> = ({
   title,
   description,
@@ -26,7 +27,8 @@ export const SettingContainer: React.FC<SettingContainerProps> = ({
   disabled = false,
   grow = false,
 }) => {
-  const frame = grouped ? "" : " rounded-[16px] bg-card shadow-soft";
+  // A row outside a group still reads as one: hairlines, never a card.
+  const frame = grouped ? "" : " border-y border-line";
   const dim = disabled ? " opacity-50" : "";
 
   const text = (
@@ -44,7 +46,7 @@ export const SettingContainer: React.FC<SettingContainerProps> = ({
 
   if (layout === "stacked") {
     return (
-      <div className={`px-4 py-3.5${frame}`}>
+      <div className={`py-3.5${frame}`}>
         <div className="mb-2.5">{text}</div>
         <div className="w-full">{children}</div>
       </div>
@@ -53,7 +55,7 @@ export const SettingContainer: React.FC<SettingContainerProps> = ({
 
   return (
     <div
-      className={`flex min-h-[58px] items-center justify-between gap-5 px-4 py-3${frame}`}
+      className={`flex min-h-[60px] items-center justify-between gap-6 py-3${frame}`}
     >
       <div className={grow ? "max-w-[58%] shrink-0" : "min-w-0 max-w-[62%]"}>
         {text}

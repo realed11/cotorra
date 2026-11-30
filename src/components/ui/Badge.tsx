@@ -12,13 +12,13 @@ const Badge: React.FC<BadgeProps> = ({
   className = "",
 }) => {
   const variantClasses = {
-    primary: "bg-logo-primary",
-    secondary: "bg-line text-ink-2",
+    primary: "bg-mint text-mint-ink",
+    secondary: "bg-field text-ink-2",
   };
 
   return (
     <span
-      className={`inline-flex items-center px-3 py-1 rounded-full text-xs font-medium ${variantClasses[variant]} ${className}`}
+      className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[12px] font-medium ${variantClasses[variant]} ${className}`}
     >
       {children}
     </span>

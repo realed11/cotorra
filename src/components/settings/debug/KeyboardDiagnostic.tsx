@@ -71,20 +71,20 @@ export const KeyboardDiagnostic: React.FC = () => {
   };
 
   return (
-    <div className="p-4 space-y-2">
+    <div className="space-y-2 py-3.5">
       <div className="flex justify-between items-center gap-2">
         <div>
-          <p className="text-sm font-medium">
+          <p className="text-[14px] font-medium leading-snug">
             {t("settings.debug.keyboardDiagnostic.title")}
           </p>
-          <p className="text-xs text-ink-3">
+          <p className="mt-0.5 text-[12.5px] leading-snug text-ink-2">
             {t("settings.debug.keyboardDiagnostic.description")}
           </p>
         </div>
         <button
           onClick={runDiagnostic}
           disabled={running}
-          className="px-2 py-1 text-sm font-semibold bg-wash border border-line-strong hover:bg-logo-primary/10 rounded cursor-pointer hover:border-logo-primary disabled:opacity-50 disabled:cursor-default whitespace-nowrap"
+          className="cursor-pointer whitespace-nowrap rounded-full bg-field px-4 py-[6px] text-[13px] font-semibold transition-colors duration-150 hover:bg-line disabled:cursor-default disabled:opacity-50"
         >
           {t("settings.debug.keyboardDiagnostic.run")}
         </button>

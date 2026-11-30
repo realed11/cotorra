@@ -1,7 +1,12 @@
 import React, { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { notify } from "@/stores/noticeStore";
-import { Loader2, Trash2, TriangleAlert } from "lucide-react";
+import {
+  Alert02Icon,
+  Delete02Icon,
+  Loading03Icon,
+} from "@hugeicons/core-free-icons";
+import { Icon } from "../../ui/Icon";
 import { Button } from "../../ui/Button";
 import { commands, type RetiredModel } from "@/bindings";
 import { useModelStore } from "@/stores/modelStore";
@@ -48,14 +53,14 @@ const RetiredModelsNotice: React.FC = () => {
   return (
     <div
       role="status"
-      className="flex items-center gap-3 rounded-lg border border-transparent bg-warning-wash px-3 py-2.5"
+      className="flex items-center gap-3 rounded-[12px] bg-warning-wash px-3.5 py-3"
     >
-      <TriangleAlert className="h-5 w-5 shrink-0 text-warning" />
+      <Icon icon={Alert02Icon} size={18} className="shrink-0 text-warning" />
       <div className="min-w-0 flex-1">
-        <p className="text-sm font-medium leading-5">
+        <p className="text-[13.5px] font-medium leading-5">
           {t("settings.models.retiredNotice.title")}
         </p>
-        <p className="text-sm leading-5 text-ink-2">
+        <p className="text-[13px] leading-5 text-ink-2">
           {t("settings.models.retiredNotice.description", { size })}
         </p>
       </div>
@@ -67,9 +72,9 @@ const RetiredModelsNotice: React.FC = () => {
         className="shrink-0 flex items-center gap-1.5"
       >
         {deleting ? (
-          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+          <Icon icon={Loading03Icon} size={14} className="animate-spin" />
         ) : (
-          <Trash2 className="w-3.5 h-3.5" />
+          <Icon icon={Delete02Icon} size={14} />
         )}
         {t("settings.models.retiredNotice.delete")}
       </Button>

@@ -78,7 +78,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               <div
                 className={`flex flex-col gap-5 px-7 pb-7 pt-6 ${section === "models" ? "h-full" : ""}`}
               >
-                <h1 className="text-[18px] font-semibold tracking-tight">
+                {/* Stays put while the section scrolls, so rows never slide
+                    under the close button. */}
+                <h1 className="sticky top-0 z-10 -mx-7 -mt-6 bg-background px-7 pb-1 pt-6 text-[18px] font-semibold tracking-tight">
                   {t(SECTIONS_CONFIG[section].labelKey)}
                 </h1>
                 <div className="flex min-h-0 flex-1 flex-col items-center gap-4">
@@ -89,7 +91,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             <button
               type="button"
               aria-label={t("shell.close")}
-              className="absolute end-4 top-4 grid size-8 place-items-center rounded-full bg-field text-ink-2 transition-[background-color,color,transform] duration-150 hover:bg-line hover:text-text active:scale-95"
+              className="absolute end-4 top-4 z-20 grid size-8 place-items-center rounded-full bg-field text-ink-2 transition-[background-color,color,transform] duration-150 hover:bg-line hover:text-text active:scale-95"
               onClick={() => onSectionChange(null)}
             >
               <Icon icon={Cancel01Icon} size={15} strokeWidth={2} />

@@ -1,5 +1,11 @@
 import React from "react";
-import SelectComponent from "react-select";
+import SelectComponent, {
+  components,
+  type ClearIndicatorProps,
+  type DropdownIndicatorProps,
+} from "react-select";
+import { ArrowDown01Icon, Cancel01Icon } from "@hugeicons/core-free-icons";
+import { Icon } from "./Icon";
 import CreatableSelect from "react-select/creatable";
 import type {
   ActionMeta,
@@ -39,33 +45,31 @@ type NonCreatableProps = {
 
 export type SelectProps = BaseProps & (CreatableProps | NonCreatableProps);
 
-const baseBackground = "var(--color-wash)";
-const hoverBackground =
-  "color-mix(in srgb, var(--color-logo-primary) 10%, transparent)";
-const focusBackground =
-  "color-mix(in srgb, var(--color-logo-primary) 20%, transparent)";
-const neutralBorder = "var(--color-line-strong)";
+// The same field as the rest of the app: a grey fill, no border, and a
+// green ring while focused.
+const baseBackground = "var(--color-field)";
+const hoverBackground = "var(--color-line)";
+const chosenBackground = "var(--color-mint)";
 
 const selectStyles: StylesConfig<SelectOption, false> = {
   control: (base, state) => ({
     ...base,
-    minHeight: 40,
-    borderRadius: 6,
-    borderColor: state.isFocused ? "var(--color-logo-primary)" : neutralBorder,
-    boxShadow: state.isFocused ? "0 0 0 1px var(--color-logo-primary)" : "none",
-    backgroundColor: state.isFocused ? focusBackground : baseBackground,
-    fontSize: "0.875rem",
+    minHeight: 34,
+    borderRadius: 10,
+    border: "none",
+    boxShadow: state.isFocused ? "0 0 0 1.5px var(--color-primary)" : "none",
+    backgroundColor: state.isFocused ? "var(--color-card)" : baseBackground,
+    fontSize: 13,
     color: "var(--color-text)",
-    transition: "all 150ms ease",
+    transition: "background-color 150ms ease, box-shadow 150ms ease",
     ":hover": {
-      borderColor: "var(--color-logo-primary)",
-      backgroundColor: hoverBackground,
+      backgroundColor: state.isFocused ? "var(--color-card)" : hoverBackground,
     },
   }),
   valueContainer: (base) => ({
     ...base,
     paddingInline: 10,
-    paddingBlock: 6,
+    paddingBlock: 2,
   }),
   input: (base) => ({
     ...base,
@@ -75,36 +79,47 @@ const selectStyles: StylesConfig<SelectOption, false> = {
     ...base,
     color: "var(--color-text)",
   }),
-  dropdownIndicator: (base, state) => ({
+  indicatorSeparator: () => ({ display: "none" }),
+  dropdownIndicator: (base) => ({
     ...base,
-    color: state.isFocused ? "var(--color-logo-primary)" : "var(--color-ink-3)",
+    padding: 6,
+    color: "var(--color-ink-2)",
     ":hover": {
-      color: "var(--color-logo-primary)",
+      color: "var(--color-text)",
     },
   }),
   clearIndicator: (base) => ({
     ...base,
+    padding: 6,
     color: "var(--color-ink-3)",
     ":hover": {
-      color: "var(--color-logo-primary)",
+      color: "var(--color-text)",
     },
   }),
   menu: (provided) => ({
     ...provided,
     zIndex: 30,
-    backgroundColor: "var(--color-background)",
+    backgroundColor: "var(--color-card)",
     color: "var(--color-text)",
-    border: "1px solid var(--color-line)",
-    boxShadow: "0 10px 30px rgba(15, 15, 15, 0.2)",
+    borderRadius: 14,
+    boxShadow: "var(--shadow-float)",
+    overflow: "hidden",
+  }),
+  menuList: (base) => ({
+    ...base,
+    padding: 6,
   }),
   option: (base, state) => ({
     ...base,
     backgroundColor: state.isSelected
-      ? focusBackground
+      ? chosenBackground
       : state.isFocused
-        ? hoverBackground
+        ? "var(--color-field)"
         : "transparent",
-    color: "var(--color-text)",
+    color: state.isSelected ? "var(--color-mint-ink)" : "var(--color-text)",
+    borderRadius: 9,
+    fontSize: 13,
+    ":active": { backgroundColor: chosenBackground },
     cursor: state.isDisabled ? "not-allowed" : base.cursor,
     opacity: state.isDisabled ? 0.5 : 1,
   }),
@@ -113,6 +128,21 @@ const selectStyles: StylesConfig<SelectOption, false> = {
     color: "var(--color-ink-3)",
   }),
 };
+
+// The app's own chevron and cross instead of react-select's.
+const DropdownIndicator = (
+  props: DropdownIndicatorProps<SelectOption, false>,
+) => (
+  <components.DropdownIndicator {...props}>
+    <Icon icon={ArrowDown01Icon} size={15} strokeWidth={1.8} />
+  </components.DropdownIndicator>
+);
+
+const ClearIndicator = (props: ClearIndicatorProps<SelectOption, false>) => (
+  <components.ClearIndicator {...props}>
+    <Icon icon={Cancel01Icon} size={13} strokeWidth={2} />
+  </components.ClearIndicator>
+);
 
 export const Select: React.FC<SelectProps> = React.memo(
   ({
@@ -155,6 +185,7 @@ export const Select: React.FC<SelectProps> = React.memo(
       onBlur,
       isClearable,
       styles: selectStyles,
+      components: { DropdownIndicator, ClearIndicator },
     };
 
     if (isCreatable) {

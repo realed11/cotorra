@@ -1,5 +1,11 @@
 import React from "react";
-import { AlertCircle, AlertTriangle, Info, CheckCircle } from "lucide-react";
+import {
+  Alert02Icon,
+  AlertCircleIcon,
+  CheckmarkCircle02Icon,
+  InformationCircleIcon,
+} from "@hugeicons/core-free-icons";
+import { Icon, type IconSvgElement } from "./Icon";
 
 type AlertVariant = "error" | "warning" | "info" | "success";
 
@@ -37,11 +43,11 @@ const variantStyles: Record<
   },
 };
 
-const variantIcons: Record<AlertVariant, React.ElementType> = {
-  error: AlertCircle,
-  warning: AlertTriangle,
-  info: Info,
-  success: CheckCircle,
+const variantIcons: Record<AlertVariant, IconSvgElement> = {
+  error: AlertCircleIcon,
+  warning: Alert02Icon,
+  info: InformationCircleIcon,
+  success: CheckmarkCircle02Icon,
 };
 
 export const Alert: React.FC<AlertProps> = ({
@@ -51,14 +57,17 @@ export const Alert: React.FC<AlertProps> = ({
   className = "",
 }) => {
   const styles = variantStyles[variant];
-  const Icon = variantIcons[variant];
 
   return (
     <div
-      className={`flex items-start gap-3 p-4 ${styles.container} ${contained ? "" : "rounded-lg"} ${className}`}
+      className={`flex items-start gap-2.5 px-3.5 py-3 ${styles.container} ${contained ? "" : "rounded-[12px]"} ${className}`}
     >
-      <Icon className={`w-5 h-5 shrink-0 mt-0.5 ${styles.icon}`} />
-      <p className={`text-sm ${styles.text}`}>{children}</p>
+      <Icon
+        icon={variantIcons[variant]}
+        size={16}
+        className={`mt-px shrink-0 ${styles.icon}`}
+      />
+      <p className={`text-[13px] leading-snug ${styles.text}`}>{children}</p>
     </div>
   );
 };

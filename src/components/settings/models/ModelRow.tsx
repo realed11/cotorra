@@ -1,6 +1,12 @@
 import React, { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Loader2, Lock, Trash2, X } from "lucide-react";
+import {
+  Cancel01Icon,
+  Delete02Icon,
+  Loading03Icon,
+  SquareLock02Icon,
+} from "@hugeicons/core-free-icons";
+import { Icon } from "@/components/ui/Icon";
 import { DownloadMark } from "@/components/shared/DownloadMark";
 import { Radio } from "@/components/ui/Radio";
 import { Button } from "@/components/ui/Button";
@@ -57,9 +63,10 @@ export const ModelRow: React.FC<{ entry: Entry }> = ({ entry }) => {
         return <Radio checked={false} />;
       case "loading":
         return (
-          <Loader2
-            className="size-[18px] animate-spin text-ink-3"
-            aria-hidden="true"
+          <Icon
+            icon={Loading03Icon}
+            size={18}
+            className="animate-spin text-ink-3"
           />
         );
       case "remote":
@@ -101,7 +108,7 @@ export const ModelRow: React.FC<{ entry: Entry }> = ({ entry }) => {
   };
 
   const slotClass =
-    "grid size-[24px] cursor-pointer place-items-center rounded-[7px] text-ink-3 hover:bg-line hover:text-text focus:outline-none focus-visible:ring-1 focus-visible:ring-logo-primary";
+    "grid size-[24px] cursor-pointer place-items-center rounded-full text-ink-3 hover:bg-line hover:text-text focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40";
   const slot = (() => {
     if (download) {
       const label = t("settings.models.cancelDownload", { name: entry.name });
@@ -116,7 +123,7 @@ export const ModelRow: React.FC<{ entry: Entry }> = ({ entry }) => {
           aria-label={label}
           className={slotClass}
         >
-          <X className="size-[14px]" aria-hidden="true" />
+          <Icon icon={Cancel01Icon} size={14} />
         </button>
       );
     }
@@ -133,13 +140,13 @@ export const ModelRow: React.FC<{ entry: Entry }> = ({ entry }) => {
           aria-label={label}
           className={`${slotClass} opacity-40 transition-opacity group-hover:opacity-100 focus-visible:opacity-100`}
         >
-          <Trash2 className="size-[14px]" aria-hidden="true" />
+          <Icon icon={Delete02Icon} size={15} />
         </button>
       );
     }
     // Where the trash was: the reason it's gone.
     if (locked && on)
-      return <Lock className="size-[13px] text-ink-3" aria-hidden="true" />;
+      return <Icon icon={SquareLock02Icon} size={14} className="text-ink-3" />;
     return <span />;
   })();
 

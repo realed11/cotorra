@@ -1,11 +1,11 @@
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
-  InfoIcon,
-  WarningCircleIcon,
-  WarningIcon,
-  XIcon,
-} from "@phosphor-icons/react";
+  Alert02Icon,
+  AlertCircleIcon,
+  Cancel01Icon,
+  InformationCircleIcon,
+} from "@hugeicons/core-free-icons";
 import { motion } from "motion/react";
 import React, { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -14,6 +14,7 @@ import { commands, events } from "@/bindings";
 import type { Notice, OverlayAlign } from "@/bindings";
 import { syncLanguageFromSettings } from "@/i18n";
 import { noticeDisplay, noticeTitle } from "@/lib/notices";
+import { Icon } from "@/components/ui/Icon";
 
 // What the backend asks the indicator to show.
 type BackendState =
@@ -277,13 +278,13 @@ const RecordingOverlay: React.FC = () => {
     ? (noticeDisplay(notice.code).explanation?.(t) ?? notice.detail)
     : null;
   const action = notice?.action ?? null;
-  const LevelIcon =
+  const levelIcon =
     (notice && noticeDisplay(notice.code).icon) ??
     (notice?.level === "error"
-      ? WarningCircleIcon
+      ? AlertCircleIcon
       : notice?.level === "warning"
-        ? WarningIcon
-        : InfoIcon);
+        ? Alert02Icon
+        : InformationCircleIcon);
 
   return (
     <div className={cx("stage", `at-${position}`, `align-${align}`)}>
@@ -353,7 +354,14 @@ const RecordingOverlay: React.FC = () => {
                 : { duration: 0.06 }
             }
           >
-            <LevelIcon className="card-icon" weight="fill" />
+            {/* Hugeicons are outlines: a heavier stroke keeps the glyph as
+                present on black as the filled one it replaced. */}
+            <Icon
+              icon={levelIcon}
+              size={18}
+              strokeWidth={2}
+              className="card-icon"
+            />
             <div className="card-text">
               <strong>{noticeTitle(t, notice)}</strong>
               {action ? (
@@ -372,7 +380,7 @@ const RecordingOverlay: React.FC = () => {
               aria-label={t("overlay.dismiss")}
               onClick={() => commands.dismissOverlayNotice()}
             >
-              <XIcon weight="bold" />
+              <Icon icon={Cancel01Icon} size={10} strokeWidth={2.6} />
               {/* The countdown to the card dismissing itself. */}
               <svg
                 key={noticeSeq}

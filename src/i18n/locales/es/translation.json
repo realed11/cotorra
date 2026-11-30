@@ -330,6 +330,7 @@
     },
     "general": {
       "title": "General",
+      "shortcutsGroup": "Atajos",
       "shortcut": {
         "title": "Atajos de Cotorra",
         "description": "Configura atajos de teclado para activar la grabación de voz a texto",

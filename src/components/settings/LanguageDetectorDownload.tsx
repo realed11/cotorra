@@ -1,6 +1,7 @@
 import React from "react";
 import { useTranslation } from "react-i18next";
-import { X } from "lucide-react";
+import { Cancel01Icon } from "@hugeicons/core-free-icons";
+import { Icon } from "../ui/Icon";
 import { DownloadMark } from "../shared/DownloadMark";
 import { ProgressRing } from "../shared/ProgressRing";
 import { Tooltip } from "../ui/Tooltip";
@@ -46,9 +47,9 @@ export const LanguageDetectorDownload: React.FC<
           onClick={onCancel}
           title={stop}
           aria-label={stop}
-          className="grid size-[20px] cursor-pointer place-items-center rounded-[6px] text-ink-3 hover:bg-line hover:text-text focus:outline-none focus-visible:ring-1 focus-visible:ring-logo-primary"
+          className="grid size-[20px] cursor-pointer place-items-center rounded-full text-ink-3 hover:bg-line hover:text-text focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
         >
-          <X className="size-[13px]" aria-hidden="true" />
+          <Icon icon={Cancel01Icon} size={12} strokeWidth={2} />
         </button>
       )}
     </span>

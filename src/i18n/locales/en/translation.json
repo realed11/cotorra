@@ -330,6 +330,7 @@
     },
     "general": {
       "title": "General",
+      "shortcutsGroup": "Shortcuts",
       "shortcut": {
         "title": "Cotorra Shortcuts",
         "description": "Configure keyboard shortcuts to trigger speech-to-text recording",
