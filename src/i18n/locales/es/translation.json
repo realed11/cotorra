@@ -1006,5 +1006,59 @@
     "learnMore": "Cómo solucionarlo",
     "recorderBlocked": "Ahora mismo no se pueden grabar atajos: Secure Input de macOS está bloqueando los eventos de teclado. Resuelve primero el aviso de Secure Input.",
     "dismiss": "Descartar"
+  },
+  "shell": {
+    "nav": {
+      "home": "Inicio",
+      "dictionary": "Diccionario",
+      "settings": "Ajustes"
+    },
+    "close": "Cerrar"
+  },
+  "home": {
+    "hero": {
+      "before": "Mantén",
+      "after": "para dictar"
+    },
+    "stats": {
+      "words": "Palabras dictadas",
+      "wordsUnit": "palabras",
+      "saved": "Tiempo ahorrado",
+      "hours": "h",
+      "minutes": "min",
+      "streak": "Racha",
+      "days_one": "día",
+      "days_other": "días",
+      "speed": "Velocidad media",
+      "wpm": "ppm"
+    },
+    "history": {
+      "title": "Historial",
+      "search": "Busca en tus dictados",
+      "today": "Hoy",
+      "yesterday": "Ayer",
+      "empty": "Aquí aparecerán tus dictados.",
+      "noMatches": "Nada coincide con esa búsqueda.",
+      "copy": "Copiar",
+      "delete": "Borrar",
+      "more": "Ver anteriores"
+    }
+  },
+  "dictionary": {
+    "title": "Diccionario",
+    "subtitle": "Enseña a Cotorra las palabras que te importan: nombres, productos, jerga.",
+    "search_one": "{{count}} término",
+    "search_other": "{{count}} términos",
+    "add": "Añadir término",
+    "empty": "Aún no hay términos. Añade los nombres y palabras que Cotorra escribe mal.",
+    "noMatches": "Ningún término coincide con esa búsqueda.",
+    "remove": "Quitar {{term}}",
+    "dialog": {
+      "title": "Añadir un término",
+      "help": "Escríbelo tal como debe aparecer. Cotorra lo escribirá así cuando lo oiga.",
+      "placeholder": "El término, como quieres que se escriba",
+      "cancel": "Cancelar",
+      "confirm": "Añadir término"
+    }
   }
 }

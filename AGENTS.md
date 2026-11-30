@@ -55,7 +55,13 @@ Backend, `src-tauri/src/`:
 - `commands/`: Tauri command handlers. `settings.rs`: persisted settings.
 - `notices.rs`: background error reporting (see below).
 
-Frontend, `src/`: `App.tsx`, `components/` (settings, onboarding, overlay, model selector), `stores/` (Zustand), `overlay/` (indicator window entry point), `i18n/`.
+Frontend, `src/`: `App.tsx`, `components/`, `stores/` (Zustand), `overlay/` (indicator window entry point), `i18n/`.
+
+- `components/shell/`: the main window. A tinted sidebar, one rounded panel for the page, and settings as a modal over it. The layout follows Willow's main window (`.research/willow-window`).
+- `components/home/`, `components/dictionary/`: the pages. Home shows the totals kept in the `dictation_days` table and the history grouped by day.
+- `components/settings/`: the settings sections, still in Handy's row style inside the modal; `Sidebar.tsx` only supplies their list (`SECTIONS_CONFIG`).
+
+An uncaught frontend error is written to the app log as `[frontend] ...` (see `index.html`). A window that is fully covered by another is not painted by WebKit, so bring it to the front before judging a blank capture.
 
 Frontend calls the backend through Tauri commands; the backend answers with events. Settings flow Zustand → command → Rust state → `tauri-plugin-store`.
 

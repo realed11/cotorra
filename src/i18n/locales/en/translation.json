@@ -1006,5 +1006,59 @@
     "learnMore": "How to fix",
     "recorderBlocked": "Can't record shortcuts right now — macOS Secure Input is blocking key events. Resolve the Secure Input warning first.",
     "dismiss": "Dismiss"
+  },
+  "shell": {
+    "nav": {
+      "home": "Home",
+      "dictionary": "Dictionary",
+      "settings": "Settings"
+    },
+    "close": "Close"
+  },
+  "home": {
+    "hero": {
+      "before": "Hold",
+      "after": "to dictate"
+    },
+    "stats": {
+      "words": "Dictated words",
+      "wordsUnit": "words",
+      "saved": "Time saved",
+      "hours": "h",
+      "minutes": "min",
+      "streak": "Day streak",
+      "days_one": "day",
+      "days_other": "days",
+      "speed": "Average speed",
+      "wpm": "wpm"
+    },
+    "history": {
+      "title": "History",
+      "search": "Search your dictations",
+      "today": "Today",
+      "yesterday": "Yesterday",
+      "empty": "Your dictations will show up here.",
+      "noMatches": "Nothing matches that search.",
+      "copy": "Copy",
+      "delete": "Delete",
+      "more": "Show older"
+    }
+  },
+  "dictionary": {
+    "title": "Dictionary",
+    "subtitle": "Teach Cotorra the words that matter to you: names, products, jargon.",
+    "search_one": "{{count}} term",
+    "search_other": "{{count}} terms",
+    "add": "Add term",
+    "empty": "No terms yet. Add the names and words Cotorra gets wrong.",
+    "noMatches": "No term matches that search.",
+    "remove": "Remove {{term}}",
+    "dialog": {
+      "title": "Add a term",
+      "help": "Write it exactly as it should appear. Cotorra will spell it that way when it hears it.",
+      "placeholder": "The term, as you want it written",
+      "cancel": "Cancel",
+      "confirm": "Add term"
+    }
   }
 }

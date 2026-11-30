@@ -858,6 +858,19 @@ impl ShortcutAction for TranscribeAction {
                                 return;
                             }
 
+                            // Count it towards the home screen's totals. The
+                            // audio is 16 kHz, so 16 samples are a millisecond.
+                            let final_text = processed
+                                .post_processed_text
+                                .as_deref()
+                                .unwrap_or(&transcription);
+                            if let Err(err) = hm.record_dictation(
+                                final_text.split_whitespace().count(),
+                                (sample_count / 16) as u64,
+                            ) {
+                                error!("Failed to record dictation stats: {}", err);
+                            }
+
                             // Save to history if WAV was saved
                             if wav_saved {
                                 if let Err(err) = hm.save_entry(
