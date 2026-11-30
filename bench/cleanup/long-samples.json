@@ -1,0 +1,64 @@
+[
+  {
+    "id": "es-150-words",
+    "lang": "es",
+    "text": "Bueno, a ver, te cuento cómo va el proyecto de la web nueva. Eh, esta semana hemos terminado el diseño de la página de inicio y, o sea, el cliente ya lo ha visto y le ha gustado bastante, aunque nos ha pedido cambiar un par de cosas en el menú. Pues lo que quiero es que el lunes, no, perdón, el martes nos reunamos todo el equipo para repasar lo que falta. Hay que hacer tres cosas, primero, terminar el formulario de contacto, segundo, revisar los textos con la gente de marketing y, tercero, preparar el entorno de pruebas para que el cliente pueda verlo antes de publicar. Eh, también me gustaría que alguien mirara por qué la página tarda tanto en cargar en el móvil, porque, o sea, en algunos teléfonos tarda más de cinco segundos y eso no puede ser. Bueno, si tenéis dudas me decís algo y lo hablamos mañana por la mañana, que yo estaré en la oficina desde las nueve.",
+    "must_contain": [
+      "martes",
+      "formulario de contacto",
+      "cinco segundos",
+      "desde las nueve",
+      "1. ",
+      "3. "
+    ],
+    "must_not_contain": [
+      "Eh",
+      "eh,",
+      "o sea",
+      "perdón",
+      "lunes"
+    ]
+  },
+  {
+    "id": "es-400-words",
+    "lang": "es",
+    "text": "Bueno, a ver, os escribo para resumir la reunión de hoy con el cliente, porque, eh, hubo bastantes cosas y no quiero que se nos olvide nada. Lo primero es que el cliente está contento con cómo va el proyecto en general, o sea, les gusta el diseño y les gusta que hayamos cumplido las fechas hasta ahora, pero, eh, tienen algunas dudas sobre la parte de pagos. Pues resulta que quieren añadir un segundo método de pago, que sería la transferencia bancaria, además de la tarjeta, y eso nos obliga a cambiar el flujo de la compra y a hablar otra vez con el banco. Eh, yo les dije que lo miraríamos esta semana y que el jueves, no, perdón, el viernes les daríamos una estimación de lo que cuesta y de cuánto tiempo nos llevaría. Por otro lado, eh, nos pidieron que la aplicación funcione también en inglés, porque van a abrir una oficina en Londres el año que viene, y eso significa traducir todos los textos y revisar que las fechas y los precios se muestran bien en los dos idiomas. Bueno, también salió el tema del rendimiento, porque, o sea, en algunos móviles antiguos la aplicación tarda mucho en arrancar, y el cliente tiene muchos usuarios con teléfonos de hace cuatro o cinco años, así que hay que mirarlo con calma. Yo creo que lo mejor es repartir el trabajo así, primero, Marta se encarga de la parte de pagos y de hablar con el banco, segundo, Luis prepara las traducciones con la agencia y, tercero, Pablo y yo miramos el rendimiento en los móviles antiguos. Eh, otra cosa que comentaron es que quieren ver una demo del panel de administración antes de final de mes, así que, pues, tendríamos que tener al menos las pantallas principales listas para entonces, aunque no estén todas las funciones. Ah, y el presupuesto, bueno, de momento no lo quieren tocar, pero si los cambios de pagos y de idiomas son grandes, habrá que hablarlo con ellos y ver si lo amplían o si quitamos alguna cosa de la lista. Pues nada, eso es lo más importante, eh, si alguien estuvo en la reunión y se acuerda de algo más, que lo añada en el documento compartido. La próxima reunión con el cliente es el martes que viene a las diez, y me gustaría que antes de eso nos viéramos nosotros el lunes por la tarde para preparar lo que les vamos a enseñar. Bueno, gracias a todos y, eh, cualquier duda me decís.",
+    "must_contain": [
+      "viernes",
+      "transferencia bancaria",
+      "Londres",
+      "Marta",
+      "Luis",
+      "Pablo",
+      "martes que viene a las diez",
+      "1. ",
+      "3. "
+    ],
+    "must_not_contain": [
+      "Eh",
+      "eh,",
+      "o sea",
+      "perdón",
+      "jueves"
+    ]
+  },
+  {
+    "id": "es-five-lines",
+    "lang": "es",
+    "text": "Hola Marta, eh, qué tal estás. Nueva línea. Te escribo para, o sea, confirmar la reunión del jueves. Nueva línea. Eh, he reservado la sala grande de la segunda planta. Nueva línea. Pues, trae el portátil con la presentación, por favor. Nueva línea. Bueno, un saludo y nos vemos el jueves.",
+    "lines": 5,
+    "must_contain": [
+      "Marta",
+      "jueves",
+      "sala grande",
+      "portátil"
+    ],
+    "must_not_contain": [
+      "Eh",
+      "eh,",
+      "o sea",
+      "Nueva línea",
+      "nueva línea"
+    ]
+  }
+]
