@@ -2,7 +2,7 @@ import React, { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import CotorraGlyph from "./icons/CotorraGlyph";
-import { transcribeFiles } from "./settings/history/transcribeFiles";
+import { transcribeFiles } from "./dictations/transcribeFiles";
 
 interface FileDropOverlayProps {
   // Called as files are dropped, to show them in History.

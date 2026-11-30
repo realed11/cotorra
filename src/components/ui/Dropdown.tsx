@@ -31,7 +31,7 @@ export const Dropdown: React.FC<DropdownProps> = ({
   onSelect,
   className = "",
   menuClassName,
-  placeholder = "Select an option...",
+  placeholder,
   disabled = false,
   onOpen,
   placement = "below",
@@ -98,7 +98,9 @@ export const Dropdown: React.FC<DropdownProps> = ({
         disabled={disabled}
         aria-expanded={isOpen}
       >
-        <span className="truncate">{selectedOption?.label || placeholder}</span>
+        <span className="truncate">
+          {selectedOption?.label || placeholder || t("common.selectOption")}
+        </span>
         <span
           className={`text-ink-2 transition-transform duration-200 ${isOpen ? "rotate-180" : ""}`}
         >

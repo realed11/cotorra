@@ -304,7 +304,6 @@
       "title": "{{model}} Settings"
     },
     "general": {
-      "title": "General",
       "shortcutsGroup": "Shortcuts",
       "shortcut": {
         "title": "Cotorra Shortcuts",
@@ -375,7 +374,6 @@
       }
     },
     "models": {
-      "title": "Models",
       "changeLanguages": "Change languages",
       "sections": {
         "yours": "On this computer",
@@ -412,7 +410,6 @@
         "deleteFailed": "Some old models couldn't be deleted. Check the log for details."
       },
       "rescan": {
-        "label": "Rescan",
         "tooltip": "Rescan for models added to the models folder or Hugging Face cache outside Cotorra"
       }
     },
@@ -453,7 +450,6 @@
         "app": "App",
         "output": "Output",
         "transcription": "Transcription",
-        "history": "History",
         "experimental": "Experimental"
       },
       "experimentalToggle": {
@@ -577,14 +573,6 @@
           "sec15": "After 15 seconds (Debug)"
         }
       },
-      "customWords": {
-        "title": "Custom Words",
-        "description": "Help supported models recognize names and specialized terms. Fuzzy correction is currently limited to words using A–Z and numbers.",
-        "placeholder": "Add a word",
-        "add": "Add",
-        "remove": "Remove {{word}}",
-        "duplicate": "\"{{word}}\" already exists"
-      },
       "voiceActivityDetection": {
         "title": "Voice Activity Detection",
         "description": "Filter silence from recordings. Streaming-capable models use a longer VAD tail; disabling VAD records raw audio."
@@ -686,35 +674,25 @@
       }
     },
     "history": {
-      "title": "History",
-      "openFolder": "Open Recordings Folder",
-      "loading": "Loading history...",
-      "empty": "No transcriptions yet. Start recording to build your history!",
-      "copyToClipboard": "Copy transcription to clipboard",
-      "copyError": "Failed to copy transcription to clipboard.",
-      "save": "Save transcription",
-      "unsave": "Remove from saved",
-      "delete": "Delete entry",
-      "deleteError": "Failed to delete entry. Please try again.",
-      "retranscribe": "Re-transcribe",
       "cancelTranscription": "Cancel transcription",
       "transcribing": "Transcribing...",
-      "transcriptionFailed": "Transcription failed. You can re-transcribe using the retry icon.",
-      "notTranscribed": "Not transcribed. You can transcribe it using the retry icon.",
-      "transcribeFile": "Transcribe File",
+      "notTranscribed": "Not transcribed yet.",
+      "transcribeFile": "Transcribe a file",
       "mediaFiles": "Audio and video",
       "fileUnsupported": "Couldn't read audio from {{name}}.",
       "transcribeFailed": "Transcription failed. Please try again.",
       "waiting": "Waiting to transcribe",
       "transcribingPercent": "Transcribing, {{percent}}%",
       "readingFile": "Reading file...",
-      "showMore": "Show more",
-      "showLess": "Show less",
       "dropTitle": "Drop to transcribe",
-      "dropDescription": "It'll show up in History."
+      "dropDescription": "It'll show up in Dictations.",
+      "recordingsFolder": {
+        "title": "Recordings",
+        "description": "Where the audio of each dictation is kept",
+        "button": "Open"
+      }
     },
     "debug": {
-      "title": "Debug",
       "logDirectory": {
         "title": "Log Directory",
         "description": "Location where log files are stored"
@@ -737,7 +715,7 @@
       "updateChecks": {
         "label": "Check for Updates",
         "description": "Automatically check for new versions of Cotorra",
-        "lockedDescription": "Disabled by system configuration (HANDY_DISABLE_UPDATER)"
+        "lockedDescription": "Turned off by this Mac's configuration"
       },
       "whatsNewPreview": {
         "title": "Preview What's New",
@@ -769,7 +747,14 @@
       },
       "soundTheme": {
         "label": "Sound Theme",
-        "description": "Choose a sound theme for recording start and stop feedback"
+        "description": "Choose a sound theme for recording start and stop feedback",
+        "options": {
+          "cotorra": "Cotorra",
+          "marimba": "Marimba",
+          "pop": "Pop",
+          "custom": "Custom"
+        },
+        "preview": "Play the start and stop sounds"
       },
       "wordCorrectionThreshold": {
         "title": "Word Correction Threshold",
@@ -813,7 +798,11 @@
       "keyboardImplementation": {
         "title": "Keyboard Implementation",
         "description": "Choose the keyboard shortcut backend.",
-        "bindingsReset": "Keyboard shortcuts were incompatible and reset to defaults"
+        "bindingsReset": "Keyboard shortcuts were incompatible and reset to defaults",
+        "options": {
+          "tauri": "System shortcuts",
+          "handyKeys": "Keyboard listener"
+        }
       },
       "pasteDelay": {
         "title": "Paste Delay (Before)",
@@ -861,7 +850,6 @@
       }
     },
     "about": {
-      "title": "About",
       "version": {
         "title": "Version",
         "description": "Current version of Cotorra"
@@ -879,17 +867,17 @@
         "description": "View source code and contribute",
         "button": "View on GitHub"
       },
-      "supportDevelopment": {
-        "title": "Support Development",
-        "description": "Help us continue building Cotorra",
-        "button": "Donate"
-      },
       "acknowledgments": {
         "title": "Acknowledgments",
         "ggml": {
           "title": "ggml",
           "description": "High-performance tensor library for on-device machine learning inference",
           "details": "Cotorra's local speech-to-text is built on transcribe.cpp and ggml. Thanks to the amazing work by Georgi Gerganov and contributors."
+        },
+        "handy": {
+          "title": "Handy",
+          "description": "Cotorra is built on Handy, by CJ Pais, under the MIT licence.",
+          "button": "View on GitHub"
         }
       }
     }
@@ -913,7 +901,6 @@
     "title": "New in Cotorra v{{version}}"
   },
   "common": {
-    "playbackPosition": "Playback position",
     "resetSetting": "Reset {{setting}} to default",
     "loading": "Loading...",
     "delete": "Delete",
@@ -921,7 +908,9 @@
     "open": "Open",
     "copy": "Copy",
     "clear": "Clear",
-    "noOptionsFound": "No options found"
+    "noOptionsFound": "No options found",
+    "moreInfo": "More information",
+    "selectOption": "Choose an option"
   },
   "errors": {
     "loadDirectory": "Error loading directory: {{error}}",
@@ -985,7 +974,6 @@
     "listening": "Listening",
     "transcribing": "Transcribing",
     "processing": "Polishing",
-    "loadingModel": "Loading model",
     "dismiss": "Dismiss",
     "undo": "Undo"
   },
@@ -996,7 +984,6 @@
     "blockedNoCulprit_other": "macOS is temporarily blocking {{count}} shortcuts",
     "recorderBlockedWithCulprit": "{{name}} may be blocking shortcut changes",
     "recorderBlockedNoCulprit": "macOS is temporarily blocking shortcut changes",
-    "learnMore": "How to fix",
     "recorderBlocked": "Can't record shortcuts right now — macOS Secure Input is blocking key events. Resolve the Secure Input warning first.",
     "dismiss": "Dismiss"
   },
@@ -1098,7 +1085,6 @@
     "learned": "Learned from your corrections"
   },
   "cleanup": {
-    "title": "Cleanup",
     "enabled": {
       "label": "Clean Up Dictations",
       "description": "A small AI model on this Mac removes filler words, adds punctuation and applies the corrections you say out loud before the text is pasted. Nothing leaves your computer."
