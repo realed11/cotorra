@@ -832,13 +832,24 @@ pub fn run(cli_args: CliArgs) {
             notices::NoticesChanged,
         ]);
 
-    #[cfg(debug_assertions)] // <- Only export on non-release builds
-    specta_builder
-        .export(
-            Typescript::default().bigint(BigIntExportBehavior::Number),
-            "../src/bindings.ts",
-        )
-        .expect("Failed to export typescript bindings");
+    // Debug builds regenerate the frontend bindings in the source tree. The
+    // path is absolute so a debug bundle opened from Finder (working directory
+    // `/`) still finds it, and a machine without the checkout just skips it.
+    #[cfg(debug_assertions)]
+    {
+        let bindings_path = concat!(env!("CARGO_MANIFEST_DIR"), "/../src/bindings.ts");
+        let has_checkout = std::path::Path::new(bindings_path)
+            .parent()
+            .is_some_and(|dir| dir.is_dir());
+        if has_checkout {
+            if let Err(e) = specta_builder.export(
+                Typescript::default().bigint(BigIntExportBehavior::Number),
+                bindings_path,
+            ) {
+                eprintln!("Failed to export typescript bindings: {e:?}");
+            }
+        }
+    }
 
     let invoke_handler = specta_builder.invoke_handler();
 
