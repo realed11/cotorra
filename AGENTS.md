@@ -11,9 +11,9 @@ These are settled; build on them.
 - **Pipeline:** audio → VAD → speech model (Parakeet by default) → voice commands → LLM cleanup with app context → deterministic rules → paste.
   - The LLM only cleans: fillers, punctuation, self-corrections, lists, tone per style.
   - Code handles text shortcuts, dictionary corrections, voice commands, and spacing/capitalisation around the cursor.
-  - Voice commands are carried out before the cleanup and each line is cleaned on its own: shown a command, the model obeys or drops it, and shown two lines, it joins them.
+  - Voice commands are carried out before the cleanup and each line is cleaned on its own: shown a command, the model obeys or drops it, and shown two lines, it joins them. A line of more than 60 words is also cut at sentence ends (never before a correction or a list item), and all the pieces are cleaned at once on the server's four slots: generation (about 50 tokens/s per request) is where a long dictation's time goes.
   - What a dictation does is a list of actions (paste text, press a key), not a string.
-  - If the LLM takes over ~2 s or drifts from what was said, paste the text without it. Dictations of up to 3 words skip it.
+  - If the LLM is late or drifts from what was said, paste the text without it (a piece that is late or refused stays as said; the others keep their cleanup). Late means past 2 s plus 2 ms per character, at most 12 s, counted once the model is loaded; a model still loading after an idle unload is waited for up to 8 s more. Dictations of up to 3 words, or over 6,000 characters, skip it.
 - **Context** comes from the Accessibility API: frontmost app, window title, text around the cursor, selection, visible proper nouns, clipboard. No screenshots. Skip secure fields and user-excluded apps.
 - **Indicator:** a small black pill that rises from the screen edge while dictating, and a card that grows from the same edge for notices. Nothing is shown while idle. There is no notch mode: it was tried twice and dropped. The pill shows the icon of the app being dictated into, a waveform that becomes a spinner, and a lock in a hands-free session. It can be dragged and snaps to one of six anchors (top or bottom, by left, centre or right). Its sizes, timings and behaviour copy Willow's bar as measured in `.research/willow-bar`; keep them in step with that reference rather than restyling. `COTORRA_DEBUG_NOTICE=1` on a debug build raises a sample notice after launch.
 - **Identity:** own name, copy and visuals. Reproduce Willow's behaviour, never its assets or text. Icons come from Hugeicons (`@hugeicons/core-free-icons`, drawn through `src/components/ui/Icon.tsx`); never lucide. Phosphor and lucide imports left from earlier work are to be replaced when touched.
@@ -27,7 +27,7 @@ These are settled; build on them.
 - `stack-research.md`: Handy's internals, alternative apps, speech models, notch and Accessibility techniques, distribution.
 - `llm-cleanup-research.md`: how other apps prompt and guard the cleanup model, and why the LLM must run as a separate `llama-server` process (two copies of ggml cannot share a binary with `transcribe-cpp`).
 
-`bench/cleanup/` measures cleanup models and holds the prompt under test. `src-tauri/src/cleanup/prompt.rs` is that prompt in Rust: change the two together and run the benchmark again.
+`bench/cleanup/` measures cleanup models and holds the prompt under test. `long-samples.json` there holds long dictations for the ignored test `cleanup::tests::real_model_cleans_long_dictations`, which checks they are cleaned within their deadline. `src-tauri/src/cleanup/prompt.rs` is that prompt in Rust: change the two together and run the benchmark again.
 
 ## Fork relationship
 
@@ -50,7 +50,7 @@ Backend, `src-tauri/src/`:
 - `lib.rs`: Tauri setup and manager initialisation.
 - `managers/`: audio recording, model download, transcription, history.
 - `transcription_coordinator.rs`, `actions.rs`: the dictation session from shortcut to paste.
-- `cleanup/`: the local cleanup pass of the main shortcut. `models.rs` is the registry and download, `server.rs` the `llama-server` sidecar (started when a recording starts, stopped when idle, killed with the app), `prompt.rs` the prompt, `guard.rs` what skips the model and which replies are refused, `apps.rs` the app categories.
+- `cleanup/`: the local cleanup pass of the main shortcut. `models.rs` is the registry and download, `server.rs` the `llama-server` sidecar (started when a recording starts, stopped when idle, killed with the app), `prompt.rs` the prompt, `split.rs` where a dictation is cut into pieces, `guard.rs` what skips the model and which replies are refused, `apps.rs` the app categories. A debug build runs a transcript through this path from the command line with `cotorra --clean-text FILE` (`--speak-ms`, `--repeat`).
 - `output_rules/`: the rules with one right answer, in code around the cleanup. `voice_commands.rs` runs before it; `corrections.rs`, `punctuation.rs` and `join.rs` (space and capital against the text before the cursor) after it. Each file documents the exact rule it applies.
 - `context.rs`: where the text goes, read through Accessibility when a recording starts, for the cleanup and for the join; also whether the focused element can take a paste at all (`paste_target`; with no text field the text stays on the clipboard).
 - `learning/`: the auto-dictionary. After a paste it follows the field in a sequential Accessibility loop and adds a name or term the user corrects to `custom_words` (also listed in `learned_words`). `rules.rs` documents what counts.

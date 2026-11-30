@@ -2,9 +2,10 @@
 //!
 //! llama.cpp runs as a sidecar, not inside the app: the app already links
 //! transcribe-cpp's own ggml, and two copies in one binary clash. The server
-//! is started on demand, listens on loopback behind a random key, serves one
-//! request at a time, and is stopped after [`IDLE_TIMEOUT`] without use. A
-//! server that died is noticed the next time it is needed and started again.
+//! is started on demand, listens on loopback behind a random key, serves
+//! [`SLOTS`] requests at a time, and is stopped after [`IDLE_TIMEOUT`] without
+//! use. A server that died is noticed the next time it is needed and started
+//! again.
 
 use super::prompt::ChatMessage;
 use anyhow::{anyhow, bail, Context, Result};
@@ -18,9 +19,17 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
-/// Room for the fixed prompt (about 900 tokens), the context lines and a
-/// transcript of [`super::guard::MAX_TRANSCRIPT_CHARS`] with its reply.
-const CONTEXT_TOKENS: &str = "4096";
+/// How many requests the server runs at once. A long dictation is cleaned in
+/// pieces (see `cleanup::split`), and on an M4 four requests each generate
+/// at about 35 tokens a second against 52 for one alone: about 2.7 times the
+/// text in the same time. Each slot keeps its own copy of the fixed prompt,
+/// which costs about 150 MB in all with Gemma 4 E2B.
+pub const SLOTS: usize = 4;
+
+/// One pool shared by the slots (`--kv-unified`): room for every slot's
+/// fixed prompt (about 900 tokens) and piece, or for a single request with a
+/// transcript of [`super::guard::MAX_TRANSCRIPT_CHARS`] and its reply.
+const CONTEXT_TOKENS: &str = "8192";
 
 /// A cold load of the largest model from a slow disk fits well inside this.
 const LOAD_TIMEOUT: Duration = Duration::from_secs(120);
@@ -366,12 +375,15 @@ impl LlamaServer {
     }
 
     /// One reply from a chat model, with its template applied by the server
-    /// and thinking turned off.
+    /// and thinking turned off. `slot` pins the request to one of the
+    /// server's [`SLOTS`]; without it the server picks the idle slot whose
+    /// cache matches best.
     pub async fn chat(
         &self,
         endpoint: &Endpoint,
         messages: &[ChatMessage],
         max_tokens: u32,
+        slot: Option<usize>,
     ) -> Result<Completion> {
         #[derive(Deserialize)]
         struct Reply {
@@ -388,7 +400,7 @@ impl LlamaServer {
             content: Option<String>,
         }
 
-        let body = serde_json::json!({
+        let mut body = serde_json::json!({
             "messages": messages,
             "temperature": 0,
             "max_tokens": max_tokens,
@@ -397,6 +409,7 @@ impl LlamaServer {
             "stop": CHAT_STOP,
             "chat_template_kwargs": { "enable_thinking": false },
         });
+        pin_to_slot(&mut body, slot);
         let reply: Reply = self.post(endpoint, "/v1/chat/completions", &body).await?;
         let text = reply
             .choices
@@ -410,12 +423,14 @@ impl LlamaServer {
         })
     }
 
-    /// The continuation of a raw prompt, decoded greedily.
+    /// The continuation of a raw prompt, decoded greedily. `slot` as in
+    /// [`Self::chat`].
     pub async fn complete(
         &self,
         endpoint: &Endpoint,
         prompt: &str,
         max_tokens: u32,
+        slot: Option<usize>,
     ) -> Result<Completion> {
         #[derive(Deserialize)]
         struct Reply {
@@ -425,18 +440,25 @@ impl LlamaServer {
             timings: Timings,
         }
 
-        let body = serde_json::json!({
+        let mut body = serde_json::json!({
             "prompt": prompt,
             "temperature": 0,
             "n_predict": max_tokens,
             "cache_prompt": true,
             "stream": false,
         });
+        pin_to_slot(&mut body, slot);
         let reply: Reply = self.post(endpoint, "/completion", &body).await?;
         Ok(Completion {
             text: reply.content,
             timings: reply.timings,
         })
+    }
+}
+
+fn pin_to_slot(body: &mut serde_json::Value, slot: Option<usize>) {
+    if let (Some(slot), Some(body)) = (slot, body.as_object_mut()) {
+        body.insert("id_slot".to_string(), slot.into());
     }
 }
 
@@ -484,8 +506,12 @@ fn spawn(launch: &Launch, generation: u64) -> Result<Running> {
         .arg(&launch.model)
         .args(["--host", "127.0.0.1"])
         .args(["--port", &port.to_string()])
-        .args(["--parallel", "1"])
+        .args(["--parallel", &SLOTS.to_string()])
         .args(["--ctx-size", CONTEXT_TOKENS])
+        // With a shared pool the server would otherwise clear an idle slot
+        // when another one starts, and the next request on it would pay for
+        // the fixed prompt again.
+        .args(["--kv-unified", "--no-cache-idle-slots"])
         .args(["--n-gpu-layers", "99"])
         .args(["--jinja", "--reasoning-budget", "0"])
         .args(["--no-webui", "--no-slots", "--offline"])

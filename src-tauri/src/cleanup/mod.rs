@@ -5,25 +5,30 @@
 //! formats spoken lists, knowing which app the text is for and which words
 //! the user spells their own way. It never gets to change what was said:
 //! the [`guard`] refuses a reply that drifts, and a reply that is not there
-//! by [`DEADLINE`] is not waited for. Either way the raw transcript is
-//! pasted, so a dictation never fails because of this pass.
+//! by its deadline ([`deadline_for`], after at most [`LOAD_WAIT`] for a model
+//! still loading) is not waited for. Either way the raw transcript is pasted,
+//! so a dictation never fails because of this pass.
 //!
 //! - [`models`]: the models that can be downloaded, and their files.
 //! - [`server`]: the `llama-server` sidecar that runs one.
 //! - [`prompt`]: what the model is told.
 //! - [`guard`]: which transcripts skip the model, and which replies are kept.
+//! - [`split`]: where a long dictation is cut to be cleaned in pieces.
 //! - [`apps`]: which kind of writing an app is for.
 
 pub mod apps;
+pub mod cli;
 pub mod guard;
 pub mod models;
 pub mod prompt;
 pub mod server;
+pub mod split;
 
 use crate::context::{self, DictationContext};
 use crate::managers::model::TransferEvent;
 use crate::settings::{get_settings, AppSettings, CleanupModelId};
 use anyhow::{anyhow, bail, Result};
+use futures_util::future::join_all;
 use hf_hub::api::tokio::CancellationToken;
 use log::{debug, info, warn};
 use models::{CleanupModel, PromptFormat};
@@ -31,6 +36,7 @@ use prompt::PromptInput;
 use serde::{Deserialize, Serialize};
 use server::{Completion, Launch, LlamaServer};
 use specta::Type;
+use split::Piece;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -38,9 +44,27 @@ use std::time::{Duration, Instant};
 use tauri::AppHandle;
 use tauri_specta::Event;
 
-/// How long a dictation waits for its cleanup, a server start included.
-/// Past it the raw transcript is pasted.
-pub const DEADLINE: Duration = Duration::from_secs(2);
+/// How long a dictation of a sentence waits for its cleanup once the model
+/// is loaded: a sentence is cleaned in 0.3 to 1.2 s. Past it the raw
+/// transcript is pasted. A longer text gets more (see [`deadline_for`]).
+pub const BASE_DEADLINE: Duration = Duration::from_secs(2);
+
+/// What each character of the text adds to [`BASE_DEADLINE`].
+const DEADLINE_PER_CHAR: Duration = Duration::from_millis(2);
+
+/// The longest a cleanup is waited for once the model is loaded, however
+/// long the text.
+pub const MAX_DEADLINE: Duration = Duration::from_secs(12);
+
+/// How long a dictation waits for a model that is still loading, before its
+/// own deadline starts. The model is loaded when a recording starts; it
+/// takes 1 to 3 s from the disk cache and up to about 7 s from a cold disk,
+/// so after an idle unload a short dictation would otherwise end before it.
+pub const LOAD_WAIT: Duration = Duration::from_secs(8);
+
+/// Longer dictations are pasted as they are, at once: their pieces would not
+/// be cleaned by [`MAX_DEADLINE`]. About 1,000 words.
+pub const MAX_DICTATION_CHARS: usize = 6000;
 
 /// The sidecar's file name next to the app's executable: Tauri drops the
 /// target triple when it bundles an `externalBin`.
@@ -63,6 +87,8 @@ pub enum Skip {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Fallback {
     Deadline,
+    /// The model was still loading after [`LOAD_WAIT`].
+    Loading,
     Rejected(guard::Rejection),
     /// The server could not start or answer.
     Server(String),
@@ -86,6 +112,7 @@ impl CleanupOutcome {
             Self::Skipped(Skip::NoModel) => "skipped: model not downloaded".to_string(),
             Self::Skipped(Skip::Transcript(reason)) => format!("skipped: {reason:?}"),
             Self::Fallback(Fallback::Deadline) => "fell back: Deadline".to_string(),
+            Self::Fallback(Fallback::Loading) => "fell back: Loading".to_string(),
             Self::Fallback(Fallback::Rejected(rejection)) => format!("fell back: {rejection:?}"),
             Self::Fallback(Fallback::Server(_)) => "fell back: Server".to_string(),
         }
@@ -110,25 +137,37 @@ async fn request(
     format: PromptFormat,
     input: &PromptInput<'_>,
     max_tokens: u32,
+    slot: Option<usize>,
 ) -> Result<Completion> {
     let ready = server.ensure_ready(launch).await?;
     match format {
         PromptFormat::Chat => {
             server
-                .chat(&ready.endpoint, &prompt::chat_messages(input), max_tokens)
+                .chat(
+                    &ready.endpoint,
+                    &prompt::chat_messages(input),
+                    max_tokens,
+                    slot,
+                )
                 .await
         }
         PromptFormat::Spokenly => {
             server
-                .complete(&ready.endpoint, &prompt::spokenly_prompt(input), max_tokens)
+                .complete(
+                    &ready.endpoint,
+                    &prompt::spokenly_prompt(input),
+                    max_tokens,
+                    slot,
+                )
                 .await
         }
     }
 }
 
 /// Starts the server if it is not running and, for a fresh one, runs the
-/// fixed part of the prompt through it, so the first real request only pays
-/// for its own last turn.
+/// fixed part of the prompt through each of its slots, so a real request only
+/// pays for its own last turn. The first slot is primed alone: a dictation
+/// that arrives meanwhile finds it ready while the others fill.
 pub async fn warm(server: &Arc<LlamaServer>, launch: Launch, format: PromptFormat) -> Result<()> {
     let ready = server.ensure_ready(launch.clone()).await?;
     if !ready.fresh {
@@ -140,12 +179,23 @@ pub async fn warm(server: &Arc<LlamaServer>, launch: Launch, format: PromptForma
         language: Some("en"),
         ..PromptInput::default()
     };
-    request(server, launch, format, &input, 1).await?;
+    request(server, launch.clone(), format, &input, 1, Some(0)).await?;
     debug!("Cleanup prompt cache primed in {:?}", started.elapsed());
+    let others = (1..server::SLOTS)
+        .map(|slot| request(server, launch.clone(), format, &input, 1, Some(slot)));
+    for result in join_all(others).await {
+        result?;
+    }
+    debug!(
+        "Cleanup prompt cache primed in all {} slots in {:?}",
+        server::SLOTS,
+        started.elapsed()
+    );
     Ok(())
 }
 
-/// Cleans one transcript, or says why the raw one should be pasted.
+/// Cleans one transcript with one request, or says why the raw one should
+/// be pasted. A long dictation goes through [`clean_text`] instead.
 pub async fn clean(
     server: &Arc<LlamaServer>,
     launch: Launch,
@@ -159,14 +209,16 @@ pub async fn clean(
     let max_tokens = prompt::max_tokens_for(input.text);
     // Dropping the request at the deadline closes its connection, which
     // makes the server stop generating.
-    let completion =
-        match tokio::time::timeout(deadline, request(server, launch, format, input, max_tokens))
-            .await
-        {
-            Err(_) => return CleanupOutcome::Fallback(Fallback::Deadline),
-            Ok(Err(e)) => return CleanupOutcome::Fallback(Fallback::Server(format!("{e:#}"))),
-            Ok(Ok(completion)) => completion,
-        };
+    let completion = match tokio::time::timeout(
+        deadline,
+        request(server, launch, format, input, max_tokens, None),
+    )
+    .await
+    {
+        Err(_) => return CleanupOutcome::Fallback(Fallback::Deadline),
+        Ok(Err(e)) => return CleanupOutcome::Fallback(Fallback::Server(format!("{e:#}"))),
+        Ok(Ok(completion)) => completion,
+    };
     let timings = &completion.timings;
     debug!(
         "Cleanup reply: {} prompt tokens ({} cached) in {:.0} ms, {} generated in {:.0} ms ({:.0} tok/s)",
@@ -188,85 +240,142 @@ pub async fn clean(
     }
 }
 
-/// A dictation cut where its line breaks are.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Piece<'a> {
-    Line(&'a str),
-    /// One or more line breaks, kept as they are.
-    Break(&'a str),
+/// How long the cleanup of `text` may take once the model is loaded. Two
+/// seconds, as for a sentence, plus time for the length: the model writes
+/// about 50 tokens a second on one request and about 140 on four at once,
+/// and a Spanish word is about 1.3 tokens. 400 words (2,300 characters)
+/// were cleaned in 4.5 s on an M4 and get 6.6 s; nothing gets more than
+/// [`MAX_DEADLINE`].
+pub fn deadline_for(text: &str) -> Duration {
+    let chars = u32::try_from(text.chars().count()).unwrap_or(u32::MAX);
+    BASE_DEADLINE
+        .saturating_add(DEADLINE_PER_CHAR.saturating_mul(chars))
+        .min(MAX_DEADLINE)
 }
 
-fn pieces(text: &str) -> Vec<Piece<'_>> {
-    let mut found = Vec::new();
-    let mut rest = text;
-    while !rest.is_empty() {
-        let is_break = rest.starts_with('\n');
-        let end = rest
-            .find(|c: char| (c == '\n') != is_break)
-            .unwrap_or(rest.len());
-        let (piece, after) = rest.split_at(end);
-        found.push(if is_break {
-            Piece::Break(piece)
-        } else {
-            Piece::Line(piece)
-        });
-        rest = after;
-    }
-    found
+/// Whether [`clean_text`] would ask the model about `text` at all.
+pub fn needs_model(text: &str) -> bool {
+    text.chars().count() <= MAX_DICTATION_CHARS
+        && split::pieces(text).iter().any(|piece| match piece {
+            Piece::Text(text) => guard::skip_reason(text).is_none(),
+            Piece::Gap(_) => false,
+        })
 }
 
-/// [`clean`], for a dictation that may hold line breaks.
+/// Cleans a dictation of any length: cut into pieces (see [`split`]), all
+/// cleaned at once by the server's slots, and joined back together.
 ///
-/// A speech model writes none, so a break in a transcript is one the speaker
-/// asked for with a voice command, carried out before the cleanup (see
-/// `output_rules`). The model cannot be trusted with it: asked to clean two
-/// lines it gives back one. So each line is cleaned on its own and the
-/// breaks are put back in code. The lines share one `deadline`, and a line
-/// that is skipped, late or refused stays as it was said.
-pub async fn clean_lines(
+/// The wait is bounded twice. A model still loading (the first dictation
+/// after the server went idle) is waited for up to [`LOAD_WAIT`]; then the
+/// pieces share one deadline, [`deadline_for`] the whole text. A piece that
+/// is skipped, late or refused stays as it was said; when no piece was
+/// cleaned the outcome says why the first one was not.
+///
+/// Works on any text, so a partial transcript can be cleaned the same way.
+pub async fn clean_text(
     server: &Arc<LlamaServer>,
     launch: Launch,
     format: PromptFormat,
     input: &PromptInput<'_>,
-    deadline: Duration,
 ) -> CleanupOutcome {
-    if !input.text.contains('\n') {
-        return clean(server, launch, format, input, deadline).await;
+    if input.text.chars().count() > MAX_DICTATION_CHARS {
+        return CleanupOutcome::Skipped(Skip::Transcript(guard::SkipReason::TooLong));
     }
-    let started = Instant::now();
-    let mut text = String::with_capacity(input.text.len());
-    let mut cleaned_any = false;
-    let mut not_cleaned = None;
-    let mut first_line = true;
-    for piece in pieces(input.text) {
-        let line = match piece {
-            Piece::Break(breaks) => {
-                text.push_str(breaks);
-                continue;
-            }
-            Piece::Line(line) => line,
+    let pieces = split::pieces(input.text);
+    let asked: Vec<&str> = pieces
+        .iter()
+        .filter_map(|piece| match piece {
+            Piece::Text(text) if guard::skip_reason(text).is_none() => Some(*text),
+            _ => None,
+        })
+        .collect();
+    if asked.is_empty() {
+        // Nothing for the model; say why, as one request would.
+        let reason = guard::skip_reason(input.text).unwrap_or(guard::SkipReason::TooShort);
+        return CleanupOutcome::Skipped(Skip::Transcript(reason));
+    }
+
+    let waited = Instant::now();
+    match tokio::time::timeout(LOAD_WAIT, server.ensure_ready(launch.clone())).await {
+        Err(_) => return CleanupOutcome::Fallback(Fallback::Loading),
+        Ok(Err(e)) => return CleanupOutcome::Fallback(Fallback::Server(format!("{e:#}"))),
+        Ok(Ok(_)) => {}
+    }
+    let waited = waited.elapsed();
+    if waited > Duration::from_millis(50) {
+        debug!("Cleanup waited {waited:?} for the model to load");
+    }
+
+    let deadline = deadline_for(input.text);
+    if pieces.len() > 1 {
+        debug!("Cleanup in {} pieces, deadline {deadline:?}", asked.len());
+    }
+    let mut first_text = true;
+    let requests = pieces.iter().filter_map(|piece| {
+        let Piece::Text(text) = *piece else {
+            return None;
         };
-        let line_input = PromptInput {
-            text: line,
-            // Only the first line continues what is before the cursor.
-            before: input.before.filter(|_| first_line),
+        let piece_input = PromptInput {
+            text,
+            // Only the first piece continues what is before the cursor.
+            before: input.before.filter(|_| first_text),
             ..input.clone()
         };
-        first_line = false;
-        let remaining = deadline.saturating_sub(started.elapsed());
-        let outcome = if remaining.is_zero() {
-            CleanupOutcome::Fallback(Fallback::Deadline)
-        } else {
-            clean(server, launch.clone(), format, &line_input, remaining).await
-        };
-        match outcome {
-            CleanupOutcome::Cleaned(cleaned) => {
-                text.push_str(&cleaned);
-                cleaned_any = true;
+        first_text = false;
+        let launch = launch.clone();
+        Some(async move { clean(server, launch, format, &piece_input, deadline).await })
+    });
+    let outcomes = join_all(requests).await;
+    assemble(&pieces, outcomes)
+}
+
+/// Puts the cleaned pieces back together with the gaps between them.
+/// `outcomes` holds one outcome per [`Piece::Text`], in order.
+fn assemble(pieces: &[Piece<'_>], outcomes: Vec<CleanupOutcome>) -> CleanupOutcome {
+    let mut outcomes = outcomes.into_iter();
+    let mut text = String::new();
+    let mut cleaned_any = false;
+    let mut not_cleaned = None;
+    let mut previous_raw = "";
+    for piece in pieces {
+        match *piece {
+            Piece::Gap(gap) => {
+                if gap.contains('\n') {
+                    text.push_str(gap);
+                } else if split::ends_in_list_item(&text) {
+                    // A list the model made ends the piece; the next
+                    // sentence starts below it, as it would in one reply.
+                    text.push('\n');
+                } else {
+                    // A tone that drops the final period would run two
+                    // pieces together; give back the one that was said.
+                    if text.ends_with(char::is_alphanumeric) {
+                        if let Some(end) = previous_raw
+                            .trim_end()
+                            .chars()
+                            .next_back()
+                            .filter(|c| ".?!…".contains(*c))
+                        {
+                            text.push(end);
+                        }
+                    }
+                    text.push_str(gap);
+                }
             }
-            other => {
-                text.push_str(line);
-                not_cleaned.get_or_insert(other);
+            Piece::Text(raw) => {
+                previous_raw = raw;
+                match outcomes.next() {
+                    Some(CleanupOutcome::Cleaned(cleaned)) => {
+                        text.push_str(&cleaned);
+                        cleaned_any = true;
+                    }
+                    other => {
+                        text.push_str(raw);
+                        if let Some(outcome) = other {
+                            not_cleaned.get_or_insert(outcome);
+                        }
+                    }
+                }
             }
         }
     }
@@ -442,11 +551,7 @@ impl CleanupManager {
     /// Whether [`Self::clean_dictation`] would ask the model about
     /// `transcript`, so the indicator can say so while it does.
     pub fn will_clean(&self, settings: &AppSettings, transcript: &str) -> bool {
-        // A dictation is cleaned line by line (see `clean_lines`).
-        self.usable_model(settings).is_ok()
-            && transcript
-                .split('\n')
-                .any(|line| guard::skip_reason(line).is_none())
+        self.usable_model(settings).is_ok() && needs_model(transcript)
     }
 
     /// Call when a recording starts: reads the context and, with
@@ -581,7 +686,7 @@ impl CleanupManager {
         );
 
         let started = Instant::now();
-        let outcome = clean_lines(&self.server, launch, model.format, &input, DEADLINE).await;
+        let outcome = clean_text(&self.server, launch, model.format, &input).await;
         match &outcome {
             CleanupOutcome::Cleaned(_) => {
                 info!("Cleanup with {} took {:?}", model.name, started.elapsed())
@@ -800,24 +905,157 @@ mod tests {
         );
     }
 
+    fn cleaned(text: &str) -> CleanupOutcome {
+        CleanupOutcome::Cleaned(text.to_string())
+    }
+
     #[test]
-    fn a_dictation_is_cut_at_its_line_breaks() {
+    fn cleaned_pieces_are_joined_with_the_gaps_that_were_said() {
+        let pieces = [
+            Piece::Text("eh hola marta"),
+            Piece::Gap("\n"),
+            Piece::Text("o sea te escribo"),
+        ];
         assert_eq!(
-            pieces("Hola Marta.\nTe escribo.\n\nUn saludo."),
-            [
-                Piece::Line("Hola Marta."),
-                Piece::Break("\n"),
-                Piece::Line("Te escribo."),
-                Piece::Break("\n\n"),
-                Piece::Line("Un saludo."),
-            ]
+            assemble(
+                &pieces,
+                vec![cleaned("Hola, Marta."), cleaned("Te escribo.")]
+            ),
+            cleaned("Hola, Marta.\nTe escribo.")
         );
+    }
+
+    #[test]
+    fn a_piece_not_cleaned_stays_as_it_was_said() {
+        let pieces = [
+            Piece::Text("Eh, mañana voy."),
+            Piece::Gap(" "),
+            Piece::Text("Cuánto cuesta el billete."),
+        ];
+        // The second reply answered the question and the guard refused it.
+        let outcome = assemble(
+            &pieces,
+            vec![
+                cleaned("Mañana voy."),
+                CleanupOutcome::Fallback(Fallback::Rejected(guard::Rejection::Drift)),
+            ],
+        );
+        assert_eq!(outcome, cleaned("Mañana voy. Cuánto cuesta el billete."));
+    }
+
+    #[test]
+    fn with_no_piece_cleaned_the_first_reason_is_given() {
+        let pieces = [
+            Piece::Text("uno dos tres cuatro"),
+            Piece::Gap(" "),
+            Piece::Text("cinco seis siete ocho"),
+        ];
         assert_eq!(
-            pieces("\nHola.\n"),
-            [Piece::Break("\n"), Piece::Line("Hola."), Piece::Break("\n")]
+            assemble(
+                &pieces,
+                vec![
+                    CleanupOutcome::Fallback(Fallback::Deadline),
+                    CleanupOutcome::Fallback(Fallback::Rejected(guard::Rejection::Drift)),
+                ],
+            ),
+            CleanupOutcome::Fallback(Fallback::Deadline)
         );
-        assert_eq!(pieces("Hola."), [Piece::Line("Hola.")]);
-        assert!(pieces("").is_empty());
+    }
+
+    #[test]
+    fn a_sentence_after_a_list_starts_on_its_own_line() {
+        let pieces = [
+            Piece::Text("hay que comprar primero pan segundo leche."),
+            Piece::Gap(" "),
+            Piece::Text("Y luego vamos a casa."),
+        ];
+        assert_eq!(
+            assemble(
+                &pieces,
+                vec![
+                    cleaned("Hay que comprar:\n1. Pan\n2. Leche"),
+                    cleaned("Luego vamos a casa."),
+                ],
+            ),
+            cleaned("Hay que comprar:\n1. Pan\n2. Leche\nLuego vamos a casa.")
+        );
+    }
+
+    #[test]
+    fn a_dropped_final_period_is_given_back_between_pieces() {
+        let pieces = [
+            Piece::Text("Vale, nos vemos luego."),
+            Piece::Gap(" "),
+            Piece::Text("Y trae la cena, eh."),
+        ];
+        assert_eq!(
+            assemble(
+                &pieces,
+                vec![cleaned("vale, nos vemos luego"), cleaned("y trae la cena")],
+            ),
+            cleaned("vale, nos vemos luego. y trae la cena")
+        );
+    }
+
+    #[test]
+    fn the_deadline_grows_with_the_text_up_to_a_limit() {
+        assert_eq!(deadline_for(""), BASE_DEADLINE);
+        // A sentence keeps about the deadline it always had.
+        assert!(deadline_for(&"a".repeat(100)) <= Duration::from_millis(2200));
+        // 400 words.
+        assert_eq!(deadline_for(&"a".repeat(2300)), Duration::from_millis(6600));
+        assert_eq!(deadline_for(&"a".repeat(100_000)), MAX_DEADLINE);
+    }
+
+    #[test]
+    fn only_dictations_with_something_to_clean_need_the_model() {
+        assert!(needs_model("Eh, bueno, pues nos vemos mañana."));
+        assert!(!needs_model("Vale.\nNos vemos."));
+        assert!(needs_model("Vale.\nEh, nos vemos mañana a las diez."));
+        assert!(!needs_model(
+            &"palabra ".repeat(MAX_DICTATION_CHARS / 8 + 1)
+        ));
+    }
+
+    #[test]
+    fn a_server_that_cannot_start_leaves_the_transcript_as_it_was() {
+        let server = LlamaServer::new().expect("a server handle");
+        let launch = Launch {
+            binary: PathBuf::from("/nonexistent/llama-server"),
+            model: PathBuf::from("/nonexistent/model.gguf"),
+            log: None,
+        };
+        let input = PromptInput {
+            text: "Eh, bueno, nos vemos mañana a las diez en la oficina.",
+            ..PromptInput::default()
+        };
+        let outcome =
+            tauri::async_runtime::block_on(clean_text(&server, launch, PromptFormat::Chat, &input));
+        assert!(
+            matches!(outcome, CleanupOutcome::Fallback(Fallback::Server(_))),
+            "{outcome:?}"
+        );
+    }
+
+    #[test]
+    fn a_dictation_too_long_to_clean_in_time_is_not_waited_for() {
+        let server = LlamaServer::new().expect("a server handle");
+        let launch = Launch {
+            binary: PathBuf::from("/nonexistent/llama-server"),
+            model: PathBuf::from("/nonexistent/model.gguf"),
+            log: None,
+        };
+        let text = "Esta es una frase de prueba. ".repeat(MAX_DICTATION_CHARS / 20);
+        let input = PromptInput {
+            text: &text,
+            ..PromptInput::default()
+        };
+        assert_eq!(
+            tauri::async_runtime::block_on(clean_text(&server, launch, PromptFormat::Chat, &input)),
+            CleanupOutcome::Skipped(Skip::Transcript(guard::SkipReason::TooLong))
+        );
+        // Nothing was started for it.
+        assert!(!server.is_running());
     }
 
     #[test]
@@ -835,6 +1073,10 @@ mod tests {
             "fell back: Deadline"
         );
         assert_eq!(
+            CleanupOutcome::Fallback(Fallback::Loading).summary(),
+            "fell back: Loading"
+        );
+        assert_eq!(
             CleanupOutcome::Fallback(Fallback::Rejected(guard::Rejection::Drift)).summary(),
             "fell back: Drift"
         );
@@ -850,7 +1092,7 @@ mod tests {
     /// its own, and words that only sound like a command stay. (Shown the
     /// command, "Hola Marta. Nueva línea. Te escribo...", this model drops
     /// it as noise; shown the two lines at once, it joins them. Hence the
-    /// order, and `clean_lines`.) Same needs as the test below.
+    /// order, and `split`.) Same needs as the test below.
     ///
     ///     cargo test --lib cleanup::tests::real_model_keeps -- --ignored --nocapture
     #[test]
@@ -936,12 +1178,12 @@ mod tests {
                 language: Some(language),
                 ..PromptInput::default()
             };
-            let outcome = tauri::async_runtime::block_on(clean_lines(
+            // With the real deadline: the lines are cleaned at once.
+            let outcome = tauri::async_runtime::block_on(clean_text(
                 &server,
                 launch.clone(),
                 model.format,
                 &input,
-                Duration::from_secs(30),
             ));
             let cleaned = match &outcome {
                 CleanupOutcome::Cleaned(cleaned) => cleaned.as_str(),
@@ -955,6 +1197,135 @@ mod tests {
             );
             if pasted != *expected {
                 failed.push(*transcript);
+            }
+        }
+        server.stop();
+        assert!(failed.is_empty(), "wrong for: {failed:#?}");
+    }
+
+    /// Long dictations and one of five lines, through the voice commands,
+    /// the cleanup with its real deadlines and the output rules, as a
+    /// dictation runs them. Each must come back cleaned in time, fillers and
+    /// corrected words gone, nothing dropped. Same needs as the test below.
+    ///
+    ///     cargo test --lib cleanup::tests::real_model_cleans_long -- --ignored --nocapture
+    #[test]
+    #[ignore = "needs the sidecar binary and the model files"]
+    fn real_model_cleans_long_dictations() {
+        use crate::output_rules::{self, Rules};
+        use crate::settings::CleanupModelId;
+        use serde_json::Value;
+
+        let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        let binary = manifest.join("binaries/llama-server-aarch64-apple-darwin");
+        assert!(binary.is_file(), "{} is missing", binary.display());
+        let models_dir = std::env::var_os("COTORRA_CLEANUP_MODELS")
+            .map(PathBuf::from)
+            .or_else(|| {
+                std::env::var_os("HOME")
+                    .map(|home| PathBuf::from(home).join(".cache/eco-bench/models"))
+            })
+            .expect("a models directory");
+        let model = models::model(CleanupModelId::Gemma4E2b);
+        let launch = Launch {
+            binary,
+            model: model.path_in(&models_dir),
+            log: None,
+        };
+        assert!(model.is_downloaded_in(&models_dir));
+        let samples: Vec<Value> = serde_json::from_str(
+            &std::fs::read_to_string(manifest.join("../bench/cleanup/long-samples.json"))
+                .expect("bench/cleanup/long-samples.json"),
+        )
+        .expect("samples parse");
+
+        let server = LlamaServer::new().expect("a server handle");
+        tauri::async_runtime::block_on(warm(&server, launch.clone(), model.format))
+            .expect("the server starts and warms up");
+        let settings = get_default_settings();
+        let has = |out: &str, needle: &str| {
+            if needle.chars().all(|c| c.is_alphanumeric() || c == ' ') {
+                out.match_indices(needle).any(|(start, matched)| {
+                    let before = out[..start].chars().next_back();
+                    let after = out[start + matched.len()..].chars().next();
+                    !before.is_some_and(char::is_alphanumeric)
+                        && !after.is_some_and(char::is_alphanumeric)
+                })
+            } else {
+                out.contains(needle)
+            }
+        };
+        let strings = |sample: &Value, key: &str| -> Vec<String> {
+            sample[key]
+                .as_array()
+                .map(|values| {
+                    values
+                        .iter()
+                        .filter_map(|value| value.as_str().map(str::to_string))
+                        .collect()
+                })
+                .unwrap_or_default()
+        };
+
+        let mut failed = Vec::new();
+        for sample in &samples {
+            let id = sample["id"].as_str().expect("id");
+            let language = sample["lang"].as_str();
+            let rules = Rules::new(&settings, None, language);
+            let spoken =
+                output_rules::dictated(sample["text"].as_str().expect("text"), true, &rules).text;
+            let input = PromptInput {
+                text: &spoken,
+                language,
+                ..PromptInput::default()
+            };
+            let started = Instant::now();
+            let outcome = tauri::async_runtime::block_on(clean_text(
+                &server,
+                launch.clone(),
+                model.format,
+                &input,
+            ));
+            let took = started.elapsed();
+            let cleaned = match &outcome {
+                CleanupOutcome::Cleaned(cleaned) => cleaned.as_str(),
+                _ => spoken.as_str(),
+            };
+            let pasted = output_rules::rewrite(cleaned, &spoken, &rules);
+            let missing: Vec<String> = strings(sample, "must_contain")
+                .into_iter()
+                .filter(|needle| !has(&pasted, needle))
+                .collect();
+            let forbidden: Vec<String> = strings(sample, "must_not_contain")
+                .into_iter()
+                .filter(|needle| has(&pasted, needle))
+                .collect();
+            let lines_ok = sample["lines"]
+                .as_u64()
+                .is_none_or(|lines| pasted.lines().count() as u64 == lines);
+            let ok = matches!(outcome, CleanupOutcome::Cleaned(_))
+                && missing.is_empty()
+                && forbidden.is_empty()
+                && lines_ok;
+            println!(
+                "{} {id}: {} in {} ms (deadline {:?}){}{}\n{pasted}\n",
+                if ok { "ok  " } else { "FAIL" },
+                outcome.summary(),
+                took.as_millis(),
+                deadline_for(&spoken),
+                if missing.is_empty() {
+                    String::new()
+                } else {
+                    format!(" missing={missing:?}")
+                },
+                if forbidden.is_empty() {
+                    String::new()
+                } else {
+                    format!(" forbidden={forbidden:?}")
+                },
+            );
+            if !ok {
+                failed.push(id.to_string());
             }
         }
         server.stop();
@@ -1169,11 +1540,11 @@ mod tests {
                 launch.clone(),
                 model.format,
                 &short,
-                DEADLINE,
+                BASE_DEADLINE,
             ));
             assert!(
                 matches!(in_time, CleanupOutcome::Cleaned(_)),
-                "a short dictation was not cleaned within {DEADLINE:?}: {in_time:?}"
+                "a short dictation was not cleaned within {BASE_DEADLINE:?}: {in_time:?}"
             );
             let too_late = tauri::async_runtime::block_on(clean(
                 &server,
@@ -1194,7 +1565,7 @@ mod tests {
                     launch.clone(),
                     model.format,
                     &tiny,
-                    DEADLINE
+                    BASE_DEADLINE
                 )),
                 CleanupOutcome::Skipped(Skip::Transcript(guard::SkipReason::TooShort))
             );

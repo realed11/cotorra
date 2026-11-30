@@ -61,6 +61,20 @@ pub struct CliArgs {
     #[arg(long, value_name = "N")]
     pub repeat: Option<usize>,
 
+    /// Debug builds: clean the transcript in this text file as a dictation
+    /// would (voice commands, the local cleanup model with its real
+    /// deadlines, the output rules), print what would be pasted and how long
+    /// the cleanup took, and exit. Runs its own llama-server with the
+    /// default model; never reads or writes the app's settings. Honors
+    /// --repeat and --speak-ms.
+    #[arg(long, value_name = "FILE")]
+    pub clean_text: Option<PathBuf>,
+
+    /// For --clean-text: how long the recording lasts, in milliseconds. The
+    /// model starts loading when it begins, as in the app (default 0).
+    #[arg(long, value_name = "MS")]
+    pub speak_ms: Option<u64>,
+
     /// Emit --transcribe-file results as JSON.
     #[arg(long)]
     pub json: bool,

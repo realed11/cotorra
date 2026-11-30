@@ -695,6 +695,11 @@ fn run_headless_transcription(app: &AppHandle, args: &CliArgs) -> i32 {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run(cli_args: CliArgs) {
+    // A one-shot check of the cleanup on a text file; touches no app state.
+    if let Some(file) = &cli_args.clean_text {
+        std::process::exit(cleanup::cli::run(file, &cli_args));
+    }
+
     // Avoid ggml-metal residency-set teardown assertions when a native engine
     // outlives the Tauri shutdown sequence (#1902). This must happen before
     // transcribe-cpp initializes its Metal device. Advanced users can restore
