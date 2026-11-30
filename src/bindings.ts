@@ -1482,7 +1482,11 @@ export type ShortcutActivation =
  */
 "hold_or_double_tap"
 export type ShortcutBinding = { id: string; name: string; description: string; default_binding: string; current_binding: string }
-export type SoundTheme = "marimba" | "pop" | "custom"
+export type SoundTheme = 
+/**
+ * The app's own sounds (`scripts/generate-sounds.py`).
+ */
+"eco" | "marimba" | "pop" | "custom"
 /**
  * Phase of the streaming overlay card, emitted to drive its UI state.
  */

@@ -17,7 +17,7 @@ type BackendState =
   | "notice"
   | "live_notice";
 
-// What the indicator draws: the live waveform, the "working" sweep, or a
+// What the indicator draws: the live waveform, the "working" spinner, or a
 // short message.
 type Mode = "listening" | "working" | "notice";
 
@@ -38,13 +38,21 @@ interface NotchGeometry {
   drop_height: number;
 }
 
-// Mic levels arrive as 16 FFT buckets; the waveform draws the first few.
-const BARS = 9;
+// The app the dictation will go into, sent at the start of each recording.
+interface TargetApp {
+  name: string;
+  bundle_id: string;
+  icon: string | null;
+}
 
-// A recording starts on key-down, before anyone can tell a hold from a tap.
-// Holding back the indicator this long keeps a quick tap of the key (most taps
-// of Fn are for something else) from flashing it.
-const SHOW_DELAY_MS = 140;
+// Mic levels arrive as 16 FFT buckets, lowest frequencies first. Speech sits in
+// the low ones, so those go to the middle bars and the waveform swells from its
+// centre. `SHAPE` tapers the ends, which also keeps silence a row of dots.
+const BARS = 8;
+const BUCKET_FOR_BAR = [6, 4, 2, 0, 1, 3, 5, 7];
+const SHAPE = [0.38, 0.58, 0.8, 1, 1, 0.8, 0.58, 0.38];
+const BAR_MIN = 2;
+const BAR_MAX = 14;
 
 // Matches the delay in `hide_recording_overlay`, so a notice can fade out.
 const FADE_MS = 300;
@@ -67,23 +75,19 @@ const RecordingOverlay: React.FC = () => {
   const [levels, setLevels] = useState<number[]>(Array(BARS).fill(0));
   const [notice, setNotice] = useState<Notice | null>(null);
   const [notch, setNotch] = useState<NotchGeometry | null>(null);
+  const [app, setApp] = useState<TargetApp | null>(null);
   const [position, setPosition] = useState<"top" | "bottom">("bottom");
 
   const smoothed = useRef<number[]>(Array(16).fill(0));
-  const showTimer = useRef<ReturnType<typeof setTimeout>>();
   const fadeTimer = useRef<ReturnType<typeof setTimeout>>();
-  const shownRef = useRef(false);
 
   useEffect(() => {
-    const show = (value: boolean) => {
-      shownRef.current = value;
-      setShown(value);
-    };
-
     const subscriptions = [
       listen<NotchGeometry | null>("overlay-notch", (event) =>
         setNotch(event.payload),
       ),
+
+      listen<TargetApp | null>("overlay-app", (event) => setApp(event.payload)),
 
       listen<Notice>("overlay-notice", (event) => {
         clearTimeout(fadeTimer.current);
@@ -93,7 +97,6 @@ const RecordingOverlay: React.FC = () => {
       listen<BackendState>("show-overlay", (event) => {
         const next = modeOf(event.payload);
         clearTimeout(fadeTimer.current);
-        clearTimeout(showTimer.current);
         if (next !== "notice") setNotice(null);
         if (next === "listening") {
           setCaptureReady(false);
@@ -102,12 +105,7 @@ const RecordingOverlay: React.FC = () => {
         }
         setPolishing(event.payload === "processing");
         setMode(next);
-
-        if (next === "listening" && !shownRef.current) {
-          showTimer.current = setTimeout(() => show(true), SHOW_DELAY_MS);
-        } else {
-          show(true);
-        }
+        setShown(true);
 
         // Fire and forget: neither may hold up the indicator.
         void syncLanguageFromSettings();
@@ -121,8 +119,7 @@ const RecordingOverlay: React.FC = () => {
       }),
 
       listen("hide-overlay", () => {
-        clearTimeout(showTimer.current);
-        show(false);
+        setShown(false);
         setCaptureReady(false);
         setLocked(false);
         setTapped(false);
@@ -138,7 +135,7 @@ const RecordingOverlay: React.FC = () => {
           (prev, i) => prev * 0.7 + (event.payload[i] || 0) * 0.3,
         );
         smoothed.current = next;
-        setLevels(next.slice(0, BARS));
+        setLevels(BUCKET_FOR_BAR.map((bucket) => next[bucket]));
       }),
 
       events.recordingStateEvent.listen(({ payload }) => {
@@ -148,7 +145,6 @@ const RecordingOverlay: React.FC = () => {
     ];
 
     return () => {
-      clearTimeout(showTimer.current);
       clearTimeout(fadeTimer.current);
       subscriptions.forEach((subscription) =>
         subscription.then((unlisten) => unlisten()),
@@ -166,25 +162,28 @@ const RecordingOverlay: React.FC = () => {
       ? t(polishing ? "overlay.processing" : "overlay.transcribing")
       : t("overlay.listening");
 
-  const waveform = (
-    <div className={cx("ind-wave", !captureReady && "is-arming")}>
-      {levels.map((level, i) => (
-        <i
-          key={i}
-          style={{
-            transform: `scaleY(${Math.max(0.18, Math.min(1, Math.pow(level, 0.7) * 1.4))})`,
-          }}
-        />
-      ))}
-    </div>
-  );
-
-  const sweep = (
-    <div className="ind-sweep">
-      {Array.from({ length: BARS }, (_, i) => (
-        <i key={i} style={{ animationDelay: `${i * 70}ms` }} />
-      ))}
-    </div>
+  // The waveform and the spinner share one slot and crossfade, so the
+  // indicator keeps its size when the recording ends.
+  const marks = (
+    <>
+      {app?.icon && <img className="ind-app" src={app.icon} alt="" />}
+      <div className="ind-slot">
+        <div className={cx("ind-wave", !captureReady && "is-arming")}>
+          {levels.map((level, i) => {
+            const loudness = Math.min(1, Math.pow(level, 0.6) * 2);
+            return (
+              <i
+                key={i}
+                style={{
+                  height: `${BAR_MIN + loudness * SHAPE[i] * (BAR_MAX - BAR_MIN)}px`,
+                }}
+              />
+            );
+          })}
+        </div>
+        <span className="ind-spinner" />
+      </div>
+    </>
   );
 
   const cancelButton = (
@@ -220,6 +219,14 @@ const RecordingOverlay: React.FC = () => {
     open && "is-open",
     `is-${mode}`,
     handsFree && "is-hands-free",
+    app?.icon && "has-app",
+  );
+
+  const actions = (
+    <div className="ind-actions">
+      {cancelButton}
+      {doneButton}
+    </div>
   );
 
   // The notch form stays mounted while hidden so it can shrink back into the
@@ -239,13 +246,8 @@ const RecordingOverlay: React.FC = () => {
         }
       >
         <div className="notch-body" role="status" aria-label={label}>
-          <div className="notch-side notch-left">
-            {mode === "working" ? sweep : waveform}
-          </div>
-          <div className="notch-side notch-right">
-            {cancelButton}
-            {doneButton}
-          </div>
+          <div className="notch-side notch-left">{marks}</div>
+          <div className="notch-side notch-right">{actions}</div>
           <div className="notch-drop">{noticeLabel}</div>
         </div>
       </div>
@@ -266,9 +268,8 @@ const RecordingOverlay: React.FC = () => {
           noticeLabel
         ) : (
           <>
-            {cancelButton}
-            {mode === "working" ? sweep : waveform}
-            {doneButton}
+            {marks}
+            {actions}
           </>
         )}
       </div>

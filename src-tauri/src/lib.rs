@@ -10,6 +10,8 @@ pub mod cli;
 mod clipboard;
 mod commands;
 pub mod engine_supervisor;
+#[cfg(target_os = "macos")]
+mod frontmost_app;
 mod helpers;
 mod input;
 mod language_detection;
@@ -19,7 +21,6 @@ mod managers;
 mod memory;
 mod notices;
 mod overlay;
-#[cfg(target_os = "macos")]
 mod overlay_notch;
 mod paste_tx;
 pub mod portable;

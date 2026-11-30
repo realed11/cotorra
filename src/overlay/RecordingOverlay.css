@@ -2,65 +2,151 @@
    app theme: in the notch it has to read as part of the hardware, and the pill
    keeps the same look so both forms are one object.
 
-   Two forms share the marks (waveform, sweep, buttons, notice):
+   Two forms share the marks (app icon, waveform, spinner, buttons, notice):
    - .notch  grows out of the camera housing (sizes come from overlay_notch.rs)
-   - .pill   floats at the top or bottom of the screen */
+   - .pill   rises out of the screen edge
+
+   Motion: it answers a key press, so it must feel instant. Shapes land in
+   about 200 ms on a spring with a slight overshoot, marks crossfade in about
+   100 ms, and leaving is a plain fade that is quicker still. */
 
 :root {
   --ind-bg: #000;
   --ind-fg: #fff;
   --ind-fg-dim: rgb(255 255 255 / 62%);
-  --ind-chip: rgb(255 255 255 / 14%);
-  --ind-chip-hover: rgb(255 255 255 / 22%);
+  --ind-chip: rgb(255 255 255 / 15%);
+  --ind-chip-hover: rgb(255 255 255 / 24%);
   --ind-warning: #ffb224;
   --ind-error: #ff5d55;
   --ind-font: -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif;
-  /* Fast start, long settle: reads as the shape being pulled out, not tweened. */
-  --ind-ease: cubic-bezier(0.32, 0.72, 0, 1);
+  /* Overshoots by a few percent and settles: a small spring. */
+  --ind-spring: cubic-bezier(0.25, 1.45, 0.4, 1);
+  --ind-out: cubic-bezier(0.4, 0, 0.9, 0.6);
 }
 
 /* ---------- Marks ---------- */
 
-.ind-wave,
-.ind-sweep {
-  display: flex;
-  align-items: center;
-  gap: 3px;
-  height: 18px;
+.ind-app {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+  display: block;
 }
 
-.ind-wave i,
-.ind-sweep i {
-  width: 3px;
-  height: 18px;
-  border-radius: 1.5px;
-  background: var(--ind-fg);
+/* The waveform and the spinner sit on top of each other and crossfade. */
+.ind-slot {
+  display: grid;
+  place-items: center;
+  height: 16px;
+}
+
+.ind-slot > * {
+  grid-area: 1 / 1;
+}
+
+.ind-wave {
+  display: flex;
+  align-items: center;
+  gap: 2.5px;
+  height: 16px;
+  transition:
+    opacity 90ms ease,
+    transform 130ms ease;
 }
 
 .ind-wave i {
-  transition: transform 90ms linear;
+  width: 2px;
+  min-height: 2px;
+  border-radius: 1px;
+  background: var(--ind-fg);
+  transition: height 70ms linear;
+}
+
+/* The ends fade off, so the waveform has no hard edge. */
+.ind-wave i:nth-child(1),
+.ind-wave i:nth-child(8) {
+  opacity: 0.5;
+}
+
+.ind-wave i:nth-child(2),
+.ind-wave i:nth-child(7) {
+  opacity: 0.72;
 }
 
 /* Shortcut acknowledged, microphone not delivering samples yet. */
-.ind-wave.is-arming i {
-  opacity: 0.35;
+.ind-wave.is-arming {
+  opacity: 0.4;
 }
 
-.ind-sweep i {
-  transform: scaleY(0.22);
-  opacity: 0.35;
-  animation: ind-sweep 1.05s ease-in-out infinite;
+.ind-spinner {
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  background: conic-gradient(
+    from 0deg,
+    rgb(255 255 255 / 12%),
+    rgb(255 255 255 / 30%) 55%,
+    var(--ind-fg)
+  );
+  -webkit-mask: radial-gradient(
+    farthest-side,
+    transparent calc(100% - 2px),
+    #000 calc(100% - 1.5px)
+  );
+  mask: radial-gradient(
+    farthest-side,
+    transparent calc(100% - 2px),
+    #000 calc(100% - 1.5px)
+  );
+  opacity: 0;
+  scale: 0.5;
+  animation: ind-spin 0.8s linear infinite;
+  animation-play-state: paused;
+  transition:
+    opacity 90ms ease,
+    scale 130ms ease;
 }
 
-@keyframes ind-sweep {
-  40% {
-    transform: scaleY(0.78);
-    opacity: 1;
+@keyframes ind-spin {
+  to {
+    rotate: 360deg;
   }
-  80% {
-    transform: scaleY(0.22);
-    opacity: 0.35;
-  }
+}
+
+.is-working .ind-wave {
+  opacity: 0;
+  transform: scaleX(0.3);
+}
+
+.is-working .ind-spinner {
+  opacity: 1;
+  scale: 1;
+  animation-play-state: running;
+  transition:
+    opacity 120ms ease 50ms,
+    scale 160ms var(--ind-spring) 50ms;
+}
+
+.ind-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  opacity: 0;
+  scale: 0.7;
+  pointer-events: none;
+  transition:
+    opacity 80ms ease,
+    scale 100ms ease;
+}
+
+.is-open.is-hands-free .ind-actions {
+  opacity: 1;
+  scale: 1;
+  pointer-events: auto;
+  transition:
+    opacity 120ms ease 70ms,
+    scale 200ms var(--ind-spring) 70ms;
 }
 
 .ind-btn {
@@ -78,9 +164,8 @@
   background: var(--ind-chip);
   cursor: pointer;
   transition:
-    background-color 150ms ease,
-    transform 120ms ease,
-    opacity 200ms ease;
+    background-color 120ms ease,
+    scale 100ms ease;
 }
 
 .ind-btn svg {
@@ -94,7 +179,7 @@
 }
 
 .ind-btn:active {
-  transform: scale(0.92);
+  scale: 0.9;
 }
 
 .ind-btn.is-primary {
@@ -152,14 +237,19 @@
   transform: translateX(-50%);
   background: var(--ind-bg);
   border-radius: 0 0 var(--n-radius) var(--n-radius);
+  /* Closing: the shape slips back behind the camera housing. */
   transition:
-    width 420ms var(--ind-ease),
-    height 320ms var(--ind-ease),
-    border-radius 320ms var(--ind-ease);
+    width 170ms var(--ind-out),
+    height 170ms var(--ind-out),
+    border-radius 170ms ease;
 }
 
 .notch.is-open .notch-body {
   width: calc(var(--n-notch-w) + 2 * var(--n-side-w));
+  transition:
+    width 260ms var(--ind-spring),
+    height 240ms var(--ind-spring),
+    border-radius 200ms ease;
 }
 
 .notch.is-open.is-notice .notch-body {
@@ -177,7 +267,7 @@
   width: var(--n-ear);
   height: var(--n-ear);
   opacity: 0;
-  transition: opacity 200ms ease;
+  transition: opacity 80ms ease;
 }
 
 .notch-body::before {
@@ -201,6 +291,7 @@
 .notch.is-open .notch-body::before,
 .notch.is-open .notch-body::after {
   opacity: 1;
+  transition: opacity 120ms ease 60ms;
 }
 
 .notch-side {
@@ -211,8 +302,13 @@
   display: flex;
   align-items: center;
   justify-content: center;
+  gap: 10px;
   opacity: 0;
-  transition: opacity 160ms ease;
+  scale: 0.9;
+  /* Leaving: gone before the shape closes over them. */
+  transition:
+    opacity 60ms ease,
+    scale 60ms ease;
 }
 
 .notch-left {
@@ -221,21 +317,15 @@
 
 .notch-right {
   right: 0;
-  gap: 8px;
-  pointer-events: none;
 }
 
-/* The marks arrive once the shape has mostly opened, and leave before it
-   closes, so they never slide over the camera housing. */
-.notch.is-open:not(.is-notice) .notch-left {
+/* Arriving: once the shape has cleared the camera housing. */
+.notch.is-open:not(.is-notice) .notch-side {
   opacity: 1;
-  transition: opacity 220ms ease 140ms;
-}
-
-.notch.is-open.is-hands-free .notch-right {
-  opacity: 1;
-  pointer-events: auto;
-  transition: opacity 220ms ease 60ms;
+  scale: 1;
+  transition:
+    opacity 110ms ease 70ms,
+    scale 200ms var(--ind-spring) 70ms;
 }
 
 .notch-drop {
@@ -250,12 +340,12 @@
   align-items: center;
   justify-content: center;
   opacity: 0;
-  transition: opacity 140ms ease;
+  transition: opacity 60ms ease;
 }
 
 .notch.is-open.is-notice .notch-drop {
   opacity: 1;
-  transition: opacity 220ms ease 160ms;
+  transition: opacity 140ms ease 110ms;
 }
 
 /* ---------- Pill form ---------- */
@@ -263,77 +353,104 @@
 .pill-stage {
   position: fixed;
   inset: 0;
-  padding: 6px;
+  /* The gap between the settled pill and the screen edge it rose from. */
+  padding: 8px;
   box-sizing: border-box;
   display: flex;
   justify-content: center;
   align-items: flex-end;
+  --pill-from: translateY(30px) scale(0.3, 0.6);
 }
 
 .pill-stage.at-top {
   align-items: flex-start;
+  --pill-from: translateY(-30px) scale(0.3, 0.6);
 }
 
 .pill {
-  height: 36px;
-  padding: 0 14px;
+  position: relative;
+  width: 76px;
+  height: 34px;
+  padding: 0 13px;
   box-sizing: border-box;
   display: flex;
   align-items: center;
-  border-radius: 18px;
+  justify-content: center;
+  gap: 10px;
+  border-radius: 17px;
   background: var(--ind-bg);
   box-shadow:
-    inset 0 0 0 1px rgb(255 255 255 / 9%),
-    0 6px 18px rgb(0 0 0 / 28%);
+    inset 0 0.5px 0 rgb(255 255 255 / 22%),
+    inset 0 0 0 0.5px rgb(255 255 255 / 10%),
+    0 4px 14px rgb(0 0 0 / 22%);
   opacity: 0;
-  transform: translateY(6px) scale(0.96);
-  transform-origin: 50% 100%;
   pointer-events: none;
+  /* Leaving is a plain, quick fade. */
   transition:
-    opacity 180ms ease,
-    transform 260ms var(--ind-ease);
+    opacity 130ms ease,
+    width 240ms var(--ind-spring),
+    padding 240ms var(--ind-spring);
 }
 
-.pill-stage.at-top .pill {
-  transform: translateY(-6px) scale(0.96);
-  transform-origin: 50% 0;
+.pill.has-app {
+  width: 102px;
+  /* The icon hugs the left end; the waveform is centred in what is left. */
+  justify-content: flex-start;
+}
+
+.pill.has-app .ind-slot {
+  flex: 1;
 }
 
 .pill.is-open {
   opacity: 1;
-  transform: none;
   pointer-events: auto;
-}
-
-/* The buttons take no room until a hands-free session opens the pill up. */
-.pill .ind-btn {
-  width: 0;
-  margin: 0;
-  opacity: 0;
-  pointer-events: none;
   transition:
-    width 260ms var(--ind-ease),
-    margin 260ms var(--ind-ease),
-    opacity 160ms ease,
-    background-color 150ms ease,
-    transform 120ms ease;
+    opacity 40ms linear,
+    width 240ms var(--ind-spring),
+    padding 240ms var(--ind-spring);
+  animation: pill-in 240ms var(--ind-spring);
 }
 
-.pill.is-hands-free .ind-btn {
-  width: 22px;
-  opacity: 1;
-  pointer-events: auto;
+/* It starts as a small blob on the screen edge and springs up into place. */
+@keyframes pill-in {
+  from {
+    transform: var(--pill-from);
+  }
 }
 
-.pill.is-hands-free .ind-btn:first-child {
-  margin: 0 12px 0 -6px;
+.pill.is-open .ind-app,
+.pill.is-open .ind-slot {
+  animation: ind-mark-in 130ms ease 60ms both;
 }
 
-.pill.is-hands-free .ind-btn:last-child {
-  margin: 0 -6px 0 12px;
+@keyframes ind-mark-in {
+  from {
+    opacity: 0;
+    scale: 0.8;
+  }
+}
+
+/* A hands-free session widens the pill to make room for the buttons. */
+.pill .ind-actions {
+  position: absolute;
+  right: 6px;
+  top: 6px;
+}
+
+.pill.is-hands-free {
+  width: 130px;
+  padding-right: 62px;
+}
+
+.pill.has-app.is-hands-free {
+  width: 156px;
 }
 
 .pill.is-notice {
+  width: auto;
+  max-width: 250px;
+  padding: 0 14px;
   cursor: pointer;
 }
 
@@ -344,14 +461,19 @@
   .notch-side,
   .notch-drop,
   .pill,
+  .ind-actions,
   .ind-btn,
-  .ind-wave i {
+  .ind-wave,
+  .ind-wave i,
+  .ind-spinner {
     transition: none !important;
   }
 
-  .ind-sweep i {
+  .pill.is-open,
+  .pill.is-open .ind-app,
+  .pill.is-open .ind-slot {
     animation: none;
-    transform: scaleY(0.5);
-    opacity: 0.7;
   }
+
+  /* A still ring would read as stuck, so the spinner keeps turning. */
 }
