@@ -141,7 +141,7 @@ function App() {
   // Handle keyboard shortcuts for debug mode toggle
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
-      // Check for Ctrl+Shift+D (Windows/Linux) or Cmd+Shift+D (macOS)
+      // Check for Cmd+Shift+D or Ctrl+Shift+D
       const isDebugShortcut =
         event.shiftKey &&
         event.key.toLowerCase() === "d" &&

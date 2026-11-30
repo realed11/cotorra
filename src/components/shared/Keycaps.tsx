@@ -45,9 +45,9 @@ export const Keycaps: React.FC<{
     <span
       className={`inline-flex items-center gap-1 align-middle ${className}`}
       role="img"
-      aria-label={keycapLabel(binding, "macos")}
+      aria-label={keycapLabel(binding)}
     >
-      {keycapLabels(binding, "macos").map((label, i) => (
+      {keycapLabels(binding).map((label, i) => (
         <kbd
           key={i}
           aria-hidden="true"

@@ -1,6 +1,6 @@
 /**
- * The CJK subset font, for Handy's own CJK strings only (language names,
- * Demo's lines): text outside the subset would mix fonts mid-line.
+ * The UI font for Handy's own CJK strings (language names, Demo's lines),
+ * whatever font their container uses.
  */
 const CJK =
   /[\p{Script=Han}\p{Script=Hangul}\p{Script=Hiragana}\p{Script=Katakana}]/u;

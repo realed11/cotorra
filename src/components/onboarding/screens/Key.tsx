@@ -54,7 +54,7 @@ export const Key: React.FC<{ onContinue: () => void }> = ({ onContinue }) => {
   const binding = getSetting("bindings")?.transcribe?.current_binding ?? "fn";
   const fallback = getSetting("bindings")?.transcribe?.default_binding ?? "fn";
   const usesFn = bindingKeys(binding).includes("fn");
-  const capture = useShortcutCapture("transcribe", "macos", {
+  const capture = useShortcutCapture("transcribe", {
     inert: preview,
     escapeCancels: true,
   });

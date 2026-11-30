@@ -1,10 +1,9 @@
 import React, { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { commands, type KeyboardDiagnosticReport } from "@/bindings";
-import { useOsType } from "../../../hooks/useOsType";
 
 /**
- * Count-only keyboard capture test (macOS).
+ * Count-only keyboard capture test.
  *
  * Opens a short-lived listener and tallies how many key-down / key-up /
  * modifier / mouse events reach Handy — never *which* keys were pressed.
@@ -13,14 +12,9 @@ import { useOsType } from "../../../hooks/useOsType";
  */
 export const KeyboardDiagnostic: React.FC = () => {
   const { t } = useTranslation();
-  const osType = useOsType();
   const [running, setRunning] = useState(false);
   const [report, setReport] = useState<KeyboardDiagnosticReport | null>(null);
   const [error, setError] = useState<string | null>(null);
-
-  if (osType !== "macos") {
-    return null;
-  }
 
   const runDiagnostic = async () => {
     setRunning(true);

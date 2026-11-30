@@ -79,8 +79,8 @@ interface SettingsStore {
   setCustomSounds: (sounds: { start: boolean; stop: boolean }) => void;
 }
 
-// Note: Default settings are now fetched from Rust via commands.getDefaultSettings()
-// This ensures platform-specific defaults (like overlay_position, shortcuts, paste_method) work correctly
+// Note: Default settings are fetched from Rust via commands.getDefaultSettings(),
+// so the defaults live in one place.
 
 const DEFAULT_AUDIO_DEVICE: AudioDevice = {
   index: "default",
