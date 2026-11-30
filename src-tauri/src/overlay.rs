@@ -864,7 +864,7 @@ fn place_notch_overlay(
 
     let _ = overlay_window.emit("overlay-notch", Some(layout.geometry));
     overlay_notch::set_window_frame(ns_window, layout.window);
-    overlay_notch::update_mouse_passthrough(ns_window, &layout.cancel_hit);
+    overlay_notch::make_click_through(ns_window);
     let _ = overlay_window.show();
 
     let Ok(mut session) = NOTCH_SESSION.lock() else {
@@ -919,12 +919,12 @@ fn track_notch_overlay(app_handle: &AppHandle, id: u64) {
 
     match overlay_notch::layout_for_window_screen(mtm, &session.layout.window) {
         Some(layout) if layout == session.layout => {
-            overlay_notch::update_mouse_passthrough(ns_window, &layout.cancel_hit);
+            overlay_notch::make_click_through(ns_window);
         }
         Some(layout) => {
             let _ = overlay_window.emit("overlay-notch", Some(layout.geometry));
             overlay_notch::set_window_frame(ns_window, layout.window);
-            overlay_notch::update_mouse_passthrough(ns_window, &layout.cancel_hit);
+            overlay_notch::make_click_through(ns_window);
             if let Ok(mut current) = NOTCH_SESSION.lock() {
                 if let Some(current) = current.as_mut().filter(|s| s.tracker == id) {
                     current.layout = layout;

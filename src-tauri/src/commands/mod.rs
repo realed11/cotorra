@@ -16,16 +16,6 @@ pub fn cancel_operation(app: AppHandle) {
     cancel_current_operation(&app);
 }
 
-/// End the running recording and transcribe it: the "done" button the
-/// indicator shows during a hands-free session.
-#[tauri::command]
-#[specta::specta]
-pub fn finish_recording(app: AppHandle) {
-    if let Some(coordinator) = app.try_state::<crate::TranscriptionCoordinator>() {
-        coordinator.finish_active();
-    }
-}
-
 #[tauri::command]
 #[specta::specta]
 pub fn is_portable() -> bool {

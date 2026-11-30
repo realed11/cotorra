@@ -13,7 +13,7 @@ These are settled; build on them.
   - Code handles text shortcuts, dictionary corrections, voice commands, and spacing/capitalisation around the cursor.
   - If the LLM takes over ~2 s or drifts from what was said, paste the text without it. Dictations of up to 3 words skip it.
 - **Context** comes from the Accessibility API: frontmost app, window title, text around the cursor, selection, visible proper nouns, clipboard. No screenshots. Skip secure fields and user-excluded apps.
-- **Indicator:** notch by default; a floating pill or hidden are the alternatives. Nothing is shown while idle, nor for a lone tap of the shortcut. It is always black with white marks. A hands-free session adds cancel and done buttons.
+- **Indicator:** notch by default; a floating pill or hidden are the alternatives. Nothing is shown while idle, nor for a lone tap of the shortcut. It is always black with white marks and shows the icon of the app being dictated into. A hands-free session shows a lock, as Willow does; the indicator has no buttons and takes no clicks. It answers a key press, so it must feel instant: shapes land in about 200 ms on a slight spring, and the timings in `src/overlay/RecordingOverlay.css` were measured against Willow frame by frame.
 - **Identity:** own name, copy and visuals. Reproduce Willow's behaviour, never its assets or text. Icons come from Phosphor.
 - **Out of scope:** Scribe-style command mode, accounts, teams, billing, sync.
 

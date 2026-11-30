@@ -1,5 +1,5 @@
 import { listen } from "@tauri-apps/api/event";
-import { CheckIcon, XIcon } from "@phosphor-icons/react";
+import { LockSimpleIcon } from "@phosphor-icons/react";
 import React, { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import "./RecordingOverlay.css";
@@ -65,8 +65,7 @@ const RecordingOverlay: React.FC = () => {
   const [shown, setShown] = useState(false);
   const [mode, setMode] = useState<Mode>("listening");
   const [polishing, setPolishing] = useState(false);
-  // Hands-free: the recording outlives the key, so the indicator offers the
-  // buttons that end it.
+  // Hands-free: the recording outlives the key, and a lock says so.
   const [locked, setLocked] = useState(false);
   // The key came up after a tap and a second tap may follow: nothing to show.
   const [tapped, setTapped] = useState(false);
@@ -162,51 +161,33 @@ const RecordingOverlay: React.FC = () => {
       ? t(polishing ? "overlay.processing" : "overlay.transcribing")
       : t("overlay.listening");
 
+  const appIcon = app?.icon && (
+    <img className="ind-app" src={app.icon} alt="" />
+  );
+
   // The waveform and the spinner share one slot and crossfade, so the
   // indicator keeps its size when the recording ends.
-  const marks = (
-    <>
-      {app?.icon && <img className="ind-app" src={app.icon} alt="" />}
-      <div className="ind-slot">
-        <div className={cx("ind-wave", !captureReady && "is-arming")}>
-          {levels.map((level, i) => {
-            const loudness = Math.min(1, Math.pow(level, 0.6) * 2);
-            return (
-              <i
-                key={i}
-                style={{
-                  height: `${BAR_MIN + loudness * SHAPE[i] * (BAR_MAX - BAR_MIN)}px`,
-                }}
-              />
-            );
-          })}
-        </div>
-        <span className="ind-spinner" />
+  const slot = (
+    <div className="ind-slot">
+      <div className={cx("ind-wave", !captureReady && "is-arming")}>
+        {levels.map((level, i) => {
+          const loudness = Math.min(1, Math.pow(level, 0.6) * 2);
+          return (
+            <i
+              key={i}
+              style={{
+                height: `${BAR_MIN + loudness * SHAPE[i] * (BAR_MAX - BAR_MIN)}px`,
+              }}
+            />
+          );
+        })}
       </div>
-    </>
+      <span className="ind-spinner" />
+    </div>
   );
 
-  const cancelButton = (
-    <button
-      className="ind-btn"
-      aria-label={t("overlay.cancel")}
-      tabIndex={handsFree ? 0 : -1}
-      onClick={() => commands.cancelOperation()}
-    >
-      <XIcon weight="bold" />
-    </button>
-  );
-
-  const doneButton = (
-    <button
-      className="ind-btn is-primary"
-      aria-label={t("overlay.done")}
-      tabIndex={handsFree ? 0 : -1}
-      onClick={() => commands.finishRecording()}
-    >
-      <CheckIcon weight="bold" />
-    </button>
-  );
+  // Hands-free: the recording is locked on until the shortcut is pressed again.
+  const lock = <LockSimpleIcon className="ind-lock" weight="fill" />;
 
   const noticeLabel = shownNotice && (
     <span className={cx("ind-notice", `level-${shownNotice.level}`)}>
@@ -220,13 +201,6 @@ const RecordingOverlay: React.FC = () => {
     `is-${mode}`,
     handsFree && "is-hands-free",
     app?.icon && "has-app",
-  );
-
-  const actions = (
-    <div className="ind-actions">
-      {cancelButton}
-      {doneButton}
-    </div>
   );
 
   // The notch form stays mounted while hidden so it can shrink back into the
@@ -246,8 +220,11 @@ const RecordingOverlay: React.FC = () => {
         }
       >
         <div className="notch-body" role="status" aria-label={label}>
-          <div className="notch-side notch-left">{marks}</div>
-          <div className="notch-side notch-right">{actions}</div>
+          <div className="notch-side notch-left">{appIcon}</div>
+          <div className="notch-side notch-right">
+            {slot}
+            {lock}
+          </div>
           <div className="notch-drop">{noticeLabel}</div>
         </div>
       </div>
@@ -268,8 +245,9 @@ const RecordingOverlay: React.FC = () => {
           noticeLabel
         ) : (
           <>
-            {marks}
-            {actions}
+            {appIcon}
+            {slot}
+            {lock}
           </>
         )}
       </div>

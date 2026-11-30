@@ -570,13 +570,6 @@ async showMainWindowCommand() : Promise<Result<null, string>> {
 async cancelOperation() : Promise<void> {
     await TAURI_INVOKE("cancel_operation");
 },
-/**
- * End the running recording and transcribe it: the "done" button the
- * indicator shows during a hands-free session.
- */
-async finishRecording() : Promise<void> {
-    await TAURI_INVOKE("finish_recording");
-},
 async isPortable() : Promise<boolean> {
     return await TAURI_INVOKE("is_portable");
 },

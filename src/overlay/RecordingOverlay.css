@@ -2,7 +2,7 @@
    app theme: in the notch it has to read as part of the hardware, and the pill
    keeps the same look so both forms are one object.
 
-   Two forms share the marks (app icon, waveform, spinner, buttons, notice):
+   Two forms share the marks (app icon, waveform, spinner, lock, notice):
    - .notch  grows out of the camera housing (sizes come from overlay_notch.rs)
    - .pill   rises out of the screen edge
 
@@ -14,8 +14,7 @@
   --ind-bg: #000;
   --ind-fg: #fff;
   --ind-fg-dim: rgb(255 255 255 / 62%);
-  --ind-chip: rgb(255 255 255 / 15%);
-  --ind-chip-hover: rgb(255 255 255 / 24%);
+  --ind-lock: #ffb224;
   --ind-warning: #ffb224;
   --ind-error: #ff5d55;
   --ind-font: -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif;
@@ -128,67 +127,29 @@
     scale 160ms var(--ind-spring) 50ms;
 }
 
-.ind-actions {
-  display: flex;
-  align-items: center;
-  gap: 6px;
+/* Hands-free: the recording is locked on. */
+.ind-lock {
+  flex: none;
+  width: 0;
+  height: 12px;
+  color: var(--ind-lock);
+  filter: drop-shadow(0 0 4px rgb(255 178 36 / 55%));
   opacity: 0;
-  scale: 0.7;
-  pointer-events: none;
+  scale: 0.5;
   transition:
+    width 200ms var(--ind-spring),
     opacity 80ms ease,
     scale 100ms ease;
 }
 
-.is-open.is-hands-free .ind-actions {
+.is-open.is-hands-free .ind-lock {
+  width: 12px;
   opacity: 1;
   scale: 1;
-  pointer-events: auto;
   transition:
-    opacity 120ms ease 70ms,
-    scale 200ms var(--ind-spring) 70ms;
-}
-
-.ind-btn {
-  flex: none;
-  width: 22px;
-  height: 22px;
-  padding: 0;
-  border: 0;
-  border-radius: 50%;
-  appearance: none;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--ind-fg);
-  background: var(--ind-chip);
-  cursor: pointer;
-  transition:
-    background-color 120ms ease,
-    scale 100ms ease;
-}
-
-.ind-btn svg {
-  width: 11px;
-  height: 11px;
-  display: block;
-}
-
-.ind-btn:hover {
-  background: var(--ind-chip-hover);
-}
-
-.ind-btn:active {
-  scale: 0.9;
-}
-
-.ind-btn.is-primary {
-  color: var(--ind-bg);
-  background: var(--ind-fg);
-}
-
-.ind-btn.is-primary:hover {
-  background: rgb(255 255 255 / 86%);
+    width 240ms var(--ind-spring),
+    opacity 120ms ease 60ms,
+    scale 220ms var(--ind-spring) 60ms;
 }
 
 .ind-notice {
@@ -224,8 +185,16 @@
   /* The hardware's own corner sizes, so the open shape continues its lines. */
   --n-radius: 11px;
   --n-ear: min(8px, var(--n-ear-w));
+  /* A side is just wide enough for its mark; a hands-free session and a notice
+     open it to the full width the window allows. */
+  --n-side: calc(var(--n-side-w) - 22px);
   position: fixed;
   inset: 0;
+}
+
+.notch.is-hands-free,
+.notch.is-notice {
+  --n-side: var(--n-side-w);
 }
 
 .notch-body {
@@ -245,7 +214,7 @@
 }
 
 .notch.is-open .notch-body {
-  width: calc(var(--n-notch-w) + 2 * var(--n-side-w));
+  width: calc(var(--n-notch-w) + 2 * var(--n-side));
   transition:
     width 260ms var(--ind-spring),
     height 240ms var(--ind-spring),
@@ -297,16 +266,17 @@
 .notch-side {
   position: absolute;
   top: 0;
-  width: var(--n-side-w);
+  width: var(--n-side);
   height: var(--n-h);
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 10px;
+  gap: 7px;
   opacity: 0;
   scale: 0.9;
   /* Leaving: gone before the shape closes over them. */
   transition:
+    width 170ms var(--ind-out),
     opacity 60ms ease,
     scale 60ms ease;
 }
@@ -324,6 +294,7 @@
   opacity: 1;
   scale: 1;
   transition:
+    width 260ms var(--ind-spring),
     opacity 110ms ease 70ms,
     scale 200ms var(--ind-spring) 70ms;
 }
@@ -431,20 +402,13 @@
   }
 }
 
-/* A hands-free session widens the pill to make room for the buttons. */
-.pill .ind-actions {
-  position: absolute;
-  right: 6px;
-  top: 6px;
-}
-
+/* A hands-free session widens the pill to make room for the lock. */
 .pill.is-hands-free {
-  width: 130px;
-  padding-right: 62px;
+  width: 100px;
 }
 
 .pill.has-app.is-hands-free {
-  width: 156px;
+  width: 126px;
 }
 
 .pill.is-notice {
@@ -461,8 +425,7 @@
   .notch-side,
   .notch-drop,
   .pill,
-  .ind-actions,
-  .ind-btn,
+  .ind-lock,
   .ind-wave,
   .ind-wave i,
   .ind-spinner {

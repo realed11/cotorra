@@ -985,9 +985,7 @@
     "listening": "Escuchando",
     "transcribing": "Transcribiendo",
     "processing": "Puliendo",
-    "loadingModel": "Cargando modelo",
-    "cancel": "Cancelar",
-    "done": "Terminar"
+    "loadingModel": "Cargando modelo"
   },
   "secureInput": {
     "blockedWithCulprit_one": "{{name}} puede estar bloqueando 1 atajo",
