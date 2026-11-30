@@ -29,6 +29,7 @@ import { DebugSettings, ModelsSettings } from "./components/settings";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { FileDropOverlay } from "./components/FileDropOverlay";
 import { SidebarSection, SECTIONS_CONFIG } from "./components/Sidebar";
+import { Dictations } from "./components/dictations/Dictations";
 import { AppShell, type Page } from "./components/shell/AppShell";
 import { Home } from "./components/home/Home";
 import { Dictionary } from "./components/dictionary/Dictionary";
@@ -91,10 +92,10 @@ function App() {
     useState<SidebarSection>("general");
   const [page, setPage] = useState<Page>("home");
   const [settingsOpen, setSettingsOpen] = useState(false);
-  // The history lives on the home page.
+  // The history has its own page.
   const showHistory = useCallback(() => {
     setSettingsOpen(false);
-    setPage("home");
+    setPage("dictations");
   }, []);
   const { settings, updateSetting } = useSettings();
   const direction = getLanguageDirection(i18n.language);
@@ -352,9 +353,10 @@ function App() {
               )}
             </>
           )}
-          footer={<Footer onShowHistory={showHistory} />}
+          status={<Footer onShowHistory={showHistory} />}
         >
-          {page === "home" && <Home />}
+          {page === "home" && <Home onShowAll={showHistory} />}
+          {page === "dictations" && <Dictations />}
           {page === "style" && (
             <Style
               onOpenCleanupSettings={() => {

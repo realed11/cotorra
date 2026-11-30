@@ -981,7 +981,7 @@
     "transcriptionFailedTitle": "Transcription Failed",
     "noTextFieldTitle": "No text field was selected",
     "noTextField": "Copied, paste it with ⌘V.",
-    "wordLearnedTitle": "Added to the dictionary: {{detail}}",
+    "wordLearnedTitle": "Added to your vocabulary: {{detail}}",
     "dictationCancelledTitle": "Dictation cancelled. Not on purpose?",
     "microphoneChangedTitle": "Using {{detail}}",
     "microphoneChanged": "Cotorra will use this microphone for dictation"
@@ -1027,13 +1027,20 @@
   },
   "shell": {
     "nav": {
-      "home": "Home",
-      "dictionary": "Dictionary",
+      "home": "Summary",
+      "dictionary": "Vocabulary",
       "settings": "Settings",
-      "style": "Style",
-      "shortcuts": "Shortcuts"
+      "style": "Tone",
+      "shortcuts": "Text shortcuts",
+      "dictations": "Dictations",
+      "models": "Models",
+      "input": "Microphone and key"
     },
-    "close": "Close"
+    "close": "Close",
+    "groups": {
+      "voice": "Your voice",
+      "mac": "This Mac"
+    }
   },
   "home": {
     "hero": {
@@ -1051,18 +1058,15 @@
     },
     "stats": {
       "words": "Dictated words",
-      "wordsUnit": "words",
       "saved": "Time saved",
       "hours": "h",
       "minutes": "min",
-      "streak": "Day streak",
-      "days_one": "day",
-      "days_other": "days",
       "speed": "Average speed",
-      "wpm": "wpm"
+      "wpm": "wpm",
+      "wordsUnit": "words"
     },
     "history": {
-      "title": "History",
+      "title": "Latest dictations",
       "search": "Search your dictations",
       "today": "Today",
       "yesterday": "Yesterday",
@@ -1076,7 +1080,8 @@
       "retry": "Transcribe again",
       "cancelled": "Cancelled. Click to recover",
       "recovering": "Recovering…",
-      "recoverFailed": "Couldn't recover the dictation"
+      "recoverFailed": "Couldn't recover the dictation",
+      "all": "See all"
     },
     "cleanup": {
       "title": "One step left: the AI cleanup",
@@ -1087,7 +1092,7 @@
     }
   },
   "dictionary": {
-    "title": "Dictionary",
+    "title": "Vocabulary",
     "subtitle": "Teach Cotorra the words that matter to you: names, products, jargon.",
     "search_one": "{{count}} term",
     "search_other": "{{count}} terms",
@@ -1129,14 +1134,14 @@
     },
     "learn": {
       "label": "Learn words from my corrections",
-      "description": "When you fix a name or a term right after a dictation, Cotorra adds it to your dictionary. Never in terminals or code editors, and only while it may use the app's context."
+      "description": "When you fix a name or a term right after a dictation, Cotorra adds it to your vocabulary. Never in terminals or code editors, and only while it may use the app's context."
     },
     "model": {
       "title": "Model",
       "recommended": "Recommended for this Mac",
       "options": {
-        "gemma-4-e2b": "The most careful cleanup. Uses your dictionary and formats spoken lists.",
-        "spokenly-cleanup-1": "Lighter and faster. Doesn't use your dictionary or format lists."
+        "gemma-4-e2b": "The most careful cleanup. Uses your vocabulary and formats spoken lists.",
+        "spokenly-cleanup-1": "Lighter and faster. Doesn't use your vocabulary or format lists."
       },
       "notDownloaded": "Download the selected model to start cleaning dictations.",
       "download": "Download",
@@ -1150,7 +1155,7 @@
     }
   },
   "style": {
-    "title": "Style",
+    "title": "Tone",
     "subtitle": "Choose how Cotorra writes depending on where you dictate. A tone only changes capitals and punctuation; the words stay yours.",
     "needsCleanup": "Style is applied by the AI cleanup. Turn it on and download a model to use it.",
     "openCleanup": "Open cleanup settings",
@@ -1200,7 +1205,7 @@
     }
   },
   "shortcuts": {
-    "title": "Shortcuts",
+    "title": "Text shortcuts",
     "subtitle": "Say a short phrase and Cotorra writes the long text: your email, an address, a reply you send often.",
     "search_one": "{{count}} shortcut",
     "search_other": "{{count}} shortcuts",
@@ -1216,5 +1221,9 @@
       "cancel": "Cancel",
       "confirm": "Add shortcut"
     }
+  },
+  "dictations": {
+    "title": "Dictations",
+    "subtitle": "Everything you have dictated. It is kept only on this Mac."
   }
 }

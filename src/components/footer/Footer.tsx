@@ -1,5 +1,4 @@
-import React, { useState, useEffect } from "react";
-import { getVersion } from "@tauri-apps/api/app";
+import React from "react";
 
 import ModelSelector from "../model-selector";
 import UpdateChecker from "../update-checker";
@@ -10,44 +9,16 @@ interface FooterProps {
   onShowHistory: () => void;
 }
 
-const Footer: React.FC<FooterProps> = ({ onShowHistory }) => {
-  const [version, setVersion] = useState("");
-
-  useEffect(() => {
-    const fetchVersion = async () => {
-      try {
-        const appVersion = await getVersion();
-        setVersion(appVersion);
-      } catch (error) {
-        console.error("Failed to get app version:", error);
-        setVersion("0.1.2");
-      }
-    };
-
-    fetchVersion();
-  }, []);
-
-  return (
-    <div className="w-full border-t border-line pt-3">
-      <div className="flex justify-between items-center text-xs px-4 pb-3 text-ink-2">
-        <div className="flex items-center gap-4">
-          <ModelSelector />
-          <TranscriptionStatus onShowHistory={onShowHistory} />
-        </div>
-
-        <div className="flex items-center gap-3">
-          {/* Update Status */}
-          <div className="flex items-center gap-1">
-            <UpdateChecker />
-            <span>•</span>
-            {/* eslint-disable-next-line i18next/no-literal-string */}
-            <span>v{version}</span>
-          </div>
-          <NoticeChip />
-        </div>
-      </div>
-    </div>
-  );
-};
+/** The sidebar's status lines: the model in use, and under it only what is
+ *  happening or needs attention (a background transcription, an update, a
+ *  notice). With nothing going on it is one line. */
+const Footer: React.FC<FooterProps> = ({ onShowHistory }) => (
+  <div className="mb-1 flex flex-col items-start gap-1.5 px-2.5 py-2 text-[12px] text-ink-2">
+    <ModelSelector />
+    <TranscriptionStatus onShowHistory={onShowHistory} />
+    <UpdateChecker quiet />
+    <NoticeChip />
+  </div>
+);
 
 export default Footer;
