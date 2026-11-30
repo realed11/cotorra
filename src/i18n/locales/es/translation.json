@@ -304,7 +304,6 @@
       "title": "Configuración de {{model}}"
     },
     "general": {
-      "title": "General",
       "shortcutsGroup": "Atajos",
       "shortcut": {
         "title": "Atajos de Cotorra",
@@ -375,7 +374,6 @@
       }
     },
     "models": {
-      "title": "Modelos",
       "changeLanguages": "Cambiar idiomas",
       "sections": {
         "yours": "En este equipo",
@@ -412,7 +410,6 @@
         "deleteFailed": "No se pudieron eliminar algunos modelos antiguos. Consulta el registro para más detalles."
       },
       "rescan": {
-        "label": "Volver a escanear",
         "tooltip": "Vuelve a escanear en busca de modelos añadidos a la carpeta de modelos o a la caché de Hugging Face fuera de Cotorra"
       }
     },
@@ -453,7 +450,6 @@
         "app": "Aplicación",
         "output": "Salida",
         "transcription": "Transcripción",
-        "history": "Historial",
         "experimental": "Experimental"
       },
       "experimentalToggle": {
@@ -577,14 +573,6 @@
           "sec15": "Después de 15 segundos (Depuración)"
         }
       },
-      "customWords": {
-        "title": "Palabras personalizadas",
-        "description": "Ayuda a los modelos compatibles a reconocer nombres y términos especializados. Actualmente, la corrección aproximada se limita a palabras que usan letras de la A a la Z y números.",
-        "placeholder": "Agregar una palabra",
-        "add": "Agregar",
-        "remove": "Eliminar {{word}}",
-        "duplicate": "\"{{word}}\" ya existe"
-      },
       "voiceActivityDetection": {
         "title": "Detección de actividad de voz",
         "description": "Filtra el silencio de las grabaciones. Los modelos compatibles con streaming usan una cola de VAD más larga; desactivar el VAD graba audio sin procesar."
@@ -686,35 +674,25 @@
       }
     },
     "history": {
-      "title": "Historial",
-      "openFolder": "Abrir carpeta de grabaciones",
-      "loading": "Cargando historial...",
-      "empty": "Aún no hay transcripciones. ¡Comienza a grabar para crear tu historial!",
-      "copyToClipboard": "Copiar transcripción al portapapeles",
-      "copyError": "No se pudo copiar la transcripción al portapapeles.",
-      "save": "Guardar transcripción",
-      "unsave": "Eliminar de guardados",
-      "delete": "Eliminar entrada",
-      "deleteError": "Error al eliminar la entrada. Por favor, intenta de nuevo.",
-      "retranscribe": "Re-transcribir",
       "cancelTranscription": "Cancelar transcripción",
       "transcribing": "Transcribiendo...",
-      "transcriptionFailed": "La transcripción falló. Puedes re-transcribir usando el icono de reintentar.",
-      "notTranscribed": "Sin transcribir. Puedes transcribirlo usando el icono de reintentar.",
-      "transcribeFile": "Transcribir archivo",
+      "notTranscribed": "Aún sin transcribir.",
+      "transcribeFile": "Transcribir un archivo",
       "mediaFiles": "Audio y vídeo",
       "fileUnsupported": "No se pudo leer el audio de {{name}}.",
       "transcribeFailed": "La transcripción falló. Inténtalo de nuevo.",
       "waiting": "Esperando para transcribir",
       "transcribingPercent": "Transcribiendo, {{percent}} %",
       "readingFile": "Leyendo archivo...",
-      "showMore": "Mostrar más",
-      "showLess": "Mostrar menos",
       "dropTitle": "Suelta para transcribir",
-      "dropDescription": "Aparecerá en el historial."
+      "dropDescription": "Aparecerá en Dictados.",
+      "recordingsFolder": {
+        "title": "Grabaciones",
+        "description": "Dónde se guarda el audio de cada dictado",
+        "button": "Abrir"
+      }
     },
     "debug": {
-      "title": "Depuración",
       "logDirectory": {
         "title": "Directorio de registros",
         "description": "Ubicación donde se almacenan los archivos de registro"
@@ -737,7 +715,7 @@
       "updateChecks": {
         "label": "Buscar actualizaciones",
         "description": "Buscar automáticamente nuevas versiones de Cotorra",
-        "lockedDescription": "Deshabilitado por la configuración del sistema (HANDY_DISABLE_UPDATER)"
+        "lockedDescription": "Desactivado por la configuración de este Mac"
       },
       "whatsNewPreview": {
         "title": "Vista previa de novedades",
@@ -769,7 +747,14 @@
       },
       "soundTheme": {
         "label": "Tema de sonido",
-        "description": "Elige un tema de sonido para la retroalimentación de inicio y parada de grabación"
+        "description": "Elige un tema de sonido para la retroalimentación de inicio y parada de grabación",
+        "options": {
+          "cotorra": "Cotorra",
+          "marimba": "Marimba",
+          "pop": "Pop",
+          "custom": "Personalizado"
+        },
+        "preview": "Reproducir los sonidos de inicio y fin"
       },
       "wordCorrectionThreshold": {
         "title": "Umbral de corrección de palabras",
@@ -813,7 +798,11 @@
       "keyboardImplementation": {
         "title": "Implementación del teclado",
         "description": "Elige el sistema que gestiona los atajos de teclado.",
-        "bindingsReset": "Los atajos de teclado eran incompatibles y se restablecieron a los valores predeterminados"
+        "bindingsReset": "Los atajos de teclado eran incompatibles y se restablecieron a los valores predeterminados",
+        "options": {
+          "tauri": "Atajos del sistema",
+          "handyKeys": "Escucha del teclado"
+        }
       },
       "pasteDelay": {
         "title": "Retraso de pegado (antes)",
@@ -861,7 +850,6 @@
       }
     },
     "about": {
-      "title": "Acerca de",
       "version": {
         "title": "Versión",
         "description": "Versión actual de Cotorra"
@@ -879,17 +867,17 @@
         "description": "Ver código fuente y contribuir",
         "button": "Ver en GitHub"
       },
-      "supportDevelopment": {
-        "title": "Apoyar el desarrollo",
-        "description": "Ayúdanos a continuar construyendo Cotorra",
-        "button": "Donar"
-      },
       "acknowledgments": {
         "title": "Reconocimientos",
         "ggml": {
           "title": "ggml",
           "description": "Biblioteca de tensores de alto rendimiento para inferencia de aprendizaje automático en el dispositivo",
           "details": "El habla a texto local de Cotorra está construido sobre transcribe.cpp y ggml. Gracias al increíble trabajo de Georgi Gerganov y colaboradores."
+        },
+        "handy": {
+          "title": "Handy",
+          "description": "Cotorra parte de Handy, de CJ Pais, con licencia MIT.",
+          "button": "Ver en GitHub"
         }
       }
     }
@@ -913,7 +901,6 @@
     "title": "Nuevo en Cotorra v{{version}}"
   },
   "common": {
-    "playbackPosition": "Posición de reproducción",
     "resetSetting": "Restablecer {{setting}} al valor predeterminado",
     "loading": "Cargando...",
     "delete": "Eliminar",
@@ -921,7 +908,9 @@
     "open": "Abrir",
     "copy": "Copiar",
     "clear": "Limpiar",
-    "noOptionsFound": "No se encontraron opciones"
+    "noOptionsFound": "No se encontraron opciones",
+    "moreInfo": "Más información",
+    "selectOption": "Elige una opción"
   },
   "errors": {
     "loadDirectory": "Error al cargar el directorio: {{error}}",
@@ -985,7 +974,6 @@
     "listening": "Escuchando",
     "transcribing": "Transcribiendo",
     "processing": "Puliendo",
-    "loadingModel": "Cargando modelo",
     "dismiss": "Cerrar",
     "undo": "Deshacer"
   },
@@ -996,7 +984,6 @@
     "blockedNoCulprit_other": "macOS está bloqueando temporalmente {{count}} atajos",
     "recorderBlockedWithCulprit": "{{name}} puede estar bloqueando los cambios de atajos",
     "recorderBlockedNoCulprit": "macOS está bloqueando temporalmente los cambios de atajos",
-    "learnMore": "Cómo solucionarlo",
     "recorderBlocked": "Ahora mismo no se pueden grabar atajos: Secure Input de macOS está bloqueando los eventos de teclado. Resuelve primero el aviso de Secure Input.",
     "dismiss": "Descartar"
   },
@@ -1098,7 +1085,6 @@
     "learned": "Aprendido de tus correcciones"
   },
   "cleanup": {
-    "title": "Limpieza",
     "enabled": {
       "label": "Limpiar los dictados",
       "description": "Un modelo pequeño de IA en este Mac quita muletillas, puntúa y aplica las correcciones que dices en voz alta antes de pegar el texto. Nada sale de tu ordenador."

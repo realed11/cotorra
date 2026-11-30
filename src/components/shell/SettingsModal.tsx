@@ -4,12 +4,12 @@ import { motion, AnimatePresence } from "motion/react";
 import React, { useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import { useSettings } from "../../hooks/useSettings";
-import { SECTIONS_CONFIG, type SidebarSection } from "../Sidebar";
+import { SECTIONS_CONFIG, type SettingsSection } from "../settings/sections";
 
 interface SettingsModalProps {
-  section: SidebarSection | null;
-  onSectionChange: (section: SidebarSection | null) => void;
-  renderSettings: (section: SidebarSection) => React.ReactNode;
+  section: SettingsSection | null;
+  onSectionChange: (section: SettingsSection | null) => void;
+  renderSettings: (section: SettingsSection) => React.ReactNode;
 }
 
 /** Settings, as a modal over the dimmed window with its own list of sections. */
@@ -32,7 +32,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   const sections = Object.entries(SECTIONS_CONFIG)
     .filter(([, config]) => config.enabled(settings))
-    .map(([id, config]) => ({ id: id as SidebarSection, ...config }));
+    .map(([id, config]) => ({ id: id as SettingsSection, ...config }));
 
   return (
     <AnimatePresence>

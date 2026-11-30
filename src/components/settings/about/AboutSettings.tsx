@@ -11,6 +11,10 @@ import { ShowWhatsNewOnUpdate } from "../ShowWhatsNewOnUpdate";
 import { ThemeSelector } from "../ThemeSelector";
 import { LogDirectory } from "../debug";
 
+const COTORRA_REPO = "https://github.com/realed11/cotorra";
+// Cotorra is a fork of Handy (MIT); this is its one credit in the app.
+const HANDY_REPO = "https://github.com/cjpais/Handy";
+
 export const AboutSettings: React.FC = () => {
   const { t } = useTranslation();
   const [version, setVersion] = useState("");
@@ -21,20 +25,18 @@ export const AboutSettings: React.FC = () => {
         const appVersion = await getVersion();
         setVersion(appVersion);
       } catch (error) {
+        // Without it the row is left out rather than guessed.
         console.error("Failed to get app version:", error);
-        setVersion("0.1.2");
       }
     };
 
     fetchVersion();
   }, []);
 
-  const handleDonateClick = async () => {
-    try {
-      await openUrl("https://handy.computer/donate");
-    } catch (error) {
-      console.error("Failed to open donate link:", error);
-    }
+  const open = (url: string) => {
+    openUrl(url).catch((error) =>
+      console.error(`Failed to open ${url}:`, error),
+    );
   };
 
   return (
@@ -42,28 +44,20 @@ export const AboutSettings: React.FC = () => {
       <SettingsGroup>
         <AppLanguageSelector descriptionMode="tooltip" grouped={true} />
         <ThemeSelector descriptionMode="tooltip" grouped={true} />
-        <SettingContainer
-          title={t("settings.about.version.title")}
-          description={t("settings.about.version.description")}
-          grouped={true}
-        >
-          {/* eslint-disable-next-line i18next/no-literal-string */}
-          <span className="text-[13px] tabular-nums text-ink-2">
-            v{version}
-          </span>
-        </SettingContainer>
+        {version && (
+          <SettingContainer
+            title={t("settings.about.version.title")}
+            description={t("settings.about.version.description")}
+            grouped={true}
+          >
+            {/* eslint-disable-next-line i18next/no-literal-string */}
+            <span className="text-[13px] tabular-nums text-ink-2">
+              v{version}
+            </span>
+          </SettingContainer>
+        )}
 
         <ShowWhatsNewOnUpdate descriptionMode="tooltip" grouped={true} />
-
-        <SettingContainer
-          title={t("settings.about.supportDevelopment.title")}
-          description={t("settings.about.supportDevelopment.description")}
-          grouped={true}
-        >
-          <Button variant="secondary" size="md" onClick={handleDonateClick}>
-            {t("settings.about.supportDevelopment.button")}
-          </Button>
-        </SettingContainer>
 
         <SettingContainer
           title={t("settings.about.sourceCode.title")}
@@ -73,7 +67,7 @@ export const AboutSettings: React.FC = () => {
           <Button
             variant="secondary"
             size="md"
-            onClick={() => openUrl("https://github.com/cjpais/Handy")}
+            onClick={() => open(COTORRA_REPO)}
           >
             {t("settings.about.sourceCode.button")}
           </Button>
@@ -84,6 +78,19 @@ export const AboutSettings: React.FC = () => {
       </SettingsGroup>
 
       <SettingsGroup title={t("settings.about.acknowledgments.title")}>
+        <SettingContainer
+          title={t("settings.about.acknowledgments.handy.title")}
+          description={t("settings.about.acknowledgments.handy.description")}
+          grouped={true}
+        >
+          <Button
+            variant="secondary"
+            size="md"
+            onClick={() => open(HANDY_REPO)}
+          >
+            {t("settings.about.acknowledgments.handy.button")}
+          </Button>
+        </SettingContainer>
         <SettingContainer
           title={t("settings.about.acknowledgments.ggml.title")}
           description={t("settings.about.acknowledgments.ggml.description")}

@@ -28,7 +28,10 @@ import {
 import { DebugSettings, ModelsSettings } from "./components/settings";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { FileDropOverlay } from "./components/FileDropOverlay";
-import { SidebarSection, SECTIONS_CONFIG } from "./components/Sidebar";
+import {
+  SECTIONS_CONFIG,
+  type SettingsSection,
+} from "./components/settings/sections";
 import { Dictations } from "./components/dictations/Dictations";
 import { AppShell, type Page } from "./components/shell/AppShell";
 import { Home } from "./components/home/Home";
@@ -52,11 +55,11 @@ type OnboardingStep =
   | "done";
 
 const renderSettingsContent = (
-  section: SidebarSection,
+  section: SettingsSection,
   onPreviewOnboarding: (step: OnboardingPreviewStep) => void,
   onRunOnboarding: () => void,
   onRunModelMigration: () => void,
-  onSectionChange: (section: SidebarSection) => void,
+  onSectionChange: (section: SettingsSection) => void,
 ) => {
   if (section === "models") {
     return (
@@ -89,7 +92,7 @@ function App() {
   // is still on disk: they must update it before the app can transcribe.
   const [migrationModelId, setMigrationModelId] = useState<string | null>(null);
   const [currentSection, setCurrentSection] =
-    useState<SidebarSection>("general");
+    useState<SettingsSection>("general");
   const [page, setPage] = useState<Page>("home");
   const [settingsOpen, setSettingsOpen] = useState(false);
   // The history has its own page.
