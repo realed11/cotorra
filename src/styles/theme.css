@@ -242,3 +242,106 @@
   --color-warning-wash: var(--dark-color-warning-wash);
   --color-error-wash: var(--dark-color-error-wash);
 }
+
+/* ===========================================================================
+ * Menta: the main window's design system (chosen 2026-11-30).
+ * Airy and friendly: a white page on a pale mint-grey frame, cards without
+ * borders lifted by a soft shadow, the active section in a mint tint, and a
+ * pastel colour per figure. Dark mode takes the "Noche" variant of the same
+ * system. These come last so they override the greys defined above.
+ * ======================================================================== */
+:root {
+  --color-text: #1d2522;
+  --color-background: #ffffff;
+  --color-sidebar: #f6f8f7;
+  --color-card: #ffffff;
+  --color-field: #f3f5f4;
+  --color-mint: #e3f6ec;
+  --color-mint-ink: #0d6b45;
+  --color-primary: #16a36c;
+  --color-primary-ink: #ffffff;
+  --color-ink-2: #5a6661;
+  --color-ink-3: #8a9590;
+  --color-line: #eef1ef;
+  --color-line-strong: #d6ddd9;
+  --color-wash: #f3f6f4;
+  --color-logo-primary: #16a36c;
+  --color-background-ui: #16a36c;
+  /* One pastel per figure on Home: words, time, streak, speed. */
+  --color-c1: #16a36c;
+  --color-c1-bg: #e3f6ec;
+  --color-c2: #2f6fe4;
+  --color-c2-bg: #e6efff;
+  --color-c3: #e8590c;
+  --color-c3-bg: #ffeadf;
+  --color-c4: #8a4fe0;
+  --color-c4-bg: #f1e9ff;
+  --shadow-soft: 0 1px 2px rgb(16 40 30 / 5%), 0 4px 14px rgb(16 40 30 / 6%);
+  --shadow-frame: 0 1px 3px rgb(16 40 30 / 6%), 0 0 0 1px #edf0ee;
+  --shadow-press: 0 2px 6px rgb(22 163 108 / 30%);
+  --shadow-float: 0 24px 60px rgb(16 40 30 / 22%);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --color-text: #e8eeea;
+    --color-background: #121714;
+    --color-sidebar: #0b0e0d;
+    --color-card: #161c19;
+    --color-field: #1a201d;
+    --color-mint: #1a2a21;
+    --color-mint-ink: #7ee2b6;
+    --color-primary: #3ad193;
+    --color-primary-ink: #06140d;
+    --color-ink-2: #9aa59f;
+    --color-ink-3: #6f7a74;
+    --color-line: #202824;
+    --color-line-strong: #34403a;
+    --color-wash: #1a211d;
+    --color-logo-primary: #3ad193;
+    --color-background-ui: #3ad193;
+    --color-c1: #3ad193;
+    --color-c1-bg: #183326;
+    --color-c2: #7aa7ff;
+    --color-c2-bg: #1a2640;
+    --color-c3: #ff9a5c;
+    --color-c3-bg: #3a2416;
+    --color-c4: #b794ff;
+    --color-c4-bg: #2a1f40;
+    --shadow-soft: 0 0 0 1px #212a25;
+    --shadow-frame: 0 0 0 1px #1d2420;
+    --shadow-press: none;
+    --shadow-float: 0 24px 60px rgb(0 0 0 / 55%), 0 0 0 1px #212a25;
+  }
+}
+
+:root[data-theme="dark"] {
+  --color-text: #e8eeea;
+  --color-background: #121714;
+  --color-sidebar: #0b0e0d;
+  --color-card: #161c19;
+  --color-field: #1a201d;
+  --color-mint: #1a2a21;
+  --color-mint-ink: #7ee2b6;
+  --color-primary: #3ad193;
+  --color-primary-ink: #06140d;
+  --color-ink-2: #9aa59f;
+  --color-ink-3: #6f7a74;
+  --color-line: #202824;
+  --color-line-strong: #34403a;
+  --color-wash: #1a211d;
+  --color-logo-primary: #3ad193;
+  --color-background-ui: #3ad193;
+  --color-c1: #3ad193;
+  --color-c1-bg: #183326;
+  --color-c2: #7aa7ff;
+  --color-c2-bg: #1a2640;
+  --color-c3: #ff9a5c;
+  --color-c3-bg: #3a2416;
+  --color-c4: #b794ff;
+  --color-c4-bg: #2a1f40;
+  --shadow-soft: 0 0 0 1px #212a25;
+  --shadow-frame: 0 0 0 1px #1d2420;
+  --shadow-press: none;
+  --shadow-float: 0 24px 60px rgb(0 0 0 / 55%), 0 0 0 1px #212a25;
+}

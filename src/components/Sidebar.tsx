@@ -1,9 +1,17 @@
 import React from "react";
 import { useTranslation } from "react-i18next";
-import { Cog, FlaskConical, History, Info, Sparkles, Cpu } from "lucide-react";
-import { BroomIcon } from "@phosphor-icons/react";
+import {
+  AiMagicIcon,
+  Bug01Icon,
+  Clock01Icon,
+  CpuIcon,
+  InformationCircleIcon,
+  Settings02Icon,
+  SlidersHorizontalIcon,
+  SparklesIcon,
+} from "@hugeicons/core-free-icons";
+import { iconComponent } from "./ui/Icon";
 import CotorraWordmark from "./icons/CotorraWordmark";
-import CotorraGlyph from "./icons/CotorraGlyph";
 import { useSettings } from "../hooks/useSettings";
 import {
   GeneralSettings,
@@ -36,49 +44,49 @@ interface SectionConfig {
 export const SECTIONS_CONFIG = {
   general: {
     labelKey: "sidebar.general",
-    icon: CotorraGlyph,
+    icon: iconComponent(Settings02Icon),
     component: GeneralSettings,
     enabled: () => true,
   },
   history: {
     labelKey: "sidebar.history",
-    icon: History,
+    icon: iconComponent(Clock01Icon),
     component: HistorySettings,
     enabled: () => true,
   },
   models: {
     labelKey: "sidebar.models",
-    icon: Cpu,
+    icon: iconComponent(CpuIcon),
     component: ModelsSettings,
     enabled: () => true,
   },
   cleanup: {
     labelKey: "sidebar.cleanup",
-    icon: BroomIcon,
+    icon: iconComponent(AiMagicIcon),
     component: CleanupSettings,
     enabled: () => true,
   },
   advanced: {
     labelKey: "sidebar.advanced",
-    icon: Cog,
+    icon: iconComponent(SlidersHorizontalIcon),
     component: AdvancedSettings,
     enabled: () => true,
   },
   postprocessing: {
     labelKey: "sidebar.postProcessing",
-    icon: Sparkles,
+    icon: iconComponent(SparklesIcon),
     component: PostProcessingSettings,
     enabled: (settings) => settings?.post_process_enabled ?? false,
   },
   debug: {
     labelKey: "sidebar.debug",
-    icon: FlaskConical,
+    icon: iconComponent(Bug01Icon),
     component: null,
     enabled: (settings) => settings?.debug_mode ?? false,
   },
   about: {
     labelKey: "sidebar.about",
-    icon: Info,
+    icon: iconComponent(InformationCircleIcon),
     component: AboutSettings,
     enabled: () => true,
   },

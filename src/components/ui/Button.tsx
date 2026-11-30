@@ -21,15 +21,14 @@ export const Button: React.FC<ButtonProps> = ({
   ...props
 }) => {
   const baseClasses =
-    "font-medium rounded-[9px] border focus:outline-none transition-[background-color,border-color,transform] duration-150 active:scale-[0.97] disabled:opacity-50 disabled:cursor-not-allowed disabled:active:scale-100 cursor-pointer";
+    "font-semibold rounded-full border focus:outline-none transition-[background-color,border-color,transform] duration-150 active:scale-[0.97] disabled:opacity-50 disabled:cursor-not-allowed disabled:active:scale-100 cursor-pointer";
 
   const variantClasses = {
     primary:
-      "text-white bg-background-ui border-background-ui hover:bg-background-ui/80 hover:border-background-ui/80 focus:ring-1 focus:ring-background-ui",
+      "text-primary-ink bg-primary border-primary shadow-press hover:brightness-105 focus-visible:ring-2 focus-visible:ring-primary/40",
     "primary-soft":
       "text-text bg-logo-primary/20 border-transparent hover:bg-logo-primary/20 focus:ring-1 focus:ring-logo-primary",
-    secondary:
-      "bg-background border-line-strong hover:bg-wash focus:outline-none",
+    secondary: "bg-field border-transparent hover:bg-line focus:outline-none",
     // For screens where secondary's grey fill reads as disabled (onboarding)
     outline:
       "text-text bg-background border-line-strong hover:border-plum focus-visible:ring-1 focus-visible:ring-logo-primary",

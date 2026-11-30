@@ -585,6 +585,18 @@ async cancelOperation() : Promise<void> {
     await TAURI_INVOKE("cancel_operation");
 },
 /**
+ * The installed apps among `bundle_ids`, with their names and icons as PNG
+ * data URLs, for the home screen. AppKit wants the main thread.
+ */
+async getInstalledApps(bundleIds: string[]) : Promise<Result<InstalledApp[], string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("get_installed_apps", { bundleIds }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
  * Replaces the user's text shortcuts, tidied (see `text_shortcuts::sanitize`).
  */
 async changeTextShortcutsSetting(shortcuts: TextShortcut[]) : Promise<Result<null, string>> {
@@ -1448,6 +1460,11 @@ export type ImplementationChangeResult = { success: boolean;
  * List of binding IDs that were reset to defaults due to incompatibility
  */
 reset_bindings: string[] }
+export type InstalledApp = { bundle_id: string; name: string; 
+/**
+ * PNG data URL.
+ */
+icon: string | null }
 export type KeyboardDiagnosticReport = { secure_input_enabled: boolean; culprit_pid: number | null; culprit_name: string | null; 
 /**
  * Counts only — key identity is deliberately never captured.

@@ -9,7 +9,7 @@ use objc2::AnyThread;
 use objc2_app_kit::{
     NSBitmapImageFileType, NSBitmapImageRep, NSImage, NSRunningApplication, NSWorkspace,
 };
-use objc2_foundation::{NSDictionary, NSPoint, NSRect, NSSize};
+use objc2_foundation::{NSDictionary, NSFileManager, NSPoint, NSRect, NSSize, NSString};
 use serde::Serialize;
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -98,6 +98,33 @@ pub fn current() -> Option<FrontmostApp> {
         bundle_id,
         icon,
     })
+}
+
+/// The apps among `bundle_ids` that are installed on this Mac, in the order
+/// given, with their names and icons. The home screen shows them as "dictate
+/// in Mail, Gmail, ...", so it only ever names apps the user actually has.
+pub fn installed(bundle_ids: &[String]) -> Vec<FrontmostApp> {
+    let workspace = NSWorkspace::sharedWorkspace();
+    let files = NSFileManager::defaultManager();
+    bundle_ids
+        .iter()
+        .filter_map(|bundle_id| {
+            let url =
+                workspace.URLForApplicationWithBundleIdentifier(&NSString::from_str(bundle_id))?;
+            let path = url.path()?;
+            let name = files
+                .displayNameAtPath(&path)
+                .to_string()
+                .trim_end_matches(".app")
+                .to_string();
+            let icon = png_data_url(&workspace.iconForFile(&path));
+            Some(FrontmostApp {
+                name,
+                bundle_id: bundle_id.clone(),
+                icon,
+            })
+        })
+        .collect()
 }
 
 /// Draws `image` into a small bitmap and returns it as a PNG data URL.

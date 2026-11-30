@@ -1031,7 +1031,16 @@
   "home": {
     "hero": {
       "before": "Hold",
-      "after": "to dictate"
+      "after": "to dictate",
+      "in": "to dictate in",
+      "places": {
+        "email": "email",
+        "web": "the web",
+        "messages": "messages",
+        "work": "work chats",
+        "notes": "your notes",
+        "code": "your code"
+      }
     },
     "stats": {
       "words": "Dictated words",

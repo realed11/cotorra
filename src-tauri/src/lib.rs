@@ -792,6 +792,7 @@ pub fn run(cli_args: CliArgs) {
             trigger_update_check,
             show_main_window_command,
             commands::cancel_operation,
+            commands::get_installed_apps,
             commands::change_text_shortcuts_setting,
             commands::change_dictionary_corrections_setting,
             commands::change_voice_press_enter_setting,

@@ -1,9 +1,10 @@
 import {
-  ArrowBendDownRightIcon,
-  MagnifyingGlassIcon,
-  PlusIcon,
-  XIcon,
-} from "@phosphor-icons/react";
+  Add01Icon,
+  ArrowMoveDownRightIcon,
+  Cancel01Icon,
+  Search01Icon,
+} from "@hugeicons/core-free-icons";
+import { Icon } from "../ui/Icon";
 import React, { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { TextShortcut } from "@/bindings";
@@ -69,27 +70,27 @@ export const Shortcuts: React.FC = () => {
       </header>
 
       <div className="flex items-center justify-between gap-3">
-        <label className="flex w-[300px] cursor-text items-center gap-2 rounded-full bg-wash px-3.5 py-[8px] text-ink-2 transition-colors duration-150 focus-within:bg-line">
-          <MagnifyingGlassIcon size={15} />
+        <label className="flex w-[300px] cursor-text items-center gap-2 rounded-full bg-field px-3.5 py-[8px] text-ink-3 transition-[background-color,box-shadow] duration-150 focus-within:bg-card focus-within:shadow-[0_0_0_1.5px_var(--color-primary)]">
+          <Icon icon={Search01Icon} size={16} />
           <input
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             placeholder={t("shortcuts.search", { count: shortcuts.length })}
-            className="w-full select-text bg-transparent text-[13.5px] text-text outline-none placeholder:text-ink-2"
+            className="w-full select-text bg-transparent text-[13.5px] text-text outline-none placeholder:text-ink-3"
           />
         </label>
         <button
           type="button"
-          className="flex items-center gap-1.5 rounded-full bg-text px-4 py-[8px] text-[13.5px] font-medium text-background transition-[opacity,transform] duration-150 hover:opacity-90 active:scale-[0.97]"
+          className="flex items-center gap-1.5 rounded-full bg-primary px-4 py-[8px] text-[13.5px] font-semibold text-primary-ink shadow-press transition-[filter,transform] duration-150 hover:brightness-105 active:scale-[0.97]"
           onClick={() => setAdding(true)}
         >
-          <PlusIcon size={14} weight="bold" />
+          <Icon icon={Add01Icon} size={15} strokeWidth={2} />
           {t("shortcuts.add")}
         </button>
       </div>
 
       {shown.length === 0 ? (
-        <p className="rounded-[16px] border border-line px-6 py-10 text-center text-[14px] text-ink-2">
+        <p className="rounded-[18px] bg-card px-6 py-10 text-center text-[14px] text-ink-2 shadow-soft">
           {needle ? t("shortcuts.noMatches") : t("shortcuts.empty")}
         </p>
       ) : (
@@ -97,14 +98,15 @@ export const Shortcuts: React.FC = () => {
           {shown.map((shortcut) => (
             <li
               key={shortcut.trigger}
-              className="group relative rounded-[12px] border border-line px-3.5 py-3 transition-colors duration-150 hover:bg-wash"
+              className="group relative rounded-[14px] bg-card shadow-soft px-3.5 py-3 transition-colors duration-150 hover:bg-[color-mix(in_srgb,var(--color-mint)_45%,transparent)]"
             >
               <div className="select-text pe-7 text-[14.5px] font-medium">
                 {shortcut.trigger}
               </div>
               <div className="mt-1 flex gap-1.5 text-[13.5px] text-ink-2">
-                <ArrowBendDownRightIcon
-                  size={14}
+                <Icon
+                  icon={ArrowMoveDownRightIcon}
+                  size={15}
                   className="mt-[3px] shrink-0"
                 />
                 <span className="line-clamp-3 select-text whitespace-pre-wrap">
@@ -119,7 +121,7 @@ export const Shortcuts: React.FC = () => {
                 className="absolute end-2.5 top-2.5 grid size-6 place-items-center rounded-full text-ink-2 opacity-0 transition-[opacity,background-color,transform] duration-150 hover:bg-line hover:text-text active:scale-95 group-hover:opacity-100"
                 onClick={() => remove(shortcut)}
               >
-                <XIcon size={12} weight="bold" />
+                <Icon icon={Cancel01Icon} size={13} strokeWidth={2} />
               </button>
             </li>
           ))}
@@ -144,14 +146,14 @@ export const Shortcuts: React.FC = () => {
             value={trigger}
             onChange={(event) => setTrigger(event.target.value)}
             placeholder={t("shortcuts.dialog.trigger")}
-            className="mt-5 w-full select-text rounded-[10px] bg-wash px-3.5 py-2.5 text-[14.5px] outline-none transition-colors duration-150 placeholder:text-ink-2 focus:bg-line"
+            className="mt-5 w-full select-text rounded-[12px] bg-field px-3.5 py-2.5 text-[14.5px] outline-none transition-colors duration-150 placeholder:text-ink-3 focus:bg-card focus:shadow-[0_0_0_1.5px_var(--color-primary)]"
           />
           <textarea
             value={replacement}
             onChange={(event) => setReplacement(event.target.value)}
             placeholder={t("shortcuts.dialog.replacement")}
             rows={4}
-            className="mt-2.5 w-full select-text resize-none rounded-[10px] bg-wash px-3.5 py-2.5 text-[14.5px] leading-[1.4] outline-none transition-colors duration-150 placeholder:text-ink-2 focus:bg-line"
+            className="mt-2.5 w-full select-text resize-none rounded-[12px] bg-field px-3.5 py-2.5 text-[14.5px] leading-[1.4] outline-none transition-colors duration-150 placeholder:text-ink-3 focus:bg-card focus:shadow-[0_0_0_1.5px_var(--color-primary)]"
           />
           <DialogActions
             cancel={t("shortcuts.dialog.cancel")}

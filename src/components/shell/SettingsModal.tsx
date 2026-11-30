@@ -1,4 +1,5 @@
-import { XIcon } from "@phosphor-icons/react";
+import { Cancel01Icon } from "@hugeicons/core-free-icons";
+import { Icon } from "../ui/Icon";
 import { motion, AnimatePresence } from "motion/react";
 import React, { useEffect } from "react";
 import { useTranslation } from "react-i18next";
@@ -37,7 +38,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     <AnimatePresence>
       {section && (
         <motion.div
-          className="fixed inset-0 z-40 flex items-center justify-center bg-black/35 p-8"
+          className="fixed inset-0 z-40 flex items-center justify-center bg-[rgb(10_24_18/0.32)] p-8"
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
@@ -50,25 +51,25 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             role="dialog"
             aria-modal="true"
             aria-label={t("shell.nav.settings")}
-            className="relative flex h-full max-h-[620px] w-full max-w-[860px] overflow-hidden rounded-[18px] bg-background shadow-[0_24px_60px_rgb(0_0_0/0.28)]"
+            className="relative flex h-full max-h-[640px] w-full max-w-[880px] overflow-hidden rounded-[20px] bg-background shadow-float"
             initial={{ opacity: 0, scale: 0.97, y: 6 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.98 }}
             transition={{ type: "spring", stiffness: 520, damping: 38 }}
           >
-            <nav className="flex w-[196px] shrink-0 flex-col gap-0.5 border-e border-line p-3 pt-5">
-              {sections.map(({ id, labelKey, icon: Icon }) => (
+            <nav className="flex w-[204px] shrink-0 flex-col gap-1 bg-sidebar p-3 pt-5">
+              {sections.map(({ id, labelKey, icon: SectionIcon }) => (
                 <button
                   key={id}
                   type="button"
-                  className={`flex w-full items-center gap-2.5 rounded-[9px] px-2.5 py-[7px] text-start text-[14px] font-medium transition-colors duration-150 ${
+                  className={`flex w-full items-center gap-2.5 rounded-[12px] px-3 py-2 text-start text-[14px] font-medium transition-[background-color,color] duration-150 ${
                     section === id
-                      ? "bg-wash text-text"
-                      : "text-text/85 hover:bg-wash"
+                      ? "bg-mint text-mint-ink"
+                      : "text-ink-2 hover:bg-line hover:text-text"
                   }`}
                   onClick={() => onSectionChange(id)}
                 >
-                  <Icon width={17} height={17} className="shrink-0" />
+                  <SectionIcon width={17} height={17} className="shrink-0" />
                   <span className="truncate">{t(labelKey)}</span>
                 </button>
               ))}
@@ -88,10 +89,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             <button
               type="button"
               aria-label={t("shell.close")}
-              className="absolute end-4 top-4 grid size-7 place-items-center rounded-full bg-wash text-text/80 transition-[background-color,transform] duration-150 hover:bg-line active:scale-95"
+              className="absolute end-4 top-4 grid size-8 place-items-center rounded-full bg-field text-ink-2 transition-[background-color,color,transform] duration-150 hover:bg-line hover:text-text active:scale-95"
               onClick={() => onSectionChange(null)}
             >
-              <XIcon size={13} weight="bold" />
+              <Icon icon={Cancel01Icon} size={15} strokeWidth={2} />
             </button>
           </motion.div>
         </motion.div>

@@ -16,7 +16,7 @@ These are settled; build on them.
   - If the LLM takes over ~2 s or drifts from what was said, paste the text without it. Dictations of up to 3 words skip it.
 - **Context** comes from the Accessibility API: frontmost app, window title, text around the cursor, selection, visible proper nouns, clipboard. No screenshots. Skip secure fields and user-excluded apps.
 - **Indicator:** a small black pill that rises from the screen edge while dictating, and a card that grows from the same edge for notices. Nothing is shown while idle. There is no notch mode: it was tried twice and dropped. The pill shows the icon of the app being dictated into, a waveform that becomes a spinner, and a lock in a hands-free session. It can be dragged and snaps to one of six anchors (top or bottom, by left, centre or right). Its sizes, timings and behaviour copy Willow's bar as measured in `.research/willow-bar`; keep them in step with that reference rather than restyling. `COTORRA_DEBUG_NOTICE=1` on a debug build raises a sample notice after launch.
-- **Identity:** own name, copy and visuals. Reproduce Willow's behaviour, never its assets or text. Icons come from Phosphor.
+- **Identity:** own name, copy and visuals. Reproduce Willow's behaviour, never its assets or text. Icons come from Hugeicons (`@hugeicons/core-free-icons`, drawn through `src/components/ui/Icon.tsx`); never lucide. Phosphor and lucide imports left from earlier work are to be replaced when touched.
 - **Out of scope:** Scribe-style command mode, accounts, teams, billing, sync.
 
 ## Research notes
@@ -66,6 +66,8 @@ Frontend, `src/`: `App.tsx`, `components/`, `stores/` (Zustand), `overlay/` (ind
 - `components/shell/`: the main window. A tinted sidebar, one rounded panel for the page, and settings as a modal over it. The layout follows Willow's main window (`.research/willow-window`).
 - `components/home/`, `components/dictionary/`: the pages. Home shows the totals kept in the `dictation_days` table and the history grouped by day.
 - `components/settings/`: the settings sections, still in Handy's row style inside the modal; `Sidebar.tsx` only supplies their list (`SECTIONS_CONFIG`).
+
+**Design system: Menta** (chosen 2026-11-30). A white page on a pale mint-grey frame, cards without borders lifted by a soft shadow, the active section in a mint tint, pill buttons in green, and one pastel per figure. Its tokens are the last block of `src/styles/theme.css`, with a dark version, and are exposed to Tailwind in `src/App.css`: `bg-sidebar`, `bg-card`, `bg-field`, `bg-mint`/`text-mint-ink`, `bg-primary`/`text-primary-ink`, `bg-c1-bg`/`text-c1` … `c4`, and the shadows `shadow-soft` (cards), `shadow-frame` (the page), `shadow-press` (primary button) and `shadow-float` (dialogs and menus). Build new UI from these, not from raw colours.
 
 An uncaught frontend error is written to the app log as `[frontend] ...` (see `index.html`). A window that is fully covered by another is not painted by WebKit, so bring it to the front before judging a blank capture.
 

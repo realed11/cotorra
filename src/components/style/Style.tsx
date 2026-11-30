@@ -1,10 +1,11 @@
 import {
-  BriefcaseIcon,
-  ChatCircleIcon,
-  CheckCircleIcon,
-  EnvelopeSimpleIcon,
-  SquaresFourIcon,
-} from "@phosphor-icons/react";
+  Briefcase01Icon,
+  CheckmarkCircle02Icon,
+  GridViewIcon,
+  Mail01Icon,
+  Message01Icon,
+} from "@hugeicons/core-free-icons";
+import { Icon } from "../ui/Icon";
 import React, { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { commands } from "@/bindings";
@@ -12,10 +13,10 @@ import type { AppCategory, CleanupTone } from "@/bindings";
 import { useSettings } from "../../hooks/useSettings";
 
 const CATEGORIES = [
-  { id: "personal", icon: ChatCircleIcon },
-  { id: "work", icon: BriefcaseIcon },
-  { id: "email", icon: EnvelopeSimpleIcon },
-  { id: "other", icon: SquaresFourIcon },
+  { id: "personal", icon: Message01Icon },
+  { id: "work", icon: Briefcase01Icon },
+  { id: "email", icon: Mail01Icon },
+  { id: "other", icon: GridViewIcon },
 ] as const satisfies readonly { id: AppCategory; icon: unknown }[];
 
 const TONES: CleanupTone[] = ["none", "formal", "casual", "very_casual"];
@@ -78,8 +79,11 @@ export const Style: React.FC<StyleProps> = ({ onOpenCleanupSettings }) => {
         </div>
       )}
 
-      <div role="tablist" className="flex w-fit gap-1 rounded-full bg-wash p-1">
-        {CATEGORIES.map(({ id, icon: Icon }) => (
+      <div
+        role="tablist"
+        className="flex w-fit gap-1 rounded-full bg-field p-1"
+      >
+        {CATEGORIES.map(({ id, icon }) => (
           <button
             key={id}
             type="button"
@@ -87,12 +91,12 @@ export const Style: React.FC<StyleProps> = ({ onOpenCleanupSettings }) => {
             aria-selected={category === id}
             className={`flex items-center gap-1.5 rounded-full px-3.5 py-[6px] text-[13.5px] font-medium transition-[background-color,color,box-shadow,transform] duration-150 active:scale-[0.98] ${
               category === id
-                ? "bg-background text-text shadow-[0_1px_2px_rgb(0_0_0/0.12)]"
+                ? "bg-card text-mint-ink shadow-soft"
                 : "text-ink-2 hover:text-text"
             }`}
             onClick={() => setCategory(id)}
           >
-            <Icon size={15} />
+            <Icon icon={icon} size={16} />
             {t(`style.categories.${id}.name`)}
           </button>
         ))}
@@ -117,10 +121,10 @@ export const Style: React.FC<StyleProps> = ({ onOpenCleanupSettings }) => {
                 type="button"
                 role="radio"
                 aria-checked={selected}
-                className={`relative rounded-[14px] border px-4 py-3.5 text-start transition-[background-color,border-color,transform] duration-150 active:scale-[0.99] ${
+                className={`relative rounded-[16px] px-4 py-3.5 text-start transition-[background-color,box-shadow,transform] duration-150 active:scale-[0.99] ${
                   selected
-                    ? "border-logo-primary bg-logo-primary/[0.07]"
-                    : "border-line hover:bg-wash"
+                    ? "bg-mint shadow-[0_0_0_1.5px_var(--color-primary)]"
+                    : "bg-card shadow-soft hover:shadow-[0_0_0_1.5px_var(--color-line-strong),0_4px_14px_rgb(16_40_30/0.06)]"
                 }`}
                 onClick={() => choose(tone)}
               >
@@ -130,14 +134,14 @@ export const Style: React.FC<StyleProps> = ({ onOpenCleanupSettings }) => {
                 <div className="mt-0.5 text-[13px] text-ink-2">
                   {t(`style.tones.${tone}.description`)}
                 </div>
-                <div className="mt-3 rounded-[9px] bg-wash px-3 py-2 text-[13.5px] leading-[1.4]">
+                <div className="mt-3 rounded-[10px] bg-field px-3 py-2 text-[13.5px] leading-[1.4]">
                   {t(`style.tones.${tone}.example`)}
                 </div>
                 {selected && (
-                  <CheckCircleIcon
-                    size={18}
-                    weight="fill"
-                    className="absolute end-3.5 top-3.5 text-logo-primary"
+                  <Icon
+                    icon={CheckmarkCircle02Icon}
+                    size={19}
+                    className="absolute end-3.5 top-3.5 text-primary"
                   />
                 )}
               </button>

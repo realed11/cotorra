@@ -22,7 +22,7 @@ export const SettingsGroup: React.FC<SettingsGroupProps> = ({
           )}
         </div>
       )}
-      <div className="overflow-visible rounded-[14px] border border-line bg-background">
+      <div className="overflow-visible rounded-[16px] bg-card shadow-soft">
         <div className="divide-y divide-line">{children}</div>
       </div>
     </div>
