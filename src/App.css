@@ -25,6 +25,26 @@
   --color-ink-3: var(--color-ink-3);
   --color-line: var(--color-line);
   --color-line-strong: var(--color-line-strong);
+  /* Menta (theme.css) */
+  --color-sidebar: var(--color-sidebar);
+  --color-card: var(--color-card);
+  --color-field: var(--color-field);
+  --color-mint: var(--color-mint);
+  --color-mint-ink: var(--color-mint-ink);
+  --color-primary: var(--color-primary);
+  --color-primary-ink: var(--color-primary-ink);
+  --color-c1: var(--color-c1);
+  --color-c1-bg: var(--color-c1-bg);
+  --color-c2: var(--color-c2);
+  --color-c2-bg: var(--color-c2-bg);
+  --color-c3: var(--color-c3);
+  --color-c3-bg: var(--color-c3-bg);
+  --color-c4: var(--color-c4);
+  --color-c4-bg: var(--color-c4-bg);
+  --shadow-soft: var(--shadow-soft);
+  --shadow-frame: var(--shadow-frame);
+  --shadow-press: var(--shadow-press);
+  --shadow-float: var(--shadow-float);
 }
 
 /* Noto Sans CJK subset (see src/lib/utils/cjkFont.ts): Windows' CJK fonts

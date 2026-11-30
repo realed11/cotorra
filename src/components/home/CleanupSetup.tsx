@@ -1,4 +1,5 @@
-import { SparkleIcon } from "@phosphor-icons/react";
+import { AiMagicIcon } from "@hugeicons/core-free-icons";
+import { Icon } from "../ui/Icon";
 import React from "react";
 import { useTranslation } from "react-i18next";
 import { commands } from "@/bindings";
@@ -36,12 +37,12 @@ export const CleanupSetup: React.FC = () => {
   };
 
   return (
-    <section className="flex items-center gap-4 rounded-[16px] bg-logo-primary/[0.08] px-5 py-4">
-      <span className="grid size-9 shrink-0 place-items-center rounded-full bg-logo-primary/15 text-logo-primary">
-        <SparkleIcon size={18} weight="fill" />
+    <section className="flex items-center gap-4 rounded-[18px] bg-gradient-to-r from-mint to-[color-mix(in_srgb,var(--color-mint)_40%,var(--color-background))] px-5 py-4">
+      <span className="grid size-10 shrink-0 place-items-center rounded-[12px] bg-card text-primary shadow-soft">
+        <Icon icon={AiMagicIcon} size={20} />
       </span>
       <div className="min-w-0 flex-1">
-        <h2 className="text-[14.5px] font-semibold">
+        <h2 className="text-[14.5px] font-semibold text-mint-ink">
           {t("home.cleanup.title")}
         </h2>
         <p className="mt-0.5 text-[13px] leading-snug text-ink-2">
@@ -55,10 +56,10 @@ export const CleanupSetup: React.FC = () => {
             aria-valuenow={Math.round(fraction * 100)}
             aria-valuemin={0}
             aria-valuemax={100}
-            className="mt-2.5 h-1.5 overflow-hidden rounded-full bg-line"
+            className="mt-2.5 h-1.5 overflow-hidden rounded-full bg-card"
           >
             <div
-              className="h-full origin-left rounded-full bg-logo-primary transition-transform duration-300 ease-out"
+              className="h-full origin-left rounded-full bg-primary transition-transform duration-300 ease-out"
               style={{ transform: `scaleX(${fraction})` }}
             />
           </div>
@@ -67,7 +68,7 @@ export const CleanupSetup: React.FC = () => {
       {model.downloading ? (
         <button
           type="button"
-          className="shrink-0 rounded-full bg-background px-4 py-2 text-[13.5px] font-medium tabular-nums transition-transform duration-150 active:scale-[0.97]"
+          className="shrink-0 rounded-full bg-card px-4 py-2 text-[13.5px] font-semibold tabular-nums shadow-soft transition-transform duration-150 active:scale-[0.97]"
           onClick={() => commands.cancelCleanupModelDownload(model.id)}
         >
           {t("home.cleanup.cancel", { percent: Math.round(fraction * 100) })}
@@ -75,7 +76,7 @@ export const CleanupSetup: React.FC = () => {
       ) : (
         <button
           type="button"
-          className="shrink-0 rounded-full bg-text px-4 py-2 text-[13.5px] font-medium text-background transition-[opacity,transform] duration-150 hover:opacity-90 active:scale-[0.97]"
+          className="shrink-0 rounded-full bg-primary px-4 py-2 text-[13.5px] font-semibold text-primary-ink shadow-press transition-[filter,transform] duration-150 hover:brightness-105 active:scale-[0.97]"
           onClick={download}
         >
           {t("home.cleanup.download")}

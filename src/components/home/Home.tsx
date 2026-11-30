@@ -1,12 +1,18 @@
 import {
-  ArrowClockwiseIcon,
-  CheckIcon,
-  CopyIcon,
-  MagnifyingGlassIcon,
+  ArrowReloadHorizontalIcon,
+  Clock01Icon,
+  Copy01Icon,
+  DashboardSpeed01Icon,
+  Delete02Icon,
+  FireIcon,
   PlayIcon,
+  Search01Icon,
   StopIcon,
-  TrashIcon,
-} from "@phosphor-icons/react";
+  TextFontIcon,
+  Tick02Icon,
+} from "@hugeicons/core-free-icons";
+import { Icon, type IconSvgElement } from "../ui/Icon";
+import { Hero } from "./Hero";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import React, {
@@ -19,8 +25,6 @@ import React, {
 import { useTranslation } from "react-i18next";
 import { commands, events } from "@/bindings";
 import type { DictationStats, HistoryEntry } from "@/bindings";
-import { useSettings } from "../../hooks/useSettings";
-import { bindingKeys } from "../../lib/utils/keyboard";
 import { CleanupSetup } from "./CleanupSetup";
 
 const PAGE_SIZE = 60;
@@ -36,13 +40,28 @@ const textOf = (entry: HistoryEntry) =>
 const minutesSaved = (stats: DictationStats) =>
   Math.max(0, stats.words / TYPING_WPM - stats.speaking_ms / 60000);
 
-const Stat: React.FC<{ label: string; children: React.ReactNode }> = ({
-  label,
-  children,
-}) => (
-  <div className="min-w-0">
-    <div className="text-[13px] text-ink-2">{label}</div>
-    <div className="mt-1 flex items-baseline gap-1 text-[23px] font-semibold tracking-tight tabular-nums">
+// Each figure has its own pastel, as in the Menta design system.
+const TONES = {
+  c1: "bg-c1-bg text-c1",
+  c2: "bg-c2-bg text-c2",
+  c3: "bg-c3-bg text-c3",
+  c4: "bg-c4-bg text-c4",
+} as const;
+
+const Stat: React.FC<{
+  label: string;
+  icon: IconSvgElement;
+  tone: keyof typeof TONES;
+  children: React.ReactNode;
+}> = ({ label, icon, tone, children }) => (
+  <div className="min-w-0 px-5 py-4">
+    <span
+      className={`grid size-8 place-items-center rounded-[10px] ${TONES[tone]}`}
+    >
+      <Icon icon={icon} size={16} strokeWidth={1.8} />
+    </span>
+    <div className="mt-2.5 truncate text-[12.5px] text-ink-2">{label}</div>
+    <div className="mt-0.5 flex items-baseline gap-1 text-[22px] font-semibold tracking-tight tabular-nums">
       {children}
     </div>
   </div>
@@ -56,7 +75,6 @@ const Unit: React.FC<{ children: React.ReactNode }> = ({ children }) => (
 
 export const Home: React.FC = () => {
   const { t, i18n } = useTranslation();
-  const { getSetting } = useSettings();
   const [stats, setStats] = useState<DictationStats | null>(null);
   const [entries, setEntries] = useState<HistoryEntry[]>([]);
   const [hasMore, setHasMore] = useState(false);
@@ -191,7 +209,6 @@ export const Home: React.FC = () => {
     [i18n.language],
   );
 
-  const keys = bindingKeys(getSetting("bindings")?.transcribe?.current_binding);
   const saved = stats ? minutesSaved(stats) : 0;
   const wpm =
     stats && stats.speaking_ms > 0
@@ -200,29 +217,16 @@ export const Home: React.FC = () => {
 
   return (
     <div className="flex flex-col gap-8">
-      <h1 className="flex flex-wrap items-center gap-2.5 text-[24px] font-semibold tracking-tight">
-        {t("home.hero.before")}
-        <span className="flex gap-1">
-          {keys.map((key) => (
-            <kbd
-              key={key}
-              className="rounded-[8px] bg-logo-primary/15 px-2.5 py-1 font-sans text-[20px] font-semibold text-logo-stroke"
-            >
-              {key.charAt(0).toUpperCase() + key.slice(1)}
-            </kbd>
-          ))}
-        </span>
-        {t("home.hero.after")}
-      </h1>
+      <Hero />
 
       <CleanupSetup />
 
-      <section className="grid grid-cols-4 gap-6 rounded-[16px] border border-line px-7 py-5">
-        <Stat label={t("home.stats.words")}>
+      <section className="grid grid-cols-4 rounded-[18px] bg-card shadow-soft">
+        <Stat label={t("home.stats.words")} icon={TextFontIcon} tone="c1">
           {number.format(stats?.words ?? 0)}
           <Unit>{t("home.stats.wordsUnit")}</Unit>
         </Stat>
-        <Stat label={t("home.stats.saved")}>
+        <Stat label={t("home.stats.saved")} icon={Clock01Icon} tone="c2">
           {saved >= 60 && (
             <>
               {Math.floor(saved / 60)}
@@ -232,13 +236,17 @@ export const Home: React.FC = () => {
           {Math.round(saved % 60)}
           <Unit>{t("home.stats.minutes")}</Unit>
         </Stat>
-        <Stat label={t("home.stats.streak")}>
+        <Stat label={t("home.stats.streak")} icon={FireIcon} tone="c3">
           {stats?.streak_days ?? 0}
           <Unit>
             {t("home.stats.days", { count: stats?.streak_days ?? 0 })}
           </Unit>
         </Stat>
-        <Stat label={t("home.stats.speed")}>
+        <Stat
+          label={t("home.stats.speed")}
+          icon={DashboardSpeed01Icon}
+          tone="c4"
+        >
           {wpm}
           <Unit>{t("home.stats.wpm")}</Unit>
         </Stat>
@@ -249,19 +257,19 @@ export const Home: React.FC = () => {
           <h2 className="text-[16px] font-semibold">
             {t("home.history.title")}
           </h2>
-          <label className="flex w-[230px] cursor-text items-center gap-2 rounded-full bg-wash px-3.5 py-[7px] text-ink-2 transition-colors duration-150 focus-within:bg-line">
-            <MagnifyingGlassIcon size={15} />
+          <label className="flex w-[240px] cursor-text items-center gap-2 rounded-full bg-field px-3.5 py-[7px] text-ink-3 transition-[background-color,box-shadow] duration-150 focus-within:bg-card focus-within:shadow-[0_0_0_1.5px_var(--color-primary)]">
+            <Icon icon={Search01Icon} size={15} />
             <input
               value={query}
               onChange={(event) => setQuery(event.target.value)}
               placeholder={t("home.history.search")}
-              className="w-full select-text bg-transparent text-[13.5px] text-text outline-none placeholder:text-ink-2"
+              className="w-full select-text bg-transparent text-[13.5px] text-text outline-none placeholder:text-ink-3"
             />
           </label>
         </div>
 
         {days.length === 0 ? (
-          <p className="rounded-[16px] border border-line px-6 py-10 text-center text-[14px] text-ink-2">
+          <p className="rounded-[18px] bg-card px-6 py-10 text-center text-[14px] text-ink-2 shadow-soft">
             {query ? t("home.history.noMatches") : t("home.history.empty")}
           </p>
         ) : (
@@ -270,11 +278,11 @@ export const Home: React.FC = () => {
               <div className="ps-1 text-[12.5px] capitalize text-ink-3">
                 {day.label}
               </div>
-              <ul className="overflow-hidden rounded-[16px] border border-line">
+              <ul className="overflow-hidden rounded-[18px] bg-card shadow-soft">
                 {day.entries.map((entry) => (
                   <li
                     key={entry.id}
-                    className="group flex items-start gap-4 border-b border-line px-4 py-3.5 transition-colors duration-150 last:border-b-0 hover:bg-wash"
+                    className="group flex items-start gap-4 border-b border-line px-4 py-3.5 transition-colors duration-150 last:border-b-0 hover:bg-[color-mix(in_srgb,var(--color-mint)_45%,transparent)]"
                   >
                     <span className="w-[52px] shrink-0 pt-[3px] text-[11.5px] tabular-nums text-ink-3">
                       {timeFormat.format(new Date(entry.timestamp * 1000))}
@@ -302,9 +310,9 @@ export const Home: React.FC = () => {
                           onClick={() => play(entry)}
                         >
                           {playing === entry.id ? (
-                            <StopIcon size={13} weight="fill" />
+                            <Icon icon={StopIcon} size={14} />
                           ) : (
-                            <PlayIcon size={13} weight="fill" />
+                            <Icon icon={PlayIcon} size={14} />
                           )}
                         </button>
                       )}
@@ -318,7 +326,7 @@ export const Home: React.FC = () => {
                             commands.retryHistoryEntryTranscription(entry.id)
                           }
                         >
-                          <ArrowClockwiseIcon size={14} />
+                          <Icon icon={ArrowReloadHorizontalIcon} size={15} />
                         </button>
                       )}
                       <button
@@ -329,9 +337,9 @@ export const Home: React.FC = () => {
                         onClick={() => copy(entry)}
                       >
                         {copied === entry.id ? (
-                          <CheckIcon size={14} weight="bold" />
+                          <Icon icon={Tick02Icon} size={15} strokeWidth={2} />
                         ) : (
-                          <CopyIcon size={14} />
+                          <Icon icon={Copy01Icon} size={15} />
                         )}
                       </button>
                       <button
@@ -341,7 +349,7 @@ export const Home: React.FC = () => {
                         className="grid size-7 place-items-center rounded-full text-ink-2 transition-[background-color,transform] duration-150 hover:bg-line hover:text-error active:scale-95"
                         onClick={() => remove(entry)}
                       >
-                        <TrashIcon size={14} />
+                        <Icon icon={Delete02Icon} size={15} />
                       </button>
                     </span>
                   </li>
@@ -354,7 +362,7 @@ export const Home: React.FC = () => {
         {hasMore && !query && (
           <button
             type="button"
-            className="mx-auto mt-1 rounded-full bg-wash px-4 py-2 text-[13px] font-medium transition-[background-color,transform] duration-150 hover:bg-line active:scale-[0.98]"
+            className="mx-auto mt-1 rounded-full bg-field px-4 py-2 text-[13px] font-medium transition-[background-color,transform] duration-150 hover:bg-line active:scale-[0.98]"
             onClick={() => loadPage(entries[entries.length - 1]?.id ?? null)}
           >
             {t("home.history.more")}

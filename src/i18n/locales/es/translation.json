@@ -1031,7 +1031,16 @@
   "home": {
     "hero": {
       "before": "Mantén",
-      "after": "para dictar"
+      "after": "para dictar",
+      "in": "para dictar en",
+      "places": {
+        "email": "el correo",
+        "web": "la web",
+        "messages": "tus mensajes",
+        "work": "el trabajo",
+        "notes": "tus notas",
+        "code": "tu código"
+      }
     },
     "stats": {
       "words": "Palabras dictadas",

@@ -62,6 +62,38 @@ pub fn change_voice_press_enter_setting(app: AppHandle, enabled: bool) -> Result
     Ok(())
 }
 
+/// The installed apps among `bundle_ids`, with their names and icons as PNG
+/// data URLs, for the home screen. AppKit wants the main thread.
+#[tauri::command]
+#[specta::specta]
+pub async fn get_installed_apps(
+    app: AppHandle,
+    bundle_ids: Vec<String>,
+) -> Result<Vec<InstalledApp>, String> {
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    app.run_on_main_thread(move || {
+        let found = crate::frontmost_app::installed(&bundle_ids)
+            .into_iter()
+            .map(|found| InstalledApp {
+                bundle_id: found.bundle_id,
+                name: found.name,
+                icon: found.icon,
+            })
+            .collect::<Vec<_>>();
+        let _ = tx.send(found);
+    })
+    .map_err(|e| e.to_string())?;
+    rx.await.map_err(|e| e.to_string())
+}
+
+#[derive(serde::Serialize, specta::Type)]
+pub struct InstalledApp {
+    pub bundle_id: String,
+    pub name: String,
+    /// PNG data URL.
+    pub icon: Option<String>,
+}
+
 #[tauri::command]
 #[specta::specta]
 pub fn is_portable() -> bool {

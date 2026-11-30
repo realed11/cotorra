@@ -26,7 +26,7 @@ export const SettingContainer: React.FC<SettingContainerProps> = ({
   disabled = false,
   grow = false,
 }) => {
-  const frame = grouped ? "" : " rounded-[14px] border border-line";
+  const frame = grouped ? "" : " rounded-[16px] bg-card shadow-soft";
   const dim = disabled ? " opacity-50" : "";
 
   const text = (

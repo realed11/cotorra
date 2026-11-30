@@ -20,7 +20,7 @@ export const Dialog: React.FC<DialogProps> = ({
   <AnimatePresence>
     {open && (
       <motion.div
-        className="fixed inset-0 z-40 flex items-center justify-center bg-black/35"
+        className="fixed inset-0 z-40 flex items-center justify-center bg-[rgb(10_24_18/0.32)]"
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
         exit={{ opacity: 0 }}
@@ -36,7 +36,7 @@ export const Dialog: React.FC<DialogProps> = ({
           role="dialog"
           aria-modal="true"
           style={{ width }}
-          className="relative rounded-[18px] bg-background p-6 shadow-[0_24px_60px_rgb(0_0_0/0.28)]"
+          className="relative rounded-[22px] bg-background p-6 shadow-float"
           initial={{ opacity: 0, scale: 0.96, y: 6 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
           exit={{ opacity: 0, scale: 0.98 }}
@@ -59,7 +59,7 @@ export const DialogActions: React.FC<{
   <div className="mt-5 flex justify-end gap-2">
     <button
       type="button"
-      className="rounded-full px-4 py-2 text-[13.5px] font-medium transition-[background-color,transform] duration-150 hover:bg-wash active:scale-[0.97]"
+      className="rounded-full bg-field px-4 py-2 text-[13.5px] font-semibold transition-[background-color,transform] duration-150 hover:bg-line active:scale-[0.97]"
       onClick={onCancel}
     >
       {cancel}
@@ -67,7 +67,7 @@ export const DialogActions: React.FC<{
     <button
       type="submit"
       disabled={!canConfirm}
-      className="rounded-full bg-text px-4 py-2 text-[13.5px] font-medium text-background transition-[opacity,transform] duration-150 hover:opacity-90 active:scale-[0.97] disabled:opacity-40"
+      className="rounded-full bg-primary px-4 py-2 text-[13.5px] font-semibold text-primary-ink shadow-press transition-[filter,opacity,transform] duration-150 hover:brightness-105 active:scale-[0.97] disabled:opacity-40 disabled:shadow-none"
     >
       {confirm}
     </button>
