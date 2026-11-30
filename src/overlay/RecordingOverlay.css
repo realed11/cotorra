@@ -28,6 +28,10 @@
   position: fixed;
   inset: 0;
   display: grid;
+  /* One column exactly as wide as the window. Left to size itself it grows to
+     fit the notice card, which is wider than the pill's window, and a pill
+     aligned to a side is then pushed out of view. */
+  grid-template-columns: minmax(0, 1fr);
   justify-items: center;
   align-items: end;
 }
