@@ -1,5 +1,3 @@
-#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
-use crate::apple_intelligence;
 use crate::audio_feedback::{play_feedback_sound, play_feedback_sound_blocking, SoundType};
 use crate::audio_toolkit::VadPolicy;
 use crate::cleanup::ahead::WorkAhead;
@@ -13,7 +11,7 @@ use crate::managers::transcription::StreamWorkKind;
 use crate::managers::transcription::{Transcription, TranscriptionManager};
 use crate::notices::{self, Notice, NoticeCode, NoticeSource};
 use crate::output_rules::{self, OutputAction, OutputKey, Rules};
-use crate::settings::{get_settings, AppSettings, OverlayStyle, APPLE_INTELLIGENCE_PROVIDER_ID};
+use crate::settings::{get_settings, AppSettings, OverlayStyle};
 use crate::shortcut;
 use crate::tray::{set_tray_state, TrayIconState};
 use crate::utils::{
@@ -122,10 +120,6 @@ impl Drop for FinishGuard {
         if let Some(c) = self.0.try_state::<TranscriptionCoordinator>() {
             c.notify_processing_finished();
         }
-        // The pipeline just freed its large transient buffers (captured PCM,
-        // WAV copy, engine scratch); hand the cached pages back to the OS so
-        // they don't sit in malloc arenas until they get swapped out (#1792).
-        crate::memory::trim_freed_memory();
     }
 }
 
@@ -304,50 +298,6 @@ async fn post_process_transcription(
 
         let system_prompt = build_system_prompt(&prompt);
         let user_content = transcription.to_string();
-
-        // Handle Apple Intelligence separately since it uses native Swift APIs
-        if provider.id == APPLE_INTELLIGENCE_PROVIDER_ID {
-            #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
-            {
-                if !apple_intelligence::check_apple_intelligence_availability() {
-                    debug!(
-                        "Apple Intelligence selected but not currently available on this device"
-                    );
-                    return PostProcessOutcome::Failed;
-                }
-
-                let token_limit = model.trim().parse::<i32>().unwrap_or(0);
-                return match apple_intelligence::process_text_with_system_prompt(
-                    &system_prompt,
-                    &user_content,
-                    token_limit,
-                ) {
-                    Ok(result) => {
-                        if result.trim().is_empty() {
-                            debug!("Apple Intelligence returned an empty response");
-                            PostProcessOutcome::Failed
-                        } else {
-                            let result = strip_invisible_chars(&result);
-                            debug!(
-                                "Apple Intelligence post-processing succeeded. Output length: {} chars",
-                                result.len()
-                            );
-                            PostProcessOutcome::Done(result)
-                        }
-                    }
-                    Err(err) => {
-                        error!("Apple Intelligence post-processing failed: {}", err);
-                        PostProcessOutcome::Failed
-                    }
-                };
-            }
-
-            #[cfg(not(all(target_os = "macos", target_arch = "aarch64")))]
-            {
-                debug!("Apple Intelligence provider selected on unsupported platform");
-                return PostProcessOutcome::Failed;
-            }
-        }
 
         // Define JSON schema for transcription output
         let json_schema = serde_json::json!({
@@ -1174,13 +1124,6 @@ impl ShortcutAction for TranscribeAction {
                                                         NoticeSource::Dictation,
                                                     )),
                                                 ),
-                                                Ok(utils::PasteOutcome::Blocked) => (
-                                                    TranscriptionOutcome::Failed,
-                                                    Some(Notice::new(
-                                                        NoticeCode::PasteBlockedElevated,
-                                                        NoticeSource::Dictation,
-                                                    )),
-                                                ),
                                                 Err(e) => {
                                                     error!("Failed to paste transcription: {}", e);
                                                     (
@@ -1346,7 +1289,6 @@ fn paste_last_transcript(app: &AppHandle) {
             ));
             let notice = match run_output_actions(output_rules::compose(text, false), &app) {
                 Ok(utils::PasteOutcome::Pasted) => return debug!("Pasted the last transcript"),
-                Ok(utils::PasteOutcome::Blocked) => NoticeCode::PasteBlockedElevated,
                 Ok(utils::PasteOutcome::Copied) => NoticeCode::NoTextField,
                 Err(e) => {
                     error!("Failed to paste the last transcript: {e}");

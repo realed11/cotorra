@@ -2,8 +2,6 @@
  * Keyboard utility functions for handling keyboard events
  */
 
-export type OSType = "macos" | "windows" | "linux" | "unknown";
-
 /** IME boundary keydowns can have isComposing=false while keyCode is still 229. */
 export const isComposingKeyEvent = (
   event: Pick<KeyboardEvent, "isComposing" | "keyCode">,
@@ -20,14 +18,10 @@ const COMPOUND_KEY_DISPLAY: Record<string, string> = {
 };
 
 /**
- * Extract a consistent key name from a KeyboardEvent
- * This function provides cross-platform keyboard event handling
- * and returns key names appropriate for the target operating system
+ * Extract a consistent key name from a KeyboardEvent, with macOS names for
+ * the modifiers.
  */
-export const getKeyName = (
-  e: KeyboardEvent,
-  osType: OSType = "unknown",
-): string => {
+export const getKeyName = (e: KeyboardEvent): string => {
   // Handle special cases first
   if (e.code) {
     const code = e.code;
@@ -52,35 +46,17 @@ export const getKeyName = (
       return code.replace("Numpad", "numpad ").toLowerCase();
     }
 
-    // Handle modifier keys - OS-specific naming
-    const getModifierName = (baseModifier: string): string => {
-      switch (baseModifier) {
-        case "shift":
-          return "shift";
-        case "ctrl":
-          return osType === "macos" ? "ctrl" : "ctrl";
-        case "alt":
-          return osType === "macos" ? "option" : "alt";
-        case "meta":
-          // Windows key on Windows/Linux, Command key on Mac
-          if (osType === "macos") return "command";
-          return "super";
-        default:
-          return baseModifier;
-      }
-    };
-
     const modifierMap: Record<string, string> = {
-      ShiftLeft: getModifierName("shift"),
-      ShiftRight: getModifierName("shift"),
-      ControlLeft: getModifierName("ctrl"),
-      ControlRight: getModifierName("ctrl"),
-      AltLeft: getModifierName("alt"),
-      AltRight: getModifierName("alt"),
-      MetaLeft: getModifierName("meta"),
-      MetaRight: getModifierName("meta"),
-      OSLeft: getModifierName("meta"),
-      OSRight: getModifierName("meta"),
+      ShiftLeft: "shift",
+      ShiftRight: "shift",
+      ControlLeft: "ctrl",
+      ControlRight: "ctrl",
+      AltLeft: "option",
+      AltRight: "option",
+      MetaLeft: "command",
+      MetaRight: "command",
+      OSLeft: "command",
+      OSRight: "command",
       CapsLock: "capslock",
       Tab: "tab",
       Enter: "enter",
@@ -140,15 +116,13 @@ export const getKeyName = (
   if (e.key) {
     const key = e.key;
 
-    // Handle special key names with OS-specific formatting
+    // Handle special key names
     const keyMap: Record<string, string> = {
-      Control: osType === "macos" ? "ctrl" : "ctrl",
-      Alt: osType === "macos" ? "option" : "alt",
+      Control: "ctrl",
+      Alt: "option",
       Shift: "shift",
-      Meta:
-        osType === "macos" ? "command" : osType === "windows" ? "win" : "super",
-      OS:
-        osType === "macos" ? "command" : osType === "windows" ? "win" : "super",
+      Meta: "command",
+      OS: "command",
       CapsLock: "capslock",
       ArrowUp: "up",
       ArrowDown: "down",
@@ -206,14 +180,11 @@ const formatKeyPart = (part: string): string => {
 };
 
 /**
- * Get display-friendly key combination string for the current OS
+ * Get display-friendly key combination string
  * Formats raw hotkey strings like "option_left+shift+space" into
  * human-readable form like "Left Option + Shift + Space"
  */
-export const formatKeyCombination = (
-  combination: string,
-  _osType: OSType,
-): string => {
+export const formatKeyCombination = (combination: string): string => {
   if (!combination) return "";
   return combination.split("+").map(formatKeyPart).join(" + ");
 };
@@ -265,29 +236,18 @@ const MAC_KEYCAPS: Record<string, string> = {
   control: "⌃",
   shift: "⇧",
 };
-const PC_KEYCAPS: Record<string, string> = {
-  alt: "Alt",
-  option: "Alt",
-  ctrl: "Ctrl",
-  control: "Ctrl",
-  shift: "Shift",
-  meta: "⊞",
-  super: "⊞",
-  command: "⊞",
-};
 
-/** "option+space" → ["⌥", "Space"] on macOS. */
-export const keycapLabels = (binding: string, osType: OSType): string[] =>
+/** "option+space" → ["⌥", "Space"]. */
+export const keycapLabels = (binding: string): string[] =>
   binding
     .split("+")
     .map((part) => part.trim())
     .filter(Boolean)
     .map((part) => {
       const key = part.replace(/_(left|right)$/, "");
-      const glyphs = osType === "macos" ? MAC_KEYCAPS : PC_KEYCAPS;
-      return glyphs[key] ?? capitalizeKey(key);
+      return MAC_KEYCAPS[key] ?? capitalizeKey(key);
     });
 
-/** "⌥ Space" on macOS, "Alt + Space" elsewhere. */
-export const keycapLabel = (binding: string, osType: OSType): string =>
-  keycapLabels(binding, osType).join(osType === "macos" ? " " : " + ");
+/** "⌥ Space". */
+export const keycapLabel = (binding: string): string =>
+  keycapLabels(binding).join(" ");

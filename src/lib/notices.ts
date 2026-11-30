@@ -1,5 +1,4 @@
 import type { TFunction } from "i18next";
-import { platform } from "@tauri-apps/plugin-os";
 import { Mic01Icon } from "@hugeicons/core-free-icons";
 import type { IconSvgElement } from "@/components/ui/Icon";
 import type { Notice, NoticeCode } from "@/bindings";
@@ -22,10 +21,6 @@ const NOTICE_DISPLAY: Record<NoticeCode, NoticeDisplay> = {
     title: "errors.pasteFailedTitle",
     explanation: (t) => t("errors.pasteFailed"),
   },
-  PasteBlockedElevated: {
-    title: "errors.pasteBlockedElevatedTitle",
-    explanation: (t) => t("errors.pasteBlockedElevated"),
-  },
   NoMicrophone: {
     title: "errors.noInputDeviceTitle",
     explanation: (t) => t("errors.noInputDevice"),
@@ -36,10 +31,7 @@ const NOTICE_DISPLAY: Record<NoticeCode, NoticeDisplay> = {
   },
   MicPermissionDenied: {
     title: "errors.micPermissionDeniedTitle",
-    explanation: (t) =>
-      t(`errors.micPermissionDenied.${platform()}`, {
-        defaultValue: t("errors.micPermissionDenied.generic"),
-      }),
+    explanation: (t) => t("errors.micPermissionDenied"),
   },
   RecordingFailed: {
     title: "errors.recordingFailedTitle",

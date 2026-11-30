@@ -96,12 +96,6 @@ pub struct InstalledApp {
 
 #[tauri::command]
 #[specta::specta]
-pub fn is_portable() -> bool {
-    crate::portable::is_portable()
-}
-
-#[tauri::command]
-#[specta::specta]
 pub fn is_update_checks_locked() -> bool {
     update_checks_forced_disabled()
 }
@@ -198,21 +192,6 @@ pub fn open_app_data_dir(app: AppHandle) -> Result<(), String> {
     Ok(())
 }
 
-/// Check if Apple Intelligence is available on this device.
-/// Called by the frontend when the user selects Apple Intelligence provider.
-#[specta::specta]
-#[tauri::command]
-pub fn check_apple_intelligence_available() -> bool {
-    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
-    {
-        crate::apple_intelligence::check_apple_intelligence_availability()
-    }
-    #[cfg(not(all(target_os = "macos", target_arch = "aarch64")))]
-    {
-        false
-    }
-}
-
 /// Try to initialize Enigo (keyboard/mouse simulation).
 /// On macOS, this will return an error if accessibility permissions are not granted.
 #[specta::specta]
@@ -234,14 +213,10 @@ pub fn initialize_enigo(app: AppHandle) -> Result<(), String> {
             Ok(())
         }
         Err(e) => {
-            if cfg!(target_os = "macos") {
-                log::warn!(
-                    "Failed to initialize Enigo: {} (accessibility permissions may not be granted)",
-                    e
-                );
-            } else {
-                log::warn!("Failed to initialize Enigo: {}", e);
-            }
+            log::warn!(
+                "Failed to initialize Enigo: {} (accessibility permissions may not be granted)",
+                e
+            );
             Err(format!("Failed to initialize input system: {}", e))
         }
     }

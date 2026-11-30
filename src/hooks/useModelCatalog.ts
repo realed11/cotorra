@@ -8,7 +8,7 @@ import {
   type CatalogModel,
 } from "@/lib/models/catalog";
 import { makeGrading } from "@/lib/models/grading";
-import { repoIdOf } from "@/lib/models/retired";
+import { repoIdOf } from "@/lib/models/catalog";
 import { useMachineTier } from "./useMachineTier";
 
 /**

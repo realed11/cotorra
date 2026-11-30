@@ -1,5 +1,3 @@
-import { type } from "@tauri-apps/plugin-os";
-
 export interface ReleaseNote {
   version: string;
   markdown: string;
@@ -24,16 +22,8 @@ const releaseNoteModules = import.meta.glob<string>(
   },
 );
 
-type Platform = "linux" | "macos" | "windows";
-
-interface ReleaseNoteParts {
-  shared?: string;
-  platforms: Partial<Record<Platform, string>>;
-}
-
-// `0.10.1.md` shows on every platform; `0.10.1.linux.md` only on Linux,
-// after the shared note when there is one.
-const releaseNotePartsByVersion = new Map<string, ReleaseNoteParts>();
+// `0.10.1.md` holds the notes of version 0.10.1.
+const releaseNotes: ReleaseNoteRecord[] = [];
 
 const parseVersion = (version: string): [number, number, number] | null => {
   const normalized = version.trim().replace(/^v/i, "");
@@ -44,51 +34,10 @@ const parseVersion = (version: string): [number, number, number] | null => {
 };
 
 for (const [path, markdown] of Object.entries(releaseNoteModules)) {
-  const match = path.match(
-    /release-notes\/(\d+\.\d+\.\d+)(?:\.(linux|macos|windows))?\.md$/,
-  );
-  if (!match) continue;
-
-  const version = match[1];
-  const platform = match[2] as Platform | undefined;
-  const parts = releaseNotePartsByVersion.get(version) ?? { platforms: {} };
-
-  if (platform) {
-    parts.platforms[platform] = markdown;
-  } else {
-    parts.shared = markdown;
-  }
-
-  releaseNotePartsByVersion.set(version, parts);
+  const match = path.match(/release-notes\/(\d+\.\d+\.\d+)\.md$/);
+  if (!match || !markdown.trim()) continue;
+  releaseNotes.push({ version: match[1], markdown });
 }
-
-const currentPlatform = (): Platform | null => {
-  try {
-    const os = type();
-    return os === "linux" || os === "macos" || os === "windows" ? os : null;
-  } catch {
-    return null;
-  }
-};
-
-/** The notes this platform shows, by version. */
-const releaseNotesForPlatform = (): ReleaseNoteRecord[] => {
-  const platform = currentPlatform();
-  const notes: ReleaseNoteRecord[] = [];
-
-  for (const [version, parts] of releaseNotePartsByVersion) {
-    const sections = [
-      parts.shared,
-      platform ? parts.platforms[platform] : undefined,
-    ].filter((section): section is string => Boolean(section?.trim()));
-
-    if (sections.length > 0) {
-      notes.push({ version, markdown: sections.join("\n\n") });
-    }
-  }
-
-  return notes;
-};
 
 const compareVersions = (a: string, b: string) => {
   const parsedA = parseVersion(a);
@@ -112,7 +61,7 @@ export const findReleaseNoteToShow = ({
   if (!parseVersion(currentVersion)) return null;
 
   const hasValidLastSeenVersion = parseVersion(lastSeenVersion) !== null;
-  const candidate = releaseNotesForPlatform()
+  const candidate = [...releaseNotes]
     .filter((note) => compareVersions(note.version, currentVersion) <= 0)
     .filter(
       (note) =>
@@ -127,7 +76,7 @@ export const findReleaseNoteToShow = ({
 };
 
 export const findLatestReleaseNote = (): ReleaseNote | null => {
-  const candidate = releaseNotesForPlatform().sort((a, b) =>
+  const candidate = [...releaseNotes].sort((a, b) =>
     compareVersions(b.version, a.version),
   )[0];
 

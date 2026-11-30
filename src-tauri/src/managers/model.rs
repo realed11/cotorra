@@ -314,9 +314,9 @@ pub struct DownloadProgress {
     pub bytes_per_sec: Option<f64>,
 }
 
-/// Return the active HF cache followed by the pre-v0.9.6 cache for portable
-/// upgrades. Downloads still use `Cache::from_env()` and therefore only write
-/// to the active portable cache.
+/// Return the active HF cache followed by the one in use before a data folder
+/// of its own redirected it (see `portable`). Downloads still use
+/// `Cache::from_env()` and therefore only write to the active cache.
 fn hf_caches() -> Vec<Cache> {
     let current = Cache::from_env();
     let mut caches = vec![current.clone()];
@@ -762,110 +762,6 @@ impl<'a> Drop for DownloadCleanup<'a> {
     }
 }
 
-/// A retired ONNX model: nothing can load it anymore, but it may still be on
-/// disk. The update screen offers its GGUF replacement and then deletes it.
-/// This table is the single source of truth for retired models; the frontend
-/// only renders what `get_retired_models` reports.
-struct RetiredOnnxModel {
-    id: &'static str,
-    name: &'static str,
-    /// Every name the model was stored under in the models dir: a directory,
-    /// or for GigaAM before #1088, a single `.onnx` file.
-    disk_names: &'static [&'static str],
-    size_mb: u64,
-    /// Hugging Face repo of the catalog model that replaces it.
-    replacement_repo: &'static str,
-}
-
-const RETIRED_ONNX_MODELS: &[RetiredOnnxModel] = &[
-    RetiredOnnxModel {
-        id: "parakeet-tdt-0.6b-v2",
-        name: "Parakeet V2",
-        disk_names: &["parakeet-tdt-0.6b-v2-int8"],
-        size_mb: 451,
-        replacement_repo: "handy-computer/parakeet-tdt-0.6b-v2-gguf",
-    },
-    RetiredOnnxModel {
-        id: "parakeet-tdt-0.6b-v3",
-        name: "Parakeet V3",
-        disk_names: &["parakeet-tdt-0.6b-v3-int8"],
-        size_mb: 456,
-        replacement_repo: "handy-computer/parakeet-tdt-0.6b-v3-gguf",
-    },
-    RetiredOnnxModel {
-        id: "moonshine-base",
-        name: "Moonshine Base",
-        disk_names: &["moonshine-base"],
-        size_mb: 55,
-        replacement_repo: "handy-computer/moonshine-base-gguf",
-    },
-    RetiredOnnxModel {
-        id: "moonshine-tiny-streaming-en",
-        name: "Moonshine V2 Tiny",
-        disk_names: &["moonshine-tiny-streaming-en"],
-        size_mb: 31,
-        replacement_repo: "handy-computer/moonshine-streaming-tiny-gguf",
-    },
-    RetiredOnnxModel {
-        id: "moonshine-small-streaming-en",
-        name: "Moonshine V2 Small",
-        disk_names: &["moonshine-small-streaming-en"],
-        size_mb: 99,
-        replacement_repo: "handy-computer/moonshine-streaming-small-gguf",
-    },
-    RetiredOnnxModel {
-        id: "moonshine-medium-streaming-en",
-        name: "Moonshine V2 Medium",
-        disk_names: &["moonshine-medium-streaming-en"],
-        size_mb: 192,
-        replacement_repo: "handy-computer/moonshine-streaming-medium-gguf",
-    },
-    RetiredOnnxModel {
-        id: "sense-voice-int8",
-        name: "SenseVoice",
-        disk_names: &["sense-voice-int8"],
-        size_mb: 152,
-        replacement_repo: "handy-computer/SenseVoiceSmall-gguf",
-    },
-    RetiredOnnxModel {
-        id: "gigaam-v3-e2e-ctc",
-        name: "GigaAM v3",
-        disk_names: &["giga-am-v3-int8", "giga-am-v3.int8.onnx"],
-        size_mb: 151,
-        replacement_repo: "handy-computer/gigaam-v3-e2e-ctc-gguf",
-    },
-    RetiredOnnxModel {
-        id: "canary-180m-flash",
-        name: "Canary 180M Flash",
-        disk_names: &["canary-180m-flash"],
-        size_mb: 146,
-        replacement_repo: "handy-computer/canary-180m-flash-gguf",
-    },
-    RetiredOnnxModel {
-        id: "canary-1b-v2",
-        name: "Canary 1B v2",
-        disk_names: &["canary-1b-v2"],
-        size_mb: 691,
-        replacement_repo: "handy-computer/canary-1b-v2-gguf",
-    },
-    RetiredOnnxModel {
-        id: "cohere-int8",
-        name: "Cohere",
-        disk_names: &["cohere-int8"],
-        size_mb: 1708,
-        replacement_repo: "handy-computer/cohere-transcribe-03-2026-gguf",
-    },
-];
-
-/// A retired ONNX model found on disk.
-#[derive(Serialize, Clone, Debug, Type)]
-pub struct RetiredModel {
-    pub id: String,
-    pub name: String,
-    pub size_mb: u64,
-    pub replacement_repo: String,
-}
-
 pub struct ModelManager {
     app_handle: AppHandle,
     models_dir: PathBuf,
@@ -1268,51 +1164,6 @@ impl ModelManager {
         Ok(())
     }
 
-    fn is_retired_on_disk(&self, model: &RetiredOnnxModel) -> bool {
-        model
-            .disk_names
-            .iter()
-            .any(|name| self.models_dir.join(name).exists())
-    }
-
-    /// Retired ONNX models still on disk, in any layout they were stored in.
-    pub fn get_retired_models(&self) -> Vec<RetiredModel> {
-        RETIRED_ONNX_MODELS
-            .iter()
-            .filter(|model| self.is_retired_on_disk(model))
-            .map(|model| RetiredModel {
-                id: model.id.to_string(),
-                name: model.name.to_string(),
-                size_mb: model.size_mb,
-                replacement_repo: model.replacement_repo.to_string(),
-            })
-            .collect()
-    }
-
-    /// Delete everything a retired ONNX model left on disk, in any layout,
-    /// including interrupted downloads (`.partial`) and extractions
-    /// (`.extracting`).
-    pub fn delete_retired_model(&self, model_id: &str) -> Result<()> {
-        let model = RETIRED_ONNX_MODELS
-            .iter()
-            .find(|model| model.id == model_id)
-            .ok_or_else(|| anyhow::anyhow!("Not a retired model: {}", model_id))?;
-        for name in model.disk_names {
-            for suffix in ["", ".partial", ".extracting"] {
-                let path = self.models_dir.join(format!("{name}{suffix}"));
-                if path.is_dir() {
-                    fs::remove_dir_all(&path)?;
-                } else if path.exists() {
-                    fs::remove_file(&path)?;
-                } else {
-                    continue;
-                }
-                info!("Deleted retired model files at {:?}", path);
-            }
-        }
-        Ok(())
-    }
-
     fn update_download_status(&self) -> Result<()> {
         // Snapshot in-flight download ids before taking the registry lock (the
         // two locks are never nested) so a mid-download entry is never dropped.
@@ -1459,13 +1310,7 @@ impl ModelManager {
                 Self::selected_model_is_available(&models, &settings.selected_model)
             };
 
-            // A retired model on disk stays selected so the frontend can
-            // offer its replacement. It can't load: it isn't in the registry.
-            let is_retired = RETIRED_ONNX_MODELS
-                .iter()
-                .any(|model| model.id == settings.selected_model && self.is_retired_on_disk(model));
-
-            if !is_available && !is_retired {
+            if !is_available {
                 info!(
                     "Selected model '{}' is not available on disk; clearing selection",
                     settings.selected_model
@@ -2743,33 +2588,6 @@ mod tests {
     }
 
     #[test]
-    fn test_every_retired_model_has_a_downloadable_replacement() {
-        // A missing replacement would silently hide a row in the migration UI.
-        let mut registry = HashMap::new();
-        ModelManager::seed_catalog_models(&mut registry);
-        for retired in RETIRED_ONNX_MODELS {
-            let replacement = registry
-                .values()
-                .find(|info| {
-                    matches!(&info.source, ModelSource::HuggingFace { repo_id, .. }
-                        if repo_id == retired.replacement_repo)
-                })
-                .unwrap_or_else(|| {
-                    panic!(
-                        "{}: replacement {} is not offered",
-                        retired.id, retired.replacement_repo
-                    )
-                });
-            assert!(
-                !crate::catalog::mirror_fallbacks(&replacement.id).is_empty(),
-                "{}: replacement {} has no mirror fallback",
-                retired.id,
-                replacement.id
-            );
-        }
-    }
-
-    #[test]
     fn test_cache_lookup_prefers_pin_then_main_then_any_snapshot() {
         let cache = TempDir::new().unwrap();
         let repo = "someone/model";
@@ -2837,7 +2655,6 @@ mod tests {
 
     /// An HF-style cached file: a snapshot symlink to a blob named after its
     /// content, so copies at several revisions can share one blob.
-    #[cfg(unix)]
     fn add_cached_blob(cache: &Path, repo_id: &str, commit: &str, filename: &str) -> PathBuf {
         let repo_dir = cache.join(format!("models--{}", repo_id.replace('/', "--")));
         let blob = repo_dir.join("blobs").join("b".repeat(64));
@@ -2849,7 +2666,6 @@ mod tests {
         pointer
     }
 
-    #[cfg(unix)]
     #[test]
     fn test_delete_preserves_other_filenames_sharing_a_blob() {
         let cache = TempDir::new().unwrap();
@@ -2872,10 +2688,9 @@ mod tests {
         assert!(!blob.exists());
     }
 
-    #[cfg(unix)]
     #[test]
     fn test_delete_reports_a_file_it_cant_remove() {
-        // A file that can't be removed (in use on Windows, permissions) must
+        // A file that can't be removed (permissions) must
         // fail the delete, not report success while the model stays on disk.
         use std::os::unix::fs::PermissionsExt;
 

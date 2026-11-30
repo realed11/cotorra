@@ -8,8 +8,9 @@ use std::fmt;
 use tauri::AppHandle;
 use tauri_plugin_store::StoreExt;
 
-pub const APPLE_INTELLIGENCE_PROVIDER_ID: &str = "apple_intelligence";
-pub const APPLE_INTELLIGENCE_DEFAULT_MODEL_ID: &str = "Apple Intelligence";
+/// The post-processing provider that ran on Apple's system model. It is gone;
+/// a store that still lists it is cleaned on load.
+const RETIRED_APPLE_INTELLIGENCE_PROVIDER_ID: &str = "apple_intelligence";
 
 #[derive(Serialize, Debug, Clone, Copy, PartialEq, Eq, Type)]
 #[serde(rename_all = "lowercase")]
@@ -170,15 +171,13 @@ pub enum ModelUnloadTimeout {
     Sec15, // Debug mode only
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Type)]
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Type, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum PasteMethod {
+    #[default]
     CtrlV,
     Direct,
     None,
-    ShiftInsert,
-    CtrlShiftV,
-    ExternalScript,
 }
 
 /// How the transcribe shortcut's key events drive a recording.
@@ -242,36 +241,14 @@ pub enum RecordingRetentionPeriod {
     Months3,
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Type)]
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Type, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum KeyboardImplementation {
     Tauri,
+    #[default]
     HandyKeys,
-    /// No built-in global shortcuts; trigger Handy via CLI flags or signals
-    /// (e.g. from a Wayland compositor keybinding).
+    /// No built-in global shortcuts; trigger Handy via CLI flags or signals.
     None,
-}
-
-impl Default for KeyboardImplementation {
-    fn default() -> Self {
-        #[cfg(target_os = "linux")]
-        return KeyboardImplementation::Tauri;
-        #[cfg(not(target_os = "linux"))]
-        return KeyboardImplementation::HandyKeys;
-    }
-}
-
-impl Default for PasteMethod {
-    fn default() -> Self {
-        // Default to CtrlV for macOS and Windows. On Linux, Shift+Insert pastes in
-        // terminals and GUI apps alike (Handy also puts the text on the primary
-        // selection, which terminals read), and unlike Direct typing it doesn't
-        // depend on the keyboard layout.
-        #[cfg(target_os = "linux")]
-        return PasteMethod::ShiftInsert;
-        #[cfg(not(target_os = "linux"))]
-        return PasteMethod::CtrlV;
-    }
 }
 
 impl ModelUnloadTimeout {
@@ -336,18 +313,6 @@ pub enum Theme {
     System,
     Light,
     Dark,
-}
-
-#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Type, Default)]
-#[serde(rename_all = "snake_case")]
-pub enum TypingTool {
-    #[default]
-    Auto,
-    Wtype,
-    Kwtype,
-    Dotool,
-    Ydotool,
-    Xdotool,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Type, Default)]
@@ -597,13 +562,9 @@ pub struct AppSettings {
     pub paste_delay_after_ms: u64,
     /// Debug-gated ("beta") receipt-sequenced paste: restore the clipboard only
     /// after the target app actually reads the transcript, instead of after a
-    /// fixed delay. See `paste_tx`. macOS and Windows only.
+    /// fixed delay. See `paste_tx`.
     #[serde(default)]
     pub reliable_paste: bool,
-    #[serde(default = "default_typing_tool")]
-    pub typing_tool: TypingTool,
-    #[serde(default)]
-    pub external_script_path: Option<String>,
     #[serde(default = "default_filler_word_removal_enabled")]
     pub filler_word_removal_enabled: bool,
     #[serde(default)]
@@ -717,7 +678,7 @@ fn default_selected_language() -> String {
 
 fn default_overlay_position() -> OverlayPosition {
     // Position only matters when the overlay is shown; whether it shows at all is
-    // `overlay_style` (Linux defaults that to None). So a single default suffices.
+    // `overlay_style`.
     OverlayPosition::Bottom
 }
 
@@ -767,13 +728,7 @@ fn default_paste_delay_ms() -> u64 {
 }
 
 fn default_paste_delay_after_ms() -> u64 {
-    // Linux apps fetch the pasted text from Handy only when they handle the
-    // key, so restoring the old clipboard too soon pastes the old content
-    // (#502). Only new installs get this; existing settings keep their value.
-    #[cfg(target_os = "linux")]
-    return 500;
-    #[cfg(not(target_os = "linux"))]
-    return 60;
+    60
 }
 
 fn default_auto_submit() -> bool {
@@ -898,23 +853,6 @@ fn default_post_process_providers() -> Vec<PostProcessProvider> {
         },
     ];
 
-    // Note: We always include Apple Intelligence on macOS ARM64 without checking availability
-    // at startup. The availability check is deferred to when the user actually tries to use it
-    // (in actions.rs). This prevents crashes on macOS 26.x beta where accessing
-    // SystemLanguageModel.default during early app initialization causes SIGABRT.
-    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
-    {
-        providers.push(PostProcessProvider {
-            id: APPLE_INTELLIGENCE_PROVIDER_ID.to_string(),
-            label: "Apple Intelligence".to_string(),
-            base_url: "apple-intelligence://local".to_string(),
-            allow_base_url_edit: false,
-            models_endpoint: None,
-            supports_structured_output: true,
-            api_format: PostProcessApiFormat::OpenAi,
-        });
-    }
-
     // AWS Bedrock via Mantle (OpenAI-compatible endpoint)
     providers.push(PostProcessProvider {
         id: "bedrock_mantle".to_string(),
@@ -948,20 +886,10 @@ fn default_post_process_api_keys() -> SecretMap {
     SecretMap(map)
 }
 
-fn default_model_for_provider(provider_id: &str) -> String {
-    if provider_id == APPLE_INTELLIGENCE_PROVIDER_ID {
-        return APPLE_INTELLIGENCE_DEFAULT_MODEL_ID.to_string();
-    }
-    String::new()
-}
-
 fn default_post_process_models() -> HashMap<String, String> {
     let mut map = HashMap::new();
     for provider in default_post_process_providers() {
-        map.insert(
-            provider.id.clone(),
-            default_model_for_provider(&provider.id),
-        );
+        map.insert(provider.id.clone(), String::new());
     }
     map
 }
@@ -995,12 +923,24 @@ where
     }
 }
 
-fn default_typing_tool() -> TypingTool {
-    TypingTool::Auto
+/// Drops the retired Apple Intelligence provider from a stored store, and
+/// moves a user who had it selected to the default provider.
+fn drop_retired_post_process_providers(settings: &mut AppSettings) -> bool {
+    let retired = RETIRED_APPLE_INTELLIGENCE_PROVIDER_ID;
+    let before = settings.post_process_providers.len();
+    settings.post_process_providers.retain(|p| p.id != retired);
+    let mut changed = settings.post_process_providers.len() != before;
+    changed |= settings.post_process_api_keys.remove(retired).is_some();
+    changed |= settings.post_process_models.remove(retired).is_some();
+    if settings.post_process_provider_id == retired {
+        settings.post_process_provider_id = default_post_process_provider_id();
+        changed = true;
+    }
+    changed
 }
 
 fn ensure_post_process_defaults(settings: &mut AppSettings) -> bool {
-    let mut changed = false;
+    let mut changed = drop_retired_post_process_providers(settings);
     for provider in default_post_process_providers() {
         // Use match to do a single lookup - either sync existing or add new
         match settings
@@ -1046,20 +986,11 @@ fn ensure_post_process_defaults(settings: &mut AppSettings) -> bool {
             changed = true;
         }
 
-        let default_model = default_model_for_provider(&provider.id);
-        match settings.post_process_models.get_mut(&provider.id) {
-            Some(existing) => {
-                if existing.is_empty() && !default_model.is_empty() {
-                    *existing = default_model.clone();
-                    changed = true;
-                }
-            }
-            None => {
-                settings
-                    .post_process_models
-                    .insert(provider.id.clone(), default_model);
-                changed = true;
-            }
+        if !settings.post_process_models.contains_key(&provider.id) {
+            settings
+                .post_process_models
+                .insert(provider.id.clone(), String::new());
+            changed = true;
         }
     }
 
@@ -1069,14 +1000,7 @@ fn ensure_post_process_defaults(settings: &mut AppSettings) -> bool {
 pub const SETTINGS_STORE_PATH: &str = "settings_store.json";
 
 pub fn get_default_settings() -> AppSettings {
-    #[cfg(target_os = "windows")]
-    let default_shortcut = "ctrl+space";
-    #[cfg(target_os = "macos")]
     let default_shortcut = "fn";
-    #[cfg(target_os = "linux")]
-    let default_shortcut = "ctrl+alt+space";
-    #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
-    let default_shortcut = "alt+space";
 
     let mut bindings = HashMap::new();
     bindings.insert(
@@ -1089,14 +1013,7 @@ pub fn get_default_settings() -> AppSettings {
             current_binding: default_shortcut.to_string(),
         },
     );
-    #[cfg(target_os = "windows")]
-    let default_post_process_shortcut = "ctrl+shift+space";
-    #[cfg(target_os = "macos")]
     let default_post_process_shortcut = "option+shift+space";
-    #[cfg(target_os = "linux")]
-    let default_post_process_shortcut = "ctrl+alt+shift+space";
-    #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
-    let default_post_process_shortcut = "alt+shift+space";
 
     bindings.insert(
         "transcribe_with_post_process".to_string(),
@@ -1186,8 +1103,6 @@ pub fn get_default_settings() -> AppSettings {
         paste_delay_ms: default_paste_delay_ms(),
         paste_delay_after_ms: default_paste_delay_after_ms(),
         reliable_paste: false,
-        typing_tool: default_typing_tool(),
-        external_script_path: None,
         filler_word_removal_enabled: default_filler_word_removal_enabled(),
         custom_filler_words: None,
         chinese_script: default_chinese_script(),
@@ -1459,19 +1374,7 @@ fn apply_settings_migrations(
         updated = true;
     }
     if stored_schema_version < 3 {
-        // Linux's default clipboard restore delay went from 60ms to 500ms.
-        // Someone not pasting through the clipboard has never used the delay,
-        // so give them the new default for when they switch to Shift+Insert.
-        // People already pasting through the clipboard keep their value.
-        #[cfg(target_os = "linux")]
-        if settings.paste_delay_after_ms == 60
-            && !matches!(
-                settings.paste_method,
-                PasteMethod::CtrlV | PasteMethod::CtrlShiftV | PasteMethod::ShiftInsert
-            )
-        {
-            settings.paste_delay_after_ms = default_paste_delay_after_ms();
-        }
+        // Schema 3 changed only Linux's clipboard restore delay.
         settings.settings_schema_version = CURRENT_SETTINGS_SCHEMA_VERSION;
         updated = true;
     }
@@ -1521,73 +1424,12 @@ fn os_languages() -> &'static [String] {
     }
 }
 
-/// How this build was packaged, as far as the updater is concerned. Mirrors
-/// the Linux cases of `tauri::utils::platform::BundleType`; `Other` covers
-/// every other stamped type and `None` (at the call site) a binary the bundler
-/// did not stamp, such as a source, AUR or other distro build.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
-enum BundleKind {
-    AppImage,
-    Deb,
-    Rpm,
-    Other,
-}
-
-/// Whether the updater plugin can install an update on Linux. It runs
-/// `dpkg -i` for a deb build, `rpm -U` for an rpm build, and otherwise swaps
-/// the running AppImage. A build with no bundle type, or one whose tool is
-/// missing (the deb repacked for Arch), would only fail after a password
-/// prompt. Pure so it can be tested on any OS.
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
-fn linux_self_update_possible(kind: Option<BundleKind>, has_tool: impl Fn(&str) -> bool) -> bool {
-    match kind {
-        Some(BundleKind::AppImage) => true,
-        Some(BundleKind::Deb) => has_tool("dpkg"),
-        Some(BundleKind::Rpm) => has_tool("rpm"),
-        Some(BundleKind::Other) | None => false,
-    }
-}
-
-#[cfg(target_os = "linux")]
-fn self_update_possible() -> bool {
-    use std::os::unix::fs::PermissionsExt;
-    use tauri::utils::config::BundleType;
-    use tauri::utils::platform::bundle_type;
-
-    let kind = bundle_type().map(|b| match b {
-        BundleType::AppImage => BundleKind::AppImage,
-        BundleType::Deb => BundleKind::Deb,
-        BundleType::Rpm => BundleKind::Rpm,
-        _ => BundleKind::Other,
-    });
-    let has_tool = |name: &str| {
-        let path = std::env::var_os("PATH").unwrap_or_default();
-        std::env::split_paths(&path)
-            .chain(["/usr/bin", "/bin", "/usr/sbin", "/sbin"].map(std::path::PathBuf::from))
-            .any(|dir| {
-                std::fs::metadata(dir.join(name))
-                    .map(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
-                    .unwrap_or(false)
-            })
-    };
-    linux_self_update_possible(kind, has_tool)
-}
-
-#[cfg(not(target_os = "linux"))]
-fn self_update_possible() -> bool {
-    true
-}
-
 /// Update checks are forced off (without touching the persisted setting) when
-/// `HANDY_DISABLE_UPDATER` is set — e.g. by the Nix package, since self-update
-/// can't work against an immutable /nix/store install — or when this build
-/// cannot install its own update (see `linux_self_update_possible`).
+/// `HANDY_DISABLE_UPDATER` is set.
 pub fn update_checks_forced_disabled() -> bool {
     use std::sync::OnceLock;
     static IS_UPDATER_DISABLED: OnceLock<bool> = OnceLock::new();
-    *IS_UPDATER_DISABLED
-        .get_or_init(|| utils::env_flag_enabled("HANDY_DISABLE_UPDATER") || !self_update_possible())
+    *IS_UPDATER_DISABLED.get_or_init(|| utils::env_flag_enabled("HANDY_DISABLE_UPDATER"))
 }
 
 /// Effective updater state: the user's stored preference, overridden to `false`
@@ -1889,18 +1731,69 @@ mod tests {
         assert_eq!(salvaged.custom_words, vec!["handy".to_string()]);
     }
 
-    #[cfg(target_os = "linux")]
     #[test]
-    fn default_shortcuts_do_not_conflict_with_ibus_input_method_switch() {
-        let defaults = get_default_settings();
-        assert_eq!(
-            defaults.bindings["transcribe"].current_binding,
-            "ctrl+alt+space"
+    fn a_stored_apple_intelligence_provider_is_dropped() {
+        let mut settings = get_default_settings();
+        settings.post_process_providers.push(PostProcessProvider {
+            id: "apple_intelligence".to_string(),
+            label: "Apple Intelligence".to_string(),
+            base_url: "apple-intelligence://local".to_string(),
+            allow_base_url_edit: false,
+            models_endpoint: None,
+            supports_structured_output: true,
+            api_format: PostProcessApiFormat::OpenAi,
+        });
+        settings
+            .post_process_api_keys
+            .insert("apple_intelligence".to_string(), String::new());
+        settings.post_process_models.insert(
+            "apple_intelligence".to_string(),
+            "Apple Intelligence".to_string(),
         );
-        assert_eq!(
-            defaults.bindings["transcribe_with_post_process"].current_binding,
-            "ctrl+alt+shift+space",
+        settings.post_process_provider_id = "apple_intelligence".to_string();
+
+        assert!(ensure_post_process_defaults(&mut settings));
+        assert!(settings
+            .post_process_provider("apple_intelligence")
+            .is_none());
+        assert!(!settings
+            .post_process_api_keys
+            .contains_key("apple_intelligence"));
+        assert!(!settings
+            .post_process_models
+            .contains_key("apple_intelligence"));
+        assert_eq!(settings.post_process_provider_id, "openai");
+        // Converges: a second load changes nothing.
+        assert!(!ensure_post_process_defaults(&mut settings));
+    }
+
+    #[test]
+    fn settings_removed_with_other_platforms_still_load() {
+        // Fields that only other platforms used are ignored, not refused.
+        let mut stored = default_settings_json();
+        let map = stored.as_object_mut().unwrap();
+        map.insert("typing_tool".into(), serde_json::json!("xdotool"));
+        map.insert(
+            "external_script_path".into(),
+            serde_json::json!("/usr/local/bin/paste"),
         );
+        map.insert("custom_words".into(), serde_json::json!(["Cotorra"]));
+        let settings: AppSettings =
+            serde_json::from_value(stored.clone()).expect("unknown fields are ignored");
+        assert_eq!(settings.custom_words, vec!["Cotorra".to_string()]);
+
+        // A paste method only other platforms offered falls back to the
+        // default, and only that field does.
+        for method in ["shift_insert", "ctrl_shift_v", "external_script"] {
+            stored
+                .as_object_mut()
+                .unwrap()
+                .insert("paste_method".into(), serde_json::json!(method));
+            assert!(serde_json::from_value::<AppSettings>(stored.clone()).is_err());
+            let salvaged = salvage_settings(&stored);
+            assert_eq!(salvaged.paste_method, PasteMethod::CtrlV, "{method}");
+            assert_eq!(salvaged.custom_words, vec!["Cotorra".to_string()]);
+        }
     }
 
     #[test]
@@ -2270,35 +2163,5 @@ mod tests {
         let out = format!("{:?}", map);
         assert!(!out.contains("secret"));
         assert!(out.contains("[REDACTED]"));
-    }
-
-    #[test]
-    fn linux_self_update_possible_depends_on_bundle_and_tool() {
-        let all = |_: &str| true;
-        let none = |_: &str| false;
-        let only = |want: &'static str| move |name: &str| name == want;
-
-        assert!(linux_self_update_possible(Some(BundleKind::AppImage), none));
-        assert!(linux_self_update_possible(Some(BundleKind::Deb), all));
-        assert!(linux_self_update_possible(
-            Some(BundleKind::Deb),
-            only("dpkg")
-        ));
-        assert!(!linux_self_update_possible(Some(BundleKind::Deb), none));
-        assert!(!linux_self_update_possible(
-            Some(BundleKind::Deb),
-            only("rpm")
-        ));
-        assert!(linux_self_update_possible(
-            Some(BundleKind::Rpm),
-            only("rpm")
-        ));
-        assert!(!linux_self_update_possible(Some(BundleKind::Rpm), none));
-        assert!(!linux_self_update_possible(
-            Some(BundleKind::Rpm),
-            only("dpkg")
-        ));
-        assert!(!linux_self_update_possible(Some(BundleKind::Other), all));
-        assert!(!linux_self_update_possible(None, all));
     }
 }

@@ -1,8 +1,7 @@
 //! Launch-at-login (autostart) handling.
 //!
-//! All platforms apply the setting through tauri-plugin-autostart, except
-//! macOS 13+ where the app registers itself as a login item via
-//! `SMAppService`. The plugin's launch agent plist carries no app
+//! The setting is applied through tauri-plugin-autostart, except on macOS 13+
+//! where the app registers itself as a login item via `SMAppService`. The plugin's launch agent plist carries no app
 //! association, so the System Settings Login Items pane attributes it to the
 //! code-signing certificate's developer name instead of the app (#337).
 //! `SMAppService` login items are attributed to the app bundle itself and
@@ -19,7 +18,6 @@ use tauri_plugin_autostart::ManagerExt;
 /// startup. This mirrors the pre-existing behavior of ignoring
 /// enable()/disable() results.
 pub fn apply_autostart(app: &AppHandle, enabled: bool) {
-    #[cfg(target_os = "macos")]
     if macos::login_item_api_available() {
         macos::remove_plugin_launch_agent(app);
         macos::set_login_item(enabled);
@@ -41,7 +39,6 @@ pub fn apply_autostart(app: &AppHandle, enabled: bool) {
     }
 }
 
-#[cfg(target_os = "macos")]
 mod macos {
     use std::path::{Path, PathBuf};
 

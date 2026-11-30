@@ -4,12 +4,7 @@ import { useTranslation } from "react-i18next";
 import { notify } from "@/stores/noticeStore";
 import { commands } from "@/bindings";
 import { useSettings } from "@/hooks/useSettings";
-import {
-  getKeyName,
-  MODIFIERS,
-  normalizeKey,
-  type OSType,
-} from "@/lib/utils/keyboard";
+import { getKeyName, MODIFIERS, normalizeKey } from "@/lib/utils/keyboard";
 
 interface HandyKeysEvent {
   modifiers: string[];
@@ -25,7 +20,6 @@ interface HandyKeysEvent {
  */
 export const useShortcutCapture = (
   bindingId: string,
-  osType: OSType,
   {
     onDone,
     inert = false,
@@ -170,14 +164,14 @@ export const useShortcutCapture = (
     const onDown = (e: KeyboardEvent) => {
       if (escapeCancels && e.key === "Escape") return;
       e.preventDefault();
-      const key = normalizeKey(getKeyName(e, osType));
+      const key = normalizeKey(getKeyName(e));
       pressed.add(key);
       if (!recorded.includes(key)) recorded.push(key);
       setPartial(recorded.join("+"));
     };
     const onUp = (e: KeyboardEvent) => {
       e.preventDefault();
-      pressed.delete(normalizeKey(getKeyName(e, osType)));
+      pressed.delete(normalizeKey(getKeyName(e)));
       if (pressed.size || !recorded.length) return;
       const sorted = [...recorded].sort(
         (a, b) => +!MODIFIERS.includes(a) - +!MODIFIERS.includes(b),
@@ -190,7 +184,7 @@ export const useShortcutCapture = (
       window.removeEventListener("keydown", onDown);
       window.removeEventListener("keyup", onUp);
     };
-  }, [capturing, handyKeys, commit, escapeCancels, osType]);
+  }, [capturing, handyKeys, commit, escapeCancels]);
 
   return { capturing, partial, start, cancel };
 };

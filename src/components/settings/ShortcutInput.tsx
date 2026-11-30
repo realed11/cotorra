@@ -4,7 +4,6 @@ import { formatKeyCombination } from "../../lib/utils/keyboard";
 import { ResetButton } from "../ui/ResetButton";
 import { SettingContainer } from "../ui/SettingContainer";
 import { useSettings } from "../../hooks/useSettings";
-import { useOsType } from "../../hooks/useOsType";
 import { useShortcutCapture } from "../../hooks/useShortcutCapture";
 import { usePressAway } from "../../hooks/usePressAway";
 
@@ -27,11 +26,7 @@ export const ShortcutInput: React.FC<ShortcutInputProps> = ({
 }) => {
   const { t } = useTranslation();
   const { getSetting, resetBinding, isUpdating, isLoading } = useSettings();
-  const osType = useOsType();
-  const { capturing, partial, start, cancel } = useShortcutCapture(
-    shortcutId,
-    osType,
-  );
+  const { capturing, partial, start, cancel } = useShortcutCapture(shortcutId);
   const shortcutRef = useRef<HTMLDivElement | null>(null);
 
   const bindings = getSetting("bindings") || {};
@@ -112,7 +107,7 @@ export const ShortcutInput: React.FC<ShortcutInputProps> = ({
             className="rounded-[8px] bg-mint px-2.5 py-1 text-[13px] font-semibold text-mint-ink shadow-[0_0_0_1.5px_var(--color-primary)]"
           >
             {partial
-              ? formatKeyCombination(partial, osType)
+              ? formatKeyCombination(partial)
               : t("settings.general.shortcut.pressKeys")}
           </div>
         ) : (
@@ -120,7 +115,7 @@ export const ShortcutInput: React.FC<ShortcutInputProps> = ({
             className="cursor-pointer rounded-[8px] bg-field px-2.5 py-1 text-[13px] font-semibold transition-colors duration-150 hover:bg-line"
             onClick={start}
           >
-            {formatKeyCombination(binding.current_binding, osType)}
+            {formatKeyCombination(binding.current_binding)}
           </div>
         )}
         <ResetButton

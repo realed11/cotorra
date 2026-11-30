@@ -44,15 +44,6 @@
   --shadow-float: var(--shadow-float);
 }
 
-/* Noto Sans CJK subset (see src/lib/utils/cjkFont.ts): Windows' CJK fonts
-   have no semibold to match Segoe UI. */
-@font-face {
-  font-family: "Handy CJK Subset";
-  src: url("./assets/fonts/cjk-subset.woff2") format("woff2");
-  font-weight: 100 900;
-  font-display: block;
-}
-
 /* A scale in px for the model table and its neighbours (rem steps land on
    fractions at a 15px root). Names avoid Tailwind's defaults, which Settings
    still uses. */
@@ -63,9 +54,9 @@
   --font-ui:
     system-ui, -apple-system, "Segoe UI Variable Text", "Segoe UI", Roboto,
     "Noto Sans", sans-serif;
-  --font-cjk-subset:
-    "Handy CJK Subset", -apple-system, "Segoe UI Variable Text", "Segoe UI",
-    system-ui, sans-serif;
+  /* CJK language names (see src/lib/utils/cjkFont.ts): macOS's own CJK fonts
+     already share the UI font's weights. */
+  --font-cjk-subset: var(--font-ui);
 
   --text-body: 15px; /* body, subtitles */
   --text-small: 13px; /* buttons, secondary text, hints */
@@ -136,7 +127,7 @@
   color: var(--color-text);
   background-color: var(--color-background);
 
-  /* Without this, Windows draws a <select> popup white under light text. */
+  /* Native controls (a <select> popup) follow the palette. */
   color-scheme: light dark;
 }
 
@@ -164,13 +155,8 @@
   }
 }
 
-/* macOS's own CJK fonts already share their weights. */
-:root[data-platform="macos"] {
-  --font-cjk-subset: var(--font-ui);
-}
-
-/* macOS - tint native overlay scrollbar thumb */
-:root[data-platform="macos"] {
+/* Tint the native overlay scrollbar thumb */
+:root {
   scrollbar-color: var(--scrollbar-thumb) transparent;
 }
 
