@@ -38,6 +38,30 @@ pub fn change_text_shortcuts_setting(
     Ok(())
 }
 
+/// Replaces the dictionary's corrections, tidied (see
+/// `output_rules::corrections::sanitize`).
+#[tauri::command]
+#[specta::specta]
+pub fn change_dictionary_corrections_setting(
+    app: AppHandle,
+    corrections: Vec<crate::output_rules::corrections::DictionaryCorrection>,
+) -> Result<(), String> {
+    let mut settings = crate::settings::get_settings(&app);
+    settings.dictionary_corrections = crate::output_rules::corrections::sanitize(corrections);
+    crate::settings::write_settings(&app, settings);
+    Ok(())
+}
+
+/// Whether a dictation that ends with "press enter" presses the key.
+#[tauri::command]
+#[specta::specta]
+pub fn change_voice_press_enter_setting(app: AppHandle, enabled: bool) -> Result<(), String> {
+    let mut settings = crate::settings::get_settings(&app);
+    settings.voice_press_enter = enabled;
+    crate::settings::write_settings(&app, settings);
+    Ok(())
+}
+
 #[tauri::command]
 #[specta::specta]
 pub fn is_portable() -> bool {

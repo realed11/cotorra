@@ -2,7 +2,8 @@
 use crate::apple_intelligence;
 use crate::audio_feedback::{play_feedback_sound, play_feedback_sound_blocking, SoundType};
 use crate::audio_toolkit::VadPolicy;
-use crate::cleanup::{CleanupManager, CleanupOutcome, Fallback};
+use crate::cleanup::{CapturedContext, CleanupManager, CleanupOutcome, Fallback};
+use crate::context::DictationContext;
 use crate::managers::audio::{recording_notice_code, AudioRecordingManager};
 use crate::managers::history::HistoryManager;
 use crate::managers::model::ModelManager;
@@ -10,6 +11,7 @@ use crate::managers::transcription::policy::{live_decode, LiveDecode, ModelTrait
 use crate::managers::transcription::StreamWorkKind;
 use crate::managers::transcription::{Transcription, TranscriptionManager};
 use crate::notices::{self, Notice, NoticeCode, NoticeSource};
+use crate::output_rules::{self, OutputAction, OutputKey, Rules};
 use crate::settings::{get_settings, AppSettings, OverlayStyle, APPLE_INTELLIGENCE_PROVIDER_ID};
 use crate::shortcut;
 use crate::tray::{set_tray_state, TrayIconState};
@@ -472,9 +474,10 @@ async fn clean_locally(
     transcription: &str,
     language: Option<&str>,
     transcription_took: Duration,
+    context: &CapturedContext,
 ) -> ProcessedTranscription {
     let report = cleanup
-        .clean_dictation(settings, transcription, language)
+        .clean_dictation(settings, transcription, language, context)
         .await;
     debug!(
         "Dictation stages: transcription {} ms, context read {}, cleanup {} ms ({})",
@@ -559,6 +562,79 @@ pub(crate) async fn process_transcription_output(
         post_process_failed,
         cleanup_error: None,
     }
+}
+
+/// The text to paste for a dictation. `text` is the cleaned text, or the
+/// transcript when nothing cleaned it; `spoken` is the transcript. It goes
+/// through the output rules, then the user's hook, and last is joined to
+/// what is before the cursor in `context`.
+async fn output_text(
+    app: &AppHandle,
+    text: &str,
+    spoken: &str,
+    rules: &Rules<'_>,
+    context: Option<&DictationContext>,
+) -> String {
+    let rewritten = output_rules::rewrite(text, spoken, rules);
+    let hooked = crate::transcription_hook::apply(app, rewritten).await;
+    rules.join(&hooked, context)
+}
+
+/// One call into the paste machinery.
+#[derive(Debug, PartialEq, Eq)]
+enum PasteStep {
+    /// Paste the text and, once it has landed, press the key.
+    Paste {
+        text: String,
+        then_press: Option<OutputKey>,
+    },
+    Press(OutputKey),
+}
+
+/// Groups a dictation's actions into paste steps. A key right after a paste
+/// travels with it: only the paste knows when its text has landed (it waits
+/// for the app to read the clipboard, or the delay of the legacy path), which
+/// is how the auto-submit setting sends its key too.
+fn paste_steps(actions: Vec<OutputAction>) -> Vec<PasteStep> {
+    let mut steps = Vec::new();
+    let mut actions = actions.into_iter().peekable();
+    while let Some(action) = actions.next() {
+        steps.push(match action {
+            OutputAction::Paste(text) => {
+                let then_press = match actions.peek() {
+                    Some(OutputAction::PressKey(key)) => Some(*key),
+                    _ => None,
+                };
+                if then_press.is_some() {
+                    actions.next();
+                }
+                PasteStep::Paste { text, then_press }
+            }
+            OutputAction::PressKey(key) => PasteStep::Press(key),
+        });
+    }
+    steps
+}
+
+/// Runs a dictation's actions in the focused app, in order. Call from a
+/// worker thread, like [`utils::paste`]. Stops at the first step that fails
+/// or is blocked: a key pressed after a paste that did not land would act on
+/// whatever was there before.
+fn run_output_actions(
+    actions: Vec<OutputAction>,
+    app: &AppHandle,
+) -> Result<utils::PasteOutcome, String> {
+    for step in paste_steps(actions) {
+        match step {
+            PasteStep::Paste { text, then_press } => {
+                if utils::paste(text, then_press, app.clone())? == utils::PasteOutcome::Blocked {
+                    return Ok(utils::PasteOutcome::Blocked);
+                }
+            }
+            PasteStep::Press(key) => utils::press_key(key, app)?,
+        }
+    }
+    Ok(utils::PasteOutcome::Pasted)
 }
 
 impl ShortcutAction for TranscribeAction {
@@ -724,13 +800,12 @@ impl ShortcutAction for TranscribeAction {
         if recording_error.is_none() {
             // Dynamically register the cancel shortcut in a separate task to avoid deadlock
             shortcut::register_cancel_shortcut(app);
-            // Load the cleanup model and read where the text is going while
+            // Read where the text is going and load the cleanup model while
             // the user speaks. The post-processing shortcut uses the
-            // provider instead.
-            if !self.post_process {
-                if let Some(cleanup) = app.try_state::<Arc<CleanupManager>>() {
-                    cleanup.on_recording_start();
-                }
+            // provider instead of the model, but its text is joined to the
+            // field all the same.
+            if let Some(cleanup) = app.try_state::<Arc<CleanupManager>>() {
+                cleanup.on_recording_start(!self.post_process);
             }
         } else {
             // Starting failed (for example due to blocked microphone permissions).
@@ -891,14 +966,40 @@ impl ShortcutAction for TranscribeAction {
                             // when it is enabled and downloaded; the second
                             // shortcut keeps the provider of the settings.
                             let settings = get_settings(&ah);
-                            let cleanup = ah
+                            let cleanup_manager = ah
                                 .try_state::<Arc<CleanupManager>>()
-                                .map(|cleanup| Arc::clone(&cleanup))
-                                .filter(|_| !post_process);
+                                .map(|cleanup| Arc::clone(&cleanup));
+                            // Where the text goes, read when the recording
+                            // started: for the cleanup and for the join.
+                            let captured = cleanup_manager
+                                .as_ref()
+                                .map(|cleanup| cleanup.take_context(&settings))
+                                .unwrap_or_default();
+                            let language_code = language
+                                .as_ref()
+                                .and_then(|decision| decision.language.clone());
+                            // The rules with one right answer run in code,
+                            // around the cleanup. Voice commands come first:
+                            // they are steps to run, not words to clean, and
+                            // a model shown one tends to obey or drop it.
+                            let rules = Rules::new(
+                                &settings,
+                                captured.context.as_ref(),
+                                language_code.as_deref(),
+                            );
+                            let output_rules::Dictated {
+                                text: spoken,
+                                press_enter,
+                            } = output_rules::dictated(
+                                &transcription,
+                                settings.voice_press_enter,
+                                &rules,
+                            );
+                            let cleanup = cleanup_manager.filter(|_| !post_process);
                             // Only say "processing" when a model will be asked.
-                            let will_clean = cleanup.as_ref().is_some_and(|cleanup| {
-                                cleanup.will_clean(&settings, &transcription)
-                            });
+                            let will_clean = cleanup
+                                .as_ref()
+                                .is_some_and(|cleanup| cleanup.will_clean(&settings, &spoken));
                             if post_process || will_clean {
                                 if use_streaming_overlay {
                                     tm.emit_stream_working(StreamWorkKind::Polishing);
@@ -906,28 +1007,22 @@ impl ShortcutAction for TranscribeAction {
                                     show_processing_overlay(&ah);
                                 }
                             }
-                            let language_code = language
-                                .as_ref()
-                                .and_then(|decision| decision.language.clone());
                             let processing = async {
                                 match &cleanup {
                                     Some(cleanup) => {
                                         clean_locally(
                                             cleanup,
                                             &settings,
-                                            &transcription,
+                                            &spoken,
                                             language_code.as_deref(),
                                             transcription_took,
+                                            &captured,
                                         )
                                         .await
                                     }
                                     None => {
-                                        process_transcription_output(
-                                            &ah,
-                                            &transcription,
-                                            post_process,
-                                        )
-                                        .await
+                                        process_transcription_output(&ah, &spoken, post_process)
+                                            .await
                                     }
                                 }
                             };
@@ -951,12 +1046,10 @@ impl ShortcutAction for TranscribeAction {
 
                             // Count it towards the home screen's totals. The
                             // audio is 16 kHz, so 16 samples are a millisecond.
-                            let final_text = processed
-                                .post_processed_text
-                                .as_deref()
-                                .unwrap_or(&transcription);
+                            let counted_text =
+                                processed.post_processed_text.as_deref().unwrap_or(&spoken);
                             if let Err(err) = hm.record_dictation(
-                                final_text.split_whitespace().count(),
+                                counted_text.split_whitespace().count(),
                                 (sample_count / 16) as u64,
                             ) {
                                 error!("Failed to record dictation stats: {}", err);
@@ -976,17 +1069,16 @@ impl ShortcutAction for TranscribeAction {
                                 }
                             }
 
-                            // The user's hook only changes what gets pasted;
-                            // history above keeps the text as produced.
-                            let Some(final_text) = complete_unless_cancelled(
-                                crate::transcription_hook::apply(
+                            // The rest of the rules, and the user's hook.
+                            // They only change what gets pasted; history
+                            // above keeps the text as produced.
+                            let Some(text) = complete_unless_cancelled(
+                                output_text(
                                     &ah,
-                                    // Shortcuts have one right answer, so
-                                    // code expands them, after the cleanup.
-                                    crate::text_shortcuts::expand(
-                                        &processed.final_text,
-                                        &settings.text_shortcuts,
-                                    ),
+                                    &processed.final_text,
+                                    &spoken,
+                                    &rules,
+                                    captured.context.as_ref(),
                                 ),
                                 || rm.was_cancelled_since(cancel_generation),
                             )
@@ -997,8 +1089,15 @@ impl ShortcutAction for TranscribeAction {
                                 set_tray_state(&ah, TrayIconState::Idle);
                                 return;
                             };
+                            // What will happen, never the text itself.
+                            debug!(
+                                "Dictation output: {} chars to paste{}",
+                                text.chars().count(),
+                                if press_enter { ", then Enter" } else { "" }
+                            );
+                            let actions = output_rules::compose(text, press_enter);
 
-                            if final_text.is_empty() {
+                            if actions.is_empty() {
                                 finish_without_text(&ah, input_silent, sample_count, stop_time);
                             } else {
                                 let ah_clone = ah.clone();
@@ -1028,7 +1127,7 @@ impl ShortcutAction for TranscribeAction {
                                         let owns_ui =
                                             || RECORDING_SESSION.load(Ordering::SeqCst) == session;
                                         let (outcome, notice) =
-                                            match utils::paste(final_text, ah_clone.clone()) {
+                                            match run_output_actions(actions, &ah_clone) {
                                                 Ok(utils::PasteOutcome::Pasted) => {
                                                     debug!(
                                                         "Text pasted successfully in {:?}",
@@ -1172,6 +1271,78 @@ impl ShortcutAction for TranscribeAction {
     }
 }
 
+/// Pastes the most recent dictation again, where the cursor is now. Its text
+/// goes through the output rules once more, so it meets the new field the
+/// way a dictation would. A "press enter" it ended with is taken off and not
+/// pressed again: sending a message twice is not what pasting again asks for.
+fn paste_last_transcript(app: &AppHandle) {
+    if app.state::<Arc<AudioRecordingManager>>().is_recording() {
+        debug!("Not pasting the last transcript while recording");
+        return;
+    }
+    let app = app.clone();
+    // Off the main thread: paste sleeps between steps and needs it free.
+    let spawned = std::thread::Builder::new()
+        .name("paste-last".into())
+        .spawn(move || {
+            let entry = match app
+                .state::<Arc<HistoryManager>>()
+                .get_latest_completed_entry()
+            {
+                Ok(Some(entry)) => entry,
+                Ok(None) => return debug!("No dictation in history to paste again"),
+                Err(e) => return error!("Failed to read the last dictation: {e}"),
+            };
+            let settings = get_settings(&app);
+            let context = settings
+                .cleanup_use_context
+                .then(|| crate::context::capture(&app))
+                .flatten();
+            let rules = Rules::new(&settings, context.as_ref(), entry.language.as_deref());
+            let spoken = output_rules::dictated(
+                crate::tray::last_transcript_text(&entry),
+                settings.voice_press_enter,
+                &rules,
+            )
+            .text;
+            let text = tauri::async_runtime::block_on(output_text(
+                &app,
+                &spoken,
+                &spoken,
+                &rules,
+                context.as_ref(),
+            ));
+            let notice = match run_output_actions(output_rules::compose(text, false), &app) {
+                Ok(utils::PasteOutcome::Pasted) => return debug!("Pasted the last transcript"),
+                Ok(utils::PasteOutcome::Blocked) => NoticeCode::PasteBlockedElevated,
+                Err(e) => {
+                    error!("Failed to paste the last transcript: {e}");
+                    NoticeCode::PasteFailed
+                }
+            };
+            notices::raise(&app, Notice::new(notice, NoticeSource::Dictation));
+        });
+    if let Err(e) = spawned {
+        error!("Failed to start the paste thread: {e:?}");
+    }
+}
+
+// Paste Last Transcript Action
+struct PasteLastAction;
+
+impl ShortcutAction for PasteLastAction {
+    fn start(&self, _app: &AppHandle, _binding_id: &str, _shortcut_str: &str) {
+        // Nothing on press: see `stop`.
+    }
+
+    /// On release, so the paste keystroke Cotorra sends is not typed while
+    /// the shortcut's own keys are still going down, and a held shortcut
+    /// pastes once however long it is held.
+    fn stop(&self, app: &AppHandle, _binding_id: &str, _shortcut_str: &str) {
+        paste_last_transcript(app);
+    }
+}
+
 // Cancel Action
 struct CancelAction;
 
@@ -1226,6 +1397,10 @@ pub static ACTION_MAP: Lazy<HashMap<String, Arc<dyn ShortcutAction>>> = Lazy::ne
         Arc::new(CancelAction) as Arc<dyn ShortcutAction>,
     );
     map.insert(
+        "paste_last_transcript".to_string(),
+        Arc::new(PasteLastAction) as Arc<dyn ShortcutAction>,
+    );
+    map.insert(
         "test".to_string(),
         Arc::new(TestAction) as Arc<dyn ShortcutAction>,
     );
@@ -1236,9 +1411,10 @@ pub static ACTION_MAP: Lazy<HashMap<String, Arc<dyn ShortcutAction>>> = Lazy::ne
 mod tests {
     use super::{
         complete_unless_cancelled, is_blank_transcription, non_blank_post_processed_text,
-        post_process_transcription, should_use_streaming_overlay, strip_invisible_chars,
-        strip_think_block, PostProcessOutcome,
+        paste_steps, post_process_transcription, should_use_streaming_overlay,
+        strip_invisible_chars, strip_think_block, PasteStep, PostProcessOutcome,
     };
+    use crate::output_rules::{compose, OutputAction, OutputKey};
     use crate::settings::{get_default_settings, AppSettings, OverlayStyle};
     use std::future;
     use std::io::{Read, Write};
@@ -1416,6 +1592,49 @@ mod tests {
         assert_eq!(
             strip_think_block("<think>never closed"),
             "<think>never closed"
+        );
+    }
+
+    #[test]
+    fn a_key_after_a_paste_travels_with_it() {
+        assert_eq!(
+            paste_steps(compose("Hola.".to_string(), true)),
+            vec![PasteStep::Paste {
+                text: "Hola.".to_string(),
+                then_press: Some(OutputKey::Enter),
+            }]
+        );
+        assert_eq!(
+            paste_steps(compose("Hola.".to_string(), false)),
+            vec![PasteStep::Paste {
+                text: "Hola.".to_string(),
+                then_press: None,
+            }]
+        );
+        // The dictation was nothing but the command.
+        assert_eq!(
+            paste_steps(compose(String::new(), true)),
+            vec![PasteStep::Press(OutputKey::Enter)]
+        );
+        // Each key goes with the paste before it, and only one per paste.
+        assert_eq!(
+            paste_steps(vec![
+                OutputAction::Paste("a".to_string()),
+                OutputAction::Paste("b".to_string()),
+                OutputAction::PressKey(OutputKey::Enter),
+                OutputAction::PressKey(OutputKey::Enter),
+            ]),
+            vec![
+                PasteStep::Paste {
+                    text: "a".to_string(),
+                    then_press: None,
+                },
+                PasteStep::Paste {
+                    text: "b".to_string(),
+                    then_press: Some(OutputKey::Enter),
+                },
+                PasteStep::Press(OutputKey::Enter),
+            ]
         );
     }
 

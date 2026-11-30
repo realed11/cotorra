@@ -349,6 +349,10 @@
           "transcribe_with_post_process": {
             "name": "Post-Processing Hotkey",
             "description": "Optional: A dedicated hotkey that always applies AI post-processing to your transcription."
+          },
+          "paste_last_transcript": {
+            "name": "Paste Last Transcript Shortcut",
+            "description": "The keyboard shortcut to paste your most recent dictation again, where the cursor is now."
           }
         },
         "errors": {
@@ -574,6 +578,10 @@
           "superEnter": "Super+Enter",
           "ctrlEnter": "Ctrl+Enter"
         }
+      },
+      "voicePressEnter": {
+        "label": "Press Enter by Voice",
+        "description": "End a dictation with \"press enter\" or \"pulsa enter\" and Cotorra presses Enter once the text is pasted. The phrase itself is not written."
       },
       "translateToEnglish": {
         "label": "Translate to English",
@@ -1073,7 +1081,20 @@
       "help": "Write it exactly as it should appear. Cotorra will spell it that way when it hears it.",
       "placeholder": "The term, as you want it written",
       "cancel": "Cancel",
-      "confirm": "Add term"
+      "confirm": "Add term",
+      "tabs": {
+        "term": "Term",
+        "correction": "Correction"
+      },
+      "correction": {
+        "title": "Add a correction",
+        "help": "Fix what Cotorra keeps getting wrong: say what it writes and what it should write instead.",
+        "wrong": "Cotorra writes",
+        "right": "It should write",
+        "wrongPlaceholder": "The wrong text",
+        "rightPlaceholder": "The right text",
+        "confirm": "Add correction"
+      }
     }
   },
   "cleanup": {
@@ -1084,7 +1105,7 @@
     },
     "context": {
       "label": "Use the App's Context",
-      "description": "Lets the model know which app you are dictating into and the text before the cursor, so it matches the tone and the capitalisation. Password fields are never read."
+      "description": "Lets Cotorra know which app you are dictating into and the text before the cursor, so the tone, the spacing and the capitalisation fit. Password fields are never read."
     },
     "model": {
       "title": "Model",

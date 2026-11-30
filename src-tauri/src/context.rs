@@ -44,6 +44,9 @@ pub struct DictationContext {
     /// dictation will replace.
     pub text_before_cursor: Option<String>,
     pub selected_text: Option<String>,
+    /// Nothing comes before the cursor: it sits at the very start of the
+    /// field, or the field shows only its placeholder.
+    pub at_field_start: bool,
     /// The focused field hides its text (a password field); nothing was read
     /// from it.
     pub secure_field: bool,
@@ -68,6 +71,7 @@ pub fn capture(app: &AppHandle) -> Option<DictationContext> {
         window_title: focus.window_title,
         text_before_cursor: focus.text_before_cursor,
         selected_text: focus.selected_text,
+        at_field_start: focus.at_field_start,
         secure_field: focus.secure_field,
     })
 }
@@ -77,6 +81,7 @@ struct Focus {
     window_title: Option<String>,
     text_before_cursor: Option<String>,
     selected_text: Option<String>,
+    at_field_start: bool,
     secure_field: bool,
 }
 
@@ -105,11 +110,39 @@ fn read_focus(pid: i32) -> Focus {
         return focus;
     }
 
+    // Some apps (Superhuman is one) put the placeholder in the value. Read
+    // as text before the cursor, "Write a message" would make the dictation
+    // continue it: a leading space and a lowercase first letter.
+    let placeholder = string_attribute(&field, "AXPlaceholderValue");
+    if placeholder.as_deref().is_some_and(|text| !text.is_empty())
+        && is_placeholder(
+            placeholder.as_deref(),
+            string_attribute(&field, "AXValue").as_deref(),
+        )
+    {
+        focus.at_field_start = true;
+        return focus;
+    }
+
     focus.selected_text = string_attribute(&field, "AXSelectedText")
         .filter(|text| !text.is_empty())
         .map(|text| text.chars().take(SELECTION_CHARS).collect());
-    focus.text_before_cursor = text_before_cursor(&field).filter(|text| !text.is_empty());
+    match text_before_cursor(&field) {
+        Before::Text(text) => focus.text_before_cursor = Some(text),
+        Before::Start => focus.at_field_start = true,
+        Before::Unknown => {}
+    }
     focus
+}
+
+/// Whether a field whose value is `value` shows nothing but its placeholder.
+fn is_placeholder(placeholder: Option<&str>, value: Option<&str>) -> bool {
+    match (placeholder, value) {
+        (Some(placeholder), Some(value)) => {
+            !placeholder.trim().is_empty() && placeholder.trim() == value.trim()
+        }
+        _ => false,
+    }
 }
 
 fn copy_attribute(element: &AXUIElement, name: &'static str) -> Option<CFRetained<CFType>> {
@@ -157,17 +190,31 @@ fn selected_range(field: &AXUIElement) -> Option<CFRange> {
     (read && range.location >= 0 && range.length >= 0).then_some(range)
 }
 
-fn text_before_cursor(field: &AXUIElement) -> Option<String> {
-    let selection = selected_range(field)?;
+/// What a field says about the text before its cursor.
+enum Before {
+    /// The field does not say where its cursor is, or would not give the text.
+    Unknown,
+    /// The cursor is at the very start.
+    Start,
+    Text(String),
+}
+
+fn text_before_cursor(field: &AXUIElement) -> Before {
+    let Some(selection) = selected_range(field) else {
+        return Before::Unknown;
+    };
     if selection.location == 0 {
-        return None;
+        return Before::Start;
     }
     let start = (selection.location - BEFORE_UNITS).max(0);
     let before = CFRange {
         location: start,
         length: selection.location - start,
     };
-    string_for_range(field, before).or_else(|| whole_value_range(field, before))
+    match string_for_range(field, before).or_else(|| whole_value_range(field, before)) {
+        Some(text) if !text.is_empty() => Before::Text(text),
+        _ => Before::Unknown,
+    }
 }
 
 /// Asks the field for one range of its text, which costs the same however
@@ -229,10 +276,17 @@ fn utf16_range(text: &str, start: isize, length: isize) -> String {
 pub fn continuation(before: &str) -> Option<&str> {
     let line = before.rsplit(['\n', '\r']).next()?.trim();
     let last = line.chars().next_back()?;
-    if matches!(last, '.' | '!' | '?' | '…' | '。' | '！' | '？') {
+    if ends_sentence(last) {
         return None;
     }
     Some(line)
+}
+
+/// Whether `c` closes a sentence. The cleanup prompt and the join rules in
+/// `output_rules::join` both go by this, so they agree on when a dictation
+/// opens a sentence of its own.
+pub fn ends_sentence(c: char) -> bool {
+    matches!(c, '.' | '!' | '?' | '…' | '。' | '！' | '？')
 }
 
 #[cfg(test)]
@@ -268,6 +322,21 @@ mod tests {
     }
 
     #[test]
+    fn a_value_equal_to_the_placeholder_is_an_empty_field() {
+        assert!(is_placeholder(
+            Some("Write a message"),
+            Some("Write a message")
+        ));
+        assert!(is_placeholder(Some("Say hello"), Some("Say hello\n")));
+        assert!(!is_placeholder(Some("Write a message"), Some("Hola")));
+        assert!(!is_placeholder(Some("Write a message"), Some("")));
+        assert!(!is_placeholder(Some("Write a message"), None));
+        assert!(!is_placeholder(None, Some("Hola")));
+        // An empty placeholder says nothing about an empty value.
+        assert!(!is_placeholder(Some(""), Some("")));
+    }
+
+    #[test]
     fn utf16_ranges_are_clamped_and_count_surrogates() {
         assert_eq!(utf16_range("hola mundo", 5, 5), "mundo");
         assert_eq!(utf16_range("hola", 2, 100), "la");
@@ -284,6 +353,7 @@ mod tests {
         assert_eq!(focus.window_title, None);
         assert_eq!(focus.text_before_cursor, None);
         assert_eq!(focus.selected_text, None);
+        assert!(!focus.at_field_start);
         assert!(!focus.secure_field);
     }
 }

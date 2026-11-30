@@ -42,13 +42,13 @@ pub fn sanitize(shortcuts: Vec<TextShortcut>) -> Vec<TextShortcut> {
 }
 
 /// A run of letters and digits, with where it sits in the text.
-struct Word {
-    start: usize,
-    end: usize,
-    lower: String,
+pub(crate) struct Word {
+    pub start: usize,
+    pub end: usize,
+    pub lower: String,
 }
 
-fn words(text: &str) -> Vec<Word> {
+pub(crate) fn words(text: &str) -> Vec<Word> {
     let mut found = Vec::new();
     let mut start = None;
     for (index, ch) in text.char_indices() {

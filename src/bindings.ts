@@ -596,6 +596,29 @@ async changeTextShortcutsSetting(shortcuts: TextShortcut[]) : Promise<Result<nul
 }
 },
 /**
+ * Replaces the dictionary's corrections, tidied (see
+ * `output_rules::corrections::sanitize`).
+ */
+async changeDictionaryCorrectionsSetting(corrections: DictionaryCorrection[]) : Promise<Result<null, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("change_dictionary_corrections_setting", { corrections }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Whether a dictation that ends with "press enter" presses the key.
+ */
+async changeVoicePressEnterSetting(enabled: boolean) : Promise<Result<null, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("change_voice_press_enter_setting", { enabled }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
  * Writes an uncaught frontend error to the app log, where a blank window
  * would otherwise leave no trace.
  */
@@ -1288,7 +1311,16 @@ cleanup_use_context?: boolean; cleanup_tones?: CleanupTones;
 /**
  * Phrases the user says that stand for a longer text.
  */
-text_shortcuts?: TextShortcut[] }
+text_shortcuts?: TextShortcut[]; 
+/**
+ * Texts Cotorra gets wrong and what to write instead. `custom_words`
+ * holds the dictionary's plain terms.
+ */
+dictionary_corrections?: DictionaryCorrection[]; 
+/**
+ * Press Enter when a dictation ends with "press enter" / "pulsa enter".
+ */
+voice_press_enter?: boolean }
 export type AudioDevice = { index: string; name: string; is_default: boolean }
 export type AutoSubmitKey = "enter" | "ctrl_enter" | "cmd_enter"
 export type AutoUnavailableReason = 
@@ -1383,6 +1415,15 @@ speaking_ms: number;
  * there is none yet today, up to yesterday.
  */
 streak_days: number }
+export type DictionaryCorrection = { 
+/**
+ * What Cotorra writes.
+ */
+wrong: string; 
+/**
+ * What it should write.
+ */
+right: string }
 export type GpuDeviceOption = { id: string; name: string; total_vram_mb: number }
 export type HistoryEntry = { id: number; file_name: string; timestamp: number; saved: boolean; title: string; transcription_text: string; post_processed_text: string | null; post_process_prompt: string | null; post_process_requested: boolean; 
 /**

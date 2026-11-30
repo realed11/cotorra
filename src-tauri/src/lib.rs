@@ -22,6 +22,7 @@ mod llm_client;
 mod managers;
 mod memory;
 mod notices;
+mod output_rules;
 mod overlay;
 mod paste_tx;
 pub mod portable;
@@ -792,6 +793,8 @@ pub fn run(cli_args: CliArgs) {
             show_main_window_command,
             commands::cancel_operation,
             commands::change_text_shortcuts_setting,
+            commands::change_dictionary_corrections_setting,
+            commands::change_voice_press_enter_setting,
             commands::report_frontend_error,
             commands::is_portable,
             commands::is_update_checks_locked,
