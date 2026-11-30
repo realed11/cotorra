@@ -981,7 +981,7 @@
     "transcriptionFailedTitle": "Error de transcripción",
     "noTextFieldTitle": "No había ningún campo de texto seleccionado",
     "noTextField": "Lo hemos copiado: pégalo con ⌘V.",
-    "wordLearnedTitle": "Añadido al diccionario: {{detail}}",
+    "wordLearnedTitle": "Añadido al vocabulario: {{detail}}",
     "dictationCancelledTitle": "Dictado cancelado. ¿Ha sido sin querer?",
     "microphoneChangedTitle": "Usando {{detail}}",
     "microphoneChanged": "Cotorra usará este micrófono para dictar"
@@ -1027,13 +1027,20 @@
   },
   "shell": {
     "nav": {
-      "home": "Inicio",
-      "dictionary": "Diccionario",
+      "home": "Resumen",
+      "dictionary": "Vocabulario",
       "settings": "Ajustes",
-      "style": "Estilo",
-      "shortcuts": "Atajos"
+      "style": "Tono",
+      "shortcuts": "Atajos de texto",
+      "dictations": "Dictados",
+      "models": "Modelos",
+      "input": "Micrófono y tecla"
     },
-    "close": "Cerrar"
+    "close": "Cerrar",
+    "groups": {
+      "voice": "Tu voz",
+      "mac": "Este Mac"
+    }
   },
   "home": {
     "hero": {
@@ -1051,18 +1058,15 @@
     },
     "stats": {
       "words": "Palabras dictadas",
-      "wordsUnit": "palabras",
       "saved": "Tiempo ahorrado",
       "hours": "h",
       "minutes": "min",
-      "streak": "Racha",
-      "days_one": "día",
-      "days_other": "días",
       "speed": "Velocidad media",
-      "wpm": "ppm"
+      "wpm": "ppm",
+      "wordsUnit": "palabras"
     },
     "history": {
-      "title": "Historial",
+      "title": "Últimos dictados",
       "search": "Busca en tus dictados",
       "today": "Hoy",
       "yesterday": "Ayer",
@@ -1076,7 +1080,8 @@
       "retry": "Volver a transcribir",
       "cancelled": "Cancelado. Haz clic para recuperarlo",
       "recovering": "Recuperando…",
-      "recoverFailed": "No se ha podido recuperar el dictado"
+      "recoverFailed": "No se ha podido recuperar el dictado",
+      "all": "Ver todos"
     },
     "cleanup": {
       "title": "Falta un paso: la limpieza con IA",
@@ -1087,7 +1092,7 @@
     }
   },
   "dictionary": {
-    "title": "Diccionario",
+    "title": "Vocabulario",
     "subtitle": "Enseña a Cotorra las palabras que te importan: nombres, productos, jerga.",
     "search_one": "{{count}} término",
     "search_other": "{{count}} términos",
@@ -1129,14 +1134,14 @@
     },
     "learn": {
       "label": "Aprender palabras de mis correcciones",
-      "description": "Si corriges un nombre o un término justo después de dictar, Cotorra lo añade a tu diccionario. Nunca en terminales ni editores de código, y solo si puede usar el contexto de la app."
+      "description": "Si corriges un nombre o un término justo después de dictar, Cotorra lo añade a tu vocabulario. Nunca en terminales ni editores de código, y solo si puede usar el contexto de la app."
     },
     "model": {
       "title": "Modelo",
       "recommended": "Recomendado para este Mac",
       "options": {
-        "gemma-4-e2b": "La limpieza más cuidada. Usa tu diccionario y da formato a las listas dictadas.",
-        "spokenly-cleanup-1": "Más ligero y rápido. No usa tu diccionario ni da formato a las listas."
+        "gemma-4-e2b": "La limpieza más cuidada. Usa tu vocabulario y da formato a las listas dictadas.",
+        "spokenly-cleanup-1": "Más ligero y rápido. No usa tu vocabulario ni da formato a las listas."
       },
       "notDownloaded": "Descarga el modelo seleccionado para empezar a limpiar los dictados.",
       "download": "Descargar",
@@ -1150,7 +1155,7 @@
     }
   },
   "style": {
-    "title": "Estilo",
+    "title": "Tono",
     "subtitle": "Elige cómo escribe Cotorra según dónde dictes. El tono solo cambia mayúsculas y puntuación; las palabras siguen siendo las tuyas.",
     "needsCleanup": "El estilo lo aplica la limpieza con IA. Actívala y descarga un modelo para usarlo.",
     "openCleanup": "Abrir ajustes de limpieza",
@@ -1200,7 +1205,7 @@
     }
   },
   "shortcuts": {
-    "title": "Atajos",
+    "title": "Atajos de texto",
     "subtitle": "Di una frase corta y Cotorra escribe el texto largo: tu correo, una dirección, una respuesta que envías a menudo.",
     "search_one": "{{count}} atajo",
     "search_other": "{{count}} atajos",
@@ -1216,5 +1221,9 @@
       "cancel": "Cancelar",
       "confirm": "Añadir atajo"
     }
+  },
+  "dictations": {
+    "title": "Dictados",
+    "subtitle": "Todo lo que has dictado. Se guarda solo en este Mac."
   }
 }

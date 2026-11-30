@@ -780,8 +780,10 @@ fn default_auto_submit() -> bool {
     false
 }
 
+// The summary and the Dictations page are this history, so it keeps far more
+// than the handful of recordings Handy kept for debugging.
 fn default_history_limit() -> usize {
-    5
+    200
 }
 
 fn default_recording_retention_period() -> RecordingRetentionPeriod {

@@ -15,9 +15,15 @@ import {
 
 interface UpdateCheckerProps {
   className?: string;
+  /** Show nothing while there is nothing to say: no "check for updates"
+   *  link, only a check in progress, its answer, or an update. */
+  quiet?: boolean;
 }
 
-const UpdateChecker: React.FC<UpdateCheckerProps> = ({ className = "" }) => {
+const UpdateChecker: React.FC<UpdateCheckerProps> = ({
+  className = "",
+  quiet = false,
+}) => {
   const { t } = useTranslation();
   // Update checking state
   const [isChecking, setIsChecking] = useState(false);
@@ -241,37 +247,41 @@ const UpdateChecker: React.FC<UpdateCheckerProps> = ({ className = "" }) => {
           </div>
         </div>
       )}
-      <div className={`flex items-center gap-3 ${className}`}>
-        {isUpdateClickable ? (
-          <button
-            onClick={getUpdateStatusAction()}
-            disabled={isUpdateDisabled}
-            className={`transition-colors disabled:opacity-50 tabular-nums ${
-              updateAvailable
-                ? "text-logo-primary hover:text-logo-primary font-medium"
-                : "text-ink-2 hover:text-text"
-            }`}
-          >
-            {getUpdateStatusText()}
-          </button>
-        ) : (
-          <span className="text-ink-2 tabular-nums">
-            {getUpdateStatusText()}
-          </span>
-        )}
+      {(!quiet ||
+        (updateChecksEnabled &&
+          (isInstalling || isChecking || showUpToDate || updateAvailable))) && (
+        <div className={`flex items-center gap-3 ${className}`}>
+          {isUpdateClickable ? (
+            <button
+              onClick={getUpdateStatusAction()}
+              disabled={isUpdateDisabled}
+              className={`transition-colors disabled:opacity-50 tabular-nums ${
+                updateAvailable
+                  ? "text-logo-primary hover:text-logo-primary font-medium"
+                  : "text-ink-2 hover:text-text"
+              }`}
+            >
+              {getUpdateStatusText()}
+            </button>
+          ) : (
+            <span className="text-ink-2 tabular-nums">
+              {getUpdateStatusText()}
+            </span>
+          )}
 
-        {isInstalling && downloadProgress > 0 && downloadProgress < 100 && (
-          <ProgressBar
-            progress={[
-              {
-                id: "update",
-                percentage: downloadProgress,
-              },
-            ]}
-            size="large"
-          />
-        )}
-      </div>
+          {isInstalling && downloadProgress > 0 && downloadProgress < 100 && (
+            <ProgressBar
+              progress={[
+                {
+                  id: "update",
+                  percentage: downloadProgress,
+                },
+              ]}
+              size="large"
+            />
+          )}
+        </div>
+      )}
     </>
   );
 };

@@ -1,3 +1,4 @@
+import { PageHeader } from "../shell/Page";
 import {
   Briefcase01Icon,
   CheckmarkCircle02Icon,
@@ -58,97 +59,93 @@ export const Style: React.FC<StyleProps> = ({ onOpenCleanupSettings }) => {
   };
 
   return (
-    <div className="flex flex-col gap-6">
-      <header>
-        <h1 className="text-[22px] font-semibold tracking-tight">
-          {t("style.title")}
-        </h1>
-        <p className="mt-1 text-[14.5px] text-ink-2">{t("style.subtitle")}</p>
-      </header>
+    <>
+      <PageHeader title={t("style.title")} subtitle={t("style.subtitle")} />
+      <div className="flex flex-col gap-6">
+        {!ready && (
+          <div className="flex items-center justify-between gap-4 rounded-[14px] bg-warning-wash px-4 py-3 text-[13.5px]">
+            <span>{t("style.needsCleanup")}</span>
+            <button
+              type="button"
+              className="shrink-0 rounded-full bg-background px-3.5 py-1.5 text-[13px] font-medium transition-transform duration-150 active:scale-[0.97]"
+              onClick={onOpenCleanupSettings}
+            >
+              {t("style.openCleanup")}
+            </button>
+          </div>
+        )}
 
-      {!ready && (
-        <div className="flex items-center justify-between gap-4 rounded-[14px] bg-warning-wash px-4 py-3 text-[13.5px]">
-          <span>{t("style.needsCleanup")}</span>
-          <button
-            type="button"
-            className="shrink-0 rounded-full bg-background px-3.5 py-1.5 text-[13px] font-medium transition-transform duration-150 active:scale-[0.97]"
-            onClick={onOpenCleanupSettings}
-          >
-            {t("style.openCleanup")}
-          </button>
+        <div
+          role="tablist"
+          className="flex w-fit gap-1 rounded-full bg-field p-1"
+        >
+          {CATEGORIES.map(({ id, icon }) => (
+            <button
+              key={id}
+              type="button"
+              role="tab"
+              aria-selected={category === id}
+              className={`flex items-center gap-1.5 rounded-full px-3.5 py-[6px] text-[13.5px] font-medium transition-[background-color,color,box-shadow,transform] duration-150 active:scale-[0.98] ${
+                category === id
+                  ? "bg-card text-mint-ink shadow-[0_0_0_1px_var(--color-line)]"
+                  : "text-ink-2 hover:text-text"
+              }`}
+              onClick={() => setCategory(id)}
+            >
+              <Icon icon={icon} size={16} />
+              {t(`style.categories.${id}.name`)}
+            </button>
+          ))}
         </div>
-      )}
 
-      <div
-        role="tablist"
-        className="flex w-fit gap-1 rounded-full bg-field p-1"
-      >
-        {CATEGORIES.map(({ id, icon }) => (
-          <button
-            key={id}
-            type="button"
-            role="tab"
-            aria-selected={category === id}
-            className={`flex items-center gap-1.5 rounded-full px-3.5 py-[6px] text-[13.5px] font-medium transition-[background-color,color,box-shadow,transform] duration-150 active:scale-[0.98] ${
-              category === id
-                ? "bg-card text-mint-ink shadow-soft"
-                : "text-ink-2 hover:text-text"
-            }`}
-            onClick={() => setCategory(id)}
-          >
-            <Icon icon={icon} size={16} />
-            {t(`style.categories.${id}.name`)}
-          </button>
-        ))}
+        <section className="flex flex-col gap-3">
+          <div>
+            <h2 className="text-[16px] font-semibold">
+              {t(`style.categories.${category}.heading`)}
+            </h2>
+            <p className="mt-0.5 text-[13.5px] text-ink-2">
+              {t(`style.categories.${category}.apps`)}
+            </p>
+          </div>
+
+          <div role="radiogroup" className="grid grid-cols-2 gap-2.5">
+            {TONES.map((tone) => {
+              const selected = tones[category] === tone;
+              return (
+                <button
+                  key={tone}
+                  type="button"
+                  role="radio"
+                  aria-checked={selected}
+                  className={`relative rounded-[16px] px-4 py-3.5 text-start transition-[background-color,box-shadow,transform] duration-150 active:scale-[0.99] ${
+                    selected
+                      ? "bg-mint shadow-[0_0_0_1.5px_var(--color-primary)]"
+                      : "shadow-[0_0_0_1px_var(--color-line)] hover:shadow-[0_0_0_1.5px_var(--color-line-strong)]"
+                  }`}
+                  onClick={() => choose(tone)}
+                >
+                  <div className="text-[14.5px] font-medium">
+                    {t(`style.tones.${tone}.name`)}
+                  </div>
+                  <div className="mt-0.5 text-[13px] text-ink-2">
+                    {t(`style.tones.${tone}.description`)}
+                  </div>
+                  <div className="mt-3 rounded-[10px] bg-field px-3 py-2 text-[13.5px] leading-[1.4]">
+                    {t(`style.tones.${tone}.example`)}
+                  </div>
+                  {selected && (
+                    <Icon
+                      icon={CheckmarkCircle02Icon}
+                      size={19}
+                      className="absolute end-3.5 top-3.5 text-primary"
+                    />
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        </section>
       </div>
-
-      <section className="flex flex-col gap-3">
-        <div>
-          <h2 className="text-[16px] font-semibold">
-            {t(`style.categories.${category}.heading`)}
-          </h2>
-          <p className="mt-0.5 text-[13.5px] text-ink-2">
-            {t(`style.categories.${category}.apps`)}
-          </p>
-        </div>
-
-        <div role="radiogroup" className="grid grid-cols-2 gap-2.5">
-          {TONES.map((tone) => {
-            const selected = tones[category] === tone;
-            return (
-              <button
-                key={tone}
-                type="button"
-                role="radio"
-                aria-checked={selected}
-                className={`relative rounded-[16px] px-4 py-3.5 text-start transition-[background-color,box-shadow,transform] duration-150 active:scale-[0.99] ${
-                  selected
-                    ? "bg-mint shadow-[0_0_0_1.5px_var(--color-primary)]"
-                    : "bg-card shadow-soft hover:shadow-[0_0_0_1.5px_var(--color-line-strong),0_4px_14px_rgb(16_40_30/0.06)]"
-                }`}
-                onClick={() => choose(tone)}
-              >
-                <div className="text-[14.5px] font-medium">
-                  {t(`style.tones.${tone}.name`)}
-                </div>
-                <div className="mt-0.5 text-[13px] text-ink-2">
-                  {t(`style.tones.${tone}.description`)}
-                </div>
-                <div className="mt-3 rounded-[10px] bg-field px-3 py-2 text-[13.5px] leading-[1.4]">
-                  {t(`style.tones.${tone}.example`)}
-                </div>
-                {selected && (
-                  <Icon
-                    icon={CheckmarkCircle02Icon}
-                    size={19}
-                    className="absolute end-3.5 top-3.5 text-primary"
-                  />
-                )}
-              </button>
-            );
-          })}
-        </div>
-      </section>
-    </div>
+    </>
   );
 };
