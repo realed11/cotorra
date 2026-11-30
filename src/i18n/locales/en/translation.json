@@ -380,11 +380,13 @@
         "title": "Shortcut Behavior",
         "description": "Choose how the transcribe shortcut starts and stops recording.",
         "options": {
-          "holdOrToggle": "Auto",
+          "holdOrDoubleTap": "Hold or double-tap",
+          "holdOrToggle": "Hold or tap",
           "pushToTalk": "Hold",
           "toggle": "Toggle"
         },
         "descriptions": {
+          "hold_or_double_tap": "Hold to dictate, or double-tap to keep dictating hands-free",
           "hold_or_toggle": "Hold to record or tap to toggle",
           "push_to_talk": "Records while you hold the shortcut",
           "toggle": "Tap the shortcut to start recording, tap again to stop"
