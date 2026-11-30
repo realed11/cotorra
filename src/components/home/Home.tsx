@@ -21,6 +21,7 @@ import { commands, events } from "@/bindings";
 import type { DictationStats, HistoryEntry } from "@/bindings";
 import { useSettings } from "../../hooks/useSettings";
 import { bindingKeys } from "../../lib/utils/keyboard";
+import { CleanupSetup } from "./CleanupSetup";
 
 const PAGE_SIZE = 60;
 
@@ -213,6 +214,8 @@ export const Home: React.FC = () => {
         </span>
         {t("home.hero.after")}
       </h1>
+
+      <CleanupSetup />
 
       <section className="grid grid-cols-4 gap-6 rounded-[16px] border border-line px-7 py-5">
         <Stat label={t("home.stats.words")}>

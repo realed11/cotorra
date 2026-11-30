@@ -1050,6 +1050,13 @@
       "play": "Play the recording",
       "stop": "Stop",
       "retry": "Transcribe again"
+    },
+    "cleanup": {
+      "title": "One step left: the AI cleanup",
+      "body": "Until then Cotorra pastes exactly what it hears. Download the model ({{size}}) and it will drop fillers, punctuate and apply your spoken corrections. Everything stays on your Mac.",
+      "download": "Download",
+      "cancel": "Cancel ({{percent}}%)",
+      "failed": "The model could not be downloaded"
     }
   },
   "dictionary": {

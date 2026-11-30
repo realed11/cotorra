@@ -19,7 +19,7 @@ import { BYTES_PER_MB, formatModelSize } from "@/lib/utils/format";
 type ProgressByModel = Partial<Record<CleanupModelId, CleanupDownloadProgress>>;
 
 /** The cleanup models and their download progress, kept current by events. */
-const useCleanupModels = () => {
+export const useCleanupModels = () => {
   const [models, setModels] = useState<CleanupModelInfo[]>([]);
   const [progress, setProgress] = useState<ProgressByModel>({});
 

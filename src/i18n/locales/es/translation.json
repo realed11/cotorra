@@ -1050,6 +1050,13 @@
       "play": "Reproducir la grabación",
       "stop": "Parar",
       "retry": "Volver a transcribir"
+    },
+    "cleanup": {
+      "title": "Falta un paso: la limpieza con IA",
+      "body": "Hasta entonces Cotorra pega tal cual lo que oye. Descarga el modelo ({{size}}) y quitará muletillas, puntuará y aplicará las correcciones que digas en voz alta. Todo se queda en tu Mac.",
+      "download": "Descargar",
+      "cancel": "Cancelar ({{percent}} %)",
+      "failed": "No se ha podido descargar el modelo"
     }
   },
   "dictionary": {
