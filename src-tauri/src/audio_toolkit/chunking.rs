@@ -582,7 +582,7 @@ fn is_unspaced(c: char) -> bool {
 /// chunk that ends on one was cut in the middle of a sentence, whatever stop
 /// the model wrote after it. Words that can close a sentence in another
 /// sense are left out ("sobre", "para", "to", "in").
-const NEVER_LAST: &[&str] = &[
+pub(crate) const NEVER_LAST: &[&str] = &[
     "el", "la", "los", "las", "un", "una", "unos", "unas", "de", "del", "al", "a", "en", "con",
     "por", "sin", "desde", "hasta", "hacia", "y", "e", "o", "u", "pero", "porque", "ni", "sino",
     "aunque", "que", "mi", "tu", "su", "mis", "tus", "sus", "muy", "tan", "the", "an", "of", "and",

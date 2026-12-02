@@ -13,14 +13,17 @@
 //! calls for the model:
 //!
 //! - a hesitation sound or a filler set off by commas ("es que, bueno, no sé");
+//!   not "pues" on its own, which the model keeps ("Vale, pues apúntalo");
 //! - a correction ("el martes, no, perdón, el miércoles");
 //! - a word said twice in a row ("el el coche"), other than for emphasis;
-//! - a spoken list, a run of number words or a symbol said by name ("arroba");
+//! - a spoken list ("Primero, ..."; not "la segunda copia"), a run of number
+//!   words or a symbol said by name ("arroba");
 //! - a sentence that opens with a discourse word and no comma ("So I talked
 //!   to them"), which the rules leave alone;
 //! - punctuation the speech model left unfinished: no final stop, a question
-//!   without its mark, a lower-case letter after a stop, an ellipsis, a long
-//!   stretch without a comma;
+//!   without its mark, a lower-case letter after a stop, a stop after a word
+//!   no sentence ends on ("porque las."), an ellipsis, a long stretch
+//!   without a comma;
 //! - a question word that may be missing its accent: one after a verb that
 //!   asks ("investiga como lo hacen");
 //! - a tone to write in, a term of the dictionary or a name on screen that
@@ -38,13 +41,15 @@ use crate::settings::CleanupTone;
 /// Sounds and words that are never part of the sentence. Those that open a
 /// sentence are gone by the time this looks (`fillers::strip_openers`).
 pub(super) const HESITATIONS: &[&str] = &[
-    "eh", "em", "ehm", "mm", "mmm", "um", "uh", "uhm", "er", "erm", "hmm", "pues",
+    "eh", "em", "ehm", "mm", "mmm", "um", "uh", "uhm", "er", "erm", "hmm",
 ];
 
 /// Fillers only when commas set them off: "es que, bueno, no sé". On their
-/// own they are words ("el vino estaba bueno").
+/// own they are words ("el vino estaba bueno"), and the model keeps them
+/// ("Vale, pues apúntalo").
 pub(super) const SET_OFF_FILLERS: &[&str] = &[
     "bueno",
+    "pues",
     "o sea",
     "a ver",
     "en plan",
@@ -81,7 +86,9 @@ pub(super) const CORRECTIONS: &[&str] = &[
     "wait",
 ];
 
-/// How the items of a spoken list open.
+/// How the items of a spoken list open, where a sentence or a clause
+/// starts: "Primero, ...", "y por último ...". Elsewhere they are plain
+/// words ("la segunda copia").
 const LIST_OPENERS: &[&str] = &[
     "primero",
     "primera",
@@ -243,6 +250,12 @@ const ASKING_VERBS: &[&str] = &[
     "decidir",
 ];
 
+/// How many words may lie between a verb that asks and the question word
+/// it governs: "averigua en la documentación como se configura". Further
+/// on, the word belongs to something else ("busca el resto de casos donde
+/// pueda pasar").
+const ASKING_REACH: usize = 3;
+
 /// The question words of [`ES_QUESTION_WORDS`] as they read without the
 /// accent. "que" is left out: it is in every other sentence.
 const ES_BARE_QUESTION_WORDS: &[&str] = &[
@@ -258,7 +271,7 @@ const EN_QUESTION_WORDS: &[&str] = &[
 
 /// From this many words on, a text without a single comma or stop inside was
 /// not punctuated by the speech model.
-const UNPUNCTUATED_WORDS: usize = 18;
+const UNPUNCTUATED_WORDS: usize = 25;
 
 /// A word of the text, folded for comparing, and where it is.
 struct Word {
@@ -321,25 +334,48 @@ fn ends_sentence(between: &str) -> bool {
     between.contains(['.', '?', '!', '\n'])
 }
 
-/// Whether something in `text` is the model's to mend. `text` has been
+/// What sends a piece to the model. The log names it, never the text.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Sign {
+    Tone,
+    Language,
+    ContinuesASentence,
+    TermSpeltOtherwise,
+    Ellipsis,
+    NoFinalStop,
+    Unpunctuated,
+    LowerCaseAfterAStop,
+    CutSentence,
+    BareOpener,
+    NumberedList,
+    QuestionWithoutMark,
+    MissingAccent,
+    Hesitation,
+    Correction,
+    SpokenList,
+    SpokenSymbol,
+    Filler,
+    RepeatedWord,
+    Figure,
+}
+
+/// What in `text` is the model's to mend, if anything. `text` has been
 /// through [`crate::output_rules::cleaned`] already.
-fn calls_for_the_model(text: &str) -> bool {
+fn sign_in(text: &str) -> Option<Sign> {
     let trimmed = text.trim();
     let words = words(trimmed);
-    let Some(last) = words.last() else {
-        return false;
-    };
+    let last = words.last()?;
     if trimmed.contains('…') || trimmed.contains("..") {
-        return true;
+        return Some(Sign::Ellipsis);
     }
     // The speech model closes what it took for a sentence.
     let tail = &trimmed[last.end..];
     if !tail.contains(['.', '?', '!']) {
-        return true;
+        return Some(Sign::NoFinalStop);
     }
     let inside = &trimmed[..last.end];
     if words.len() >= UNPUNCTUATED_WORDS && !inside.contains([',', ';', ':', '.', '?', '!']) {
-        return true;
+        return Some(Sign::Unpunctuated);
     }
 
     let gap_before = |i: usize| match i {
@@ -351,74 +387,100 @@ fn calls_for_the_model(text: &str) -> bool {
         None => tail,
     };
 
+    // Whether word `i` starts a sentence or a clause, an "and" aside.
+    let starts_clause = |i: usize| {
+        let starts =
+            |i: usize| i == 0 || gap_before(i).contains(['.', '?', '!', '\n', ',', ':', ';']);
+        starts(i)
+            || (["y", "and", "then", "luego"].contains(&words[i - 1].folded.as_str())
+                && starts(i - 1))
+    };
+
     let mut number_run = 0;
-    let mut asked = false;
+    // Where the last verb that asks was, in this sentence.
+    let mut asked: Option<usize> = None;
     for (i, word) in words.iter().enumerate() {
         let opens_sentence = i == 0 || ends_sentence(gap_before(i));
         if opens_sentence {
-            asked = false;
+            asked = None;
         }
         // "Investiga en internet como lo hacen": the accent is missing.
         let written = &trimmed[word.start..word.end];
-        if asked && ES_BARE_QUESTION_WORDS.contains(&written.to_lowercase().as_str()) {
-            return true;
+        let within_reach = asked.is_some_and(|verb| i - verb <= ASKING_REACH + 1);
+        if within_reach && ES_BARE_QUESTION_WORDS.contains(&written.to_lowercase().as_str()) {
+            return Some(Sign::MissingAccent);
         }
-        asked |= ASKING_VERBS.contains(&word.folded.as_str()) || written.eq_ignore_ascii_case("sé");
+        if ASKING_VERBS.contains(&word.folded.as_str()) || written.eq_ignore_ascii_case("sé") {
+            asked = Some(i);
+        }
         if opens_sentence {
             // A lower-case start after a stop is a sentence the speech model
-            // cut in two; the very first letter is settled by the caller.
+            // cut in two. After a question it only lacks its capital, and
+            // the very first letter is settled by the caller.
             let lowered = trimmed[word.start..]
                 .chars()
                 .next()
                 .is_some_and(char::is_lowercase);
-            if lowered && i > 0 {
-                return true;
+            if lowered && i > 0 && !follows_a_mark(gap_before(i)) {
+                return Some(Sign::LowerCaseAfterAStop);
             }
             if BARE_OPENERS.contains(&word.folded.as_str()) {
-                return true;
+                return Some(Sign::BareOpener);
             }
             // "One, migrate the database. Two, ...": a list said by number.
             let numbered = NUMBER_WORDS.contains(&word.folded.as_str())
                 && gap_after(i).starts_with([',', ':']);
             if numbered {
-                return true;
+                return Some(Sign::NumberedList);
             }
         }
         if asks_without_mark(trimmed, &words, i, opens_sentence) {
-            return true;
+            return Some(Sign::QuestionWithoutMark);
         }
         if HESITATIONS.contains(&word.folded.as_str()) {
-            return true;
+            return Some(Sign::Hesitation);
         }
-        if phrase_at(&words, i, CORRECTIONS).is_some()
-            || phrase_at(&words, i, LIST_OPENERS).is_some()
-            || phrase_at(&words, i, SPOKEN_SYMBOLS).is_some()
+        if phrase_at(&words, i, CORRECTIONS).is_some() {
+            return Some(Sign::Correction);
+        }
+        if phrase_at(&words, i, LIST_OPENERS).is_some() && starts_clause(i) {
+            return Some(Sign::SpokenList);
+        }
+        // "porque las. Transcripciones": no sentence ends on such a word.
+        let closed = gap_after(i).starts_with('.');
+        if closed
+            && crate::audio_toolkit::chunking::NEVER_LAST.contains(&written.to_lowercase().as_str())
         {
-            return true;
+            return Some(Sign::CutSentence);
+        }
+        if phrase_at(&words, i, SPOKEN_SYMBOLS).is_some() {
+            return Some(Sign::SpokenSymbol);
         }
         if let Some(len) = phrase_at(&words, i, SET_OFF_FILLERS) {
             let before = gap_before(i);
             let set_off_before = is_comma(before) || (opens_sentence && word.folded == "no");
             if set_off_before && is_comma(gap_after(i + len - 1)) {
-                return true;
+                return Some(Sign::Filler);
             }
         }
         if let Some(next) = words.get(i + 1) {
-            let again = next.folded == word.folded && !ends_sentence(gap_after(i));
+            // As written: "sí, si quieres" is two words.
+            let same = trimmed[next.start..next.end].to_lowercase() == written.to_lowercase();
+            let again = same && !ends_sentence(gap_after(i));
             if again && !EMPHASIS.contains(&word.folded.as_str()) {
-                return true;
+                return Some(Sign::RepeatedWord);
             }
         }
         if NUMBER_WORDS.contains(&word.folded.as_str()) {
             number_run += 1;
             if number_run >= 2 {
-                return true;
+                return Some(Sign::Figure);
             }
         } else {
             number_run = 0;
         }
     }
-    false
+    None
 }
 
 /// Whether word `i` is a question word in a sentence written without a
@@ -438,39 +500,54 @@ fn asks_without_mark(text: &str, words: &[Word], i: usize, opens_sentence: bool)
     !rest[end..].starts_with('?')
 }
 
-/// `text` with its first letter in upper case, as the model writes it: the
-/// speech model starts a recording in lower case when it sounds like the
-/// middle of a sentence. A word with capitals of its own ("iPhone") is left.
+/// Whether `gap`, what lies between two words, is the end of a question or
+/// an exclamation and nothing else: "? ", "! ¿".
+fn follows_a_mark(gap: &str) -> bool {
+    let rest = gap.trim_start_matches(['?', '!']);
+    rest.len() < gap.len() && rest.trim_end_matches(['¿', '¡']).chars().all(|c| c == ' ')
+}
+
+/// `text` with a capital where a sentence starts in lower case: the first
+/// letter, which the speech model leaves small when a recording sounds like
+/// the middle of a sentence, and one after a question or an exclamation
+/// ("¿qué tal? esto es una prueba."). A word with capitals of its own
+/// ("iPhone") is left.
 fn capitalised(text: String) -> String {
-    let Some((at, first)) = text.char_indices().find(|(_, c)| c.is_alphanumeric()) else {
-        return text;
-    };
-    let rest_of_word = text[at + first.len_utf8()..]
-        .chars()
-        .take_while(|c| c.is_alphanumeric());
-    if !first.is_lowercase() || rest_of_word.into_iter().any(char::is_uppercase) {
-        return text;
-    }
+    let words = words(&text);
     let mut out = String::with_capacity(text.len());
-    out.push_str(&text[..at]);
-    out.extend(first.to_uppercase());
-    out.push_str(&text[at + first.len_utf8()..]);
+    let mut at = 0;
+    for (i, word) in words.iter().enumerate() {
+        let starts = i == 0 || follows_a_mark(&text[words[i - 1].end..word.start]);
+        let written = &text[word.start..word.end];
+        let mut letters = written.chars();
+        let Some(first) = letters.next() else {
+            continue;
+        };
+        if !starts || !first.is_lowercase() || letters.any(char::is_uppercase) {
+            continue;
+        }
+        out.push_str(&text[at..word.start]);
+        out.extend(first.to_uppercase());
+        at = word.start + first.len_utf8();
+    }
+    out.push_str(&text[at..]);
     out
 }
 
 /// What to write for `input` without asking the model, when nothing in it
-/// calls for one: the text with the rules every reply gets. `None` when the
-/// model should see it.
-pub fn without_model(input: &PromptInput<'_>) -> Option<String> {
+/// calls for one: the text with the rules every reply gets. Otherwise, what
+/// calls for the model.
+pub fn judged(input: &PromptInput<'_>) -> Result<String, Sign> {
     if !matches!(input.tone, None | Some(CleanupTone::None)) {
-        return None;
+        return Err(Sign::Tone);
     }
-    let language = input.language?;
-    if !["es", "en"]
-        .iter()
-        .any(|known| language == *known || language.starts_with(&format!("{known}-")))
-    {
-        return None;
+    let known = input.language.is_some_and(|language| {
+        ["es", "en"]
+            .iter()
+            .any(|known| language == *known || language.starts_with(&format!("{known}-")))
+    });
+    if !known {
+        return Err(Sign::Language);
     }
     // Carrying on a sentence already in the field, the first word's case
     // depends on what the word is, which the model judges.
@@ -479,18 +556,23 @@ pub fn without_model(input: &PromptInput<'_>) -> Option<String> {
         .and_then(|before| before.trim_end().chars().next_back())
         .is_some_and(|last| !crate::context::ends_sentence(last));
     if continues {
-        return None;
+        return Err(Sign::ContinuesASentence);
     }
     // A term the piece may hold under another spelling is the model's call.
     let mut terms = input.vocabulary.iter().chain(input.names);
     if terms.any(|term| !input.text.contains(term.as_str())) {
-        return None;
+        return Err(Sign::TermSpeltOtherwise);
     }
     let text = crate::output_rules::cleaned(input.text, input.language);
-    if calls_for_the_model(&text) {
-        return None;
+    match sign_in(&text) {
+        Some(sign) => Err(sign),
+        None => Ok(capitalised(text)),
     }
-    Some(capitalised(text))
+}
+
+/// [`judged`], for a caller that only wants the text.
+pub fn without_model(input: &PromptInput<'_>) -> Option<String> {
+    judged(input).ok()
 }
 
 #[cfg(test)]
@@ -584,7 +666,7 @@ mod tests {
             "Quedamos el martes, no, perdón, el miércoles.",
             "Quedamos el martes, digo, el miércoles por la tarde.",
             "No, no creo que sea buena idea.",
-            "Lo que pasa pues que no llegamos a tiempo.",
+            "Lo que pasa es que, bueno, no llegamos a tiempo.",
         ] {
             assert_eq!(plain(text), None, "{text}");
         }
@@ -620,7 +702,8 @@ mod tests {
             "Hola, qué tal, cómo va todo.",
             "Y luego lo quiera borrar. le va a ser difícil.",
             "No sé... igual mañana lo vemos.",
-            "esto es una frase larga que el modelo de voz no ha puntuado en ningún sitio y que sigue y sigue sin parar.",
+            "esto es una frase larga que el modelo de voz no ha puntuado en ningún sitio y que sigue y sigue sin parar hasta que ya no se entiende nada.",
+            "Empieza y sigue con ello porque las. Transcripciones siguen siendo lentas.",
         ] {
             assert_eq!(plain(text), None, "{text}");
         }
@@ -633,6 +716,40 @@ mod tests {
     }
 
     #[test]
+    fn words_that_only_look_like_a_sign_need_no_model() {
+        for text in [
+            // "pues" on its own, which the model keeps as well.
+            "Vale, pues apúntalo para que el día de lanzamiento hagamos ese cambio.",
+            // An ordinal that is not the start of a list item.
+            "Lo del monitor de producción y la segunda copia da igual.",
+            "Estoy viendo varias cosas que fallan. La primera, si pulso dos veces, no se queda bloqueado.",
+            // Two words, not one said twice.
+            "Vale, sí, si quieres, empieza ya.",
+            // A long sentence that needs no comma.
+            "No sé si quieres seguir iterando para hacerlo aún más rápido o si quieres que lo pongamos con alguna otra cosa.",
+        ] {
+            assert_eq!(plain(text).as_deref(), Some(text), "{text}");
+        }
+    }
+
+    #[test]
+    fn a_sentence_after_a_question_gets_its_capital() {
+        assert_eq!(
+            plain("Hola, ¿qué tal? esto es una prueba.").as_deref(),
+            Some("Hola, ¿qué tal? Esto es una prueba.")
+        );
+        assert_eq!(
+            plain("Vale, y eso, ¿qué tal? ¿tenemos nuevos datos?").as_deref(),
+            Some("Vale, y eso, ¿qué tal? ¿Tenemos nuevos datos?")
+        );
+        // After a stop it is a sentence cut in two, which the model mends.
+        assert_eq!(
+            plain("Y luego lo quiera borrar. le va a ser difícil."),
+            None
+        );
+    }
+
+    #[test]
     fn a_question_word_that_may_lack_its_accent_goes_to_the_model() {
         assert_eq!(
             plain("Investiga en internet como lo hacen los demás."),
@@ -642,6 +759,13 @@ mod tests {
         // Not a question word without a verb that asks before it.
         let text = "Lo hago como siempre, cuando llegue a casa.";
         assert_eq!(plain(text).as_deref(), Some(text));
+        // Nor far from one, where it belongs to something else.
+        let text = "Corrige eso y busca también el resto de casos donde pueda pasar.";
+        assert_eq!(plain(text).as_deref(), Some(text));
+        assert_eq!(
+            plain("Averigua en la documentación como se configura el servidor."),
+            None
+        );
         // Nor in the sentence after one.
         let text = "Mira esto. Funciona como antes.";
         assert_eq!(plain(text).as_deref(), Some(text));
