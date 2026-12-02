@@ -101,6 +101,19 @@ struct State {
     requests: HashMap<String, Request>,
 }
 
+impl State {
+    /// Stops and forgets every request whose key is none of `wanted`.
+    fn keep_only(&mut self, wanted: &[String]) {
+        self.requests.retain(|key, request| {
+            let keep = wanted.contains(key);
+            if !keep {
+                request.task.abort();
+            }
+            keep
+        });
+    }
+}
+
 /// One recording's pieces cleaned ahead. Made when the recording starts,
 /// used once when it ends, and closed then or when it is cancelled.
 pub struct WorkAhead {
@@ -185,13 +198,7 @@ impl WorkAhead {
             return;
         }
         let wanted: Vec<String> = inputs.iter().map(key).collect();
-        state.requests.retain(|key, request| {
-            let keep = wanted.contains(key);
-            if !keep {
-                request.task.abort();
-            }
-            keep
-        });
+        state.keep_only(&wanted);
         for (key, input) in wanted.into_iter().zip(&inputs) {
             state
                 .requests
@@ -261,6 +268,15 @@ impl WorkAhead {
             ) => None,
             outcome => Some(outcome),
         }
+    }
+
+    /// Stops every request whose prompt is none of `inputs`: once the key is
+    /// up, a piece that grew since it was sent can no longer be used, and
+    /// left running it would share the server's passes with the pieces the
+    /// dictation is waiting for.
+    pub(super) fn keep_only(&self, inputs: &[PromptInput<'_>]) {
+        let wanted: Vec<String> = inputs.iter().map(key).collect();
+        self.state().keep_only(&wanted);
     }
 
     /// Whether this piece was sent ahead, with this very prompt.

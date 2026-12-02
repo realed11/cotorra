@@ -31,6 +31,24 @@ pub const SLOTS: usize = 4;
 /// transcript of [`super::guard::MAX_TRANSCRIPT_CHARS`] and its reply.
 const CONTEXT_TOKENS: &str = "8192";
 
+/// Speculative decoding from the request's own tokens (`ngram-simple`): the
+/// two tokens just written are looked up in the prompt and the reply, and up
+/// to eight tokens that followed them are drafted. Measured on an M4 with
+/// Gemma 4 E2B, a 12 s dictation's reply (57 tokens) took 350 ms instead of
+/// 1,160 ms, and every reply was the same. Longer lookups found fewer
+/// drafts; longer drafts lost more when the model wrote something else
+/// (a raw transcript without punctuation).
+const SPECULATION: &[&str] = &[
+    "--spec-type",
+    "ngram-simple",
+    "--spec-ngram-simple-size-n",
+    "2",
+    "--spec-ngram-simple-size-m",
+    "8",
+    "--spec-draft-n-max",
+    "8",
+];
+
 /// A cold load of the largest model from a slow disk fits well inside this.
 const LOAD_TIMEOUT: Duration = Duration::from_secs(120);
 
@@ -513,6 +531,13 @@ fn spawn(launch: &Launch, generation: u64) -> Result<Running> {
         // the fixed prompt again.
         .args(["--kv-unified", "--no-cache-idle-slots"])
         .args(["--n-gpu-layers", "99"])
+        // The reply is mostly the transcript again, which is in the prompt:
+        // each step drafts the tokens that followed the last two in the
+        // prompt or the reply so far, and the model checks the whole draft in
+        // one pass. Greedy decoding keeps exactly the tokens it would have
+        // written one by one, so the text is the same, three to four times
+        // sooner on a sentence (see `SPECULATION`).
+        .args(SPECULATION)
         .args(["--jinja", "--reasoning-budget", "0"])
         .args(["--no-webui", "--no-slots", "--offline"])
         .stdin(Stdio::null())
