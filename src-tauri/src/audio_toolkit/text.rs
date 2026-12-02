@@ -22,12 +22,28 @@ fn build_match_key(word: &str) -> String {
         .collect()
 }
 
+/// How a run of words is matched to a custom word.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Matching {
+    /// Close in writing or in sound.
+    Fuzzy,
+    /// A few letters away in writing and not the term's own letters. For
+    /// the text of a speech model that was told the terms: what it still
+    /// wrote a letter off ("post hoc" for "Posthog") is the term, and what
+    /// it wrote as a plain word is that word.
+    NearMiss,
+}
+
 struct CustomWordMatchKey {
     word_index: usize,
     key: String,
 }
 
-fn build_custom_word_match_keys(word: &str, word_index: usize) -> Vec<CustomWordMatchKey> {
+fn build_custom_word_match_keys(
+    word: &str,
+    word_index: usize,
+    matching: Matching,
+) -> Vec<CustomWordMatchKey> {
     let primary_key = build_match_key(word);
     let mut keys = Vec::with_capacity(2);
 
@@ -35,7 +51,7 @@ fn build_custom_word_match_keys(word: &str, word_index: usize) -> Vec<CustomWord
     // whitespace tokenization and Soundex scoring are not suitable for CJK
     // scripts. Unicode custom words remain available to models that accept
     // them as native decode prompts; they are simply skipped by this fallback.
-    if is_supported_fuzzy_key(&primary_key) {
+    if is_supported_key(&primary_key, matching) {
         keys.push(CustomWordMatchKey {
             word_index,
             key: primary_key.clone(),
@@ -44,7 +60,7 @@ fn build_custom_word_match_keys(word: &str, word_index: usize) -> Vec<CustomWord
 
     if word.contains('&') {
         let expanded_key = build_match_key(&word.replace('&', " and "));
-        if is_supported_fuzzy_key(&expanded_key) && expanded_key != primary_key {
+        if is_supported_key(&expanded_key, matching) && expanded_key != primary_key {
             keys.push(CustomWordMatchKey {
                 word_index,
                 key: expanded_key,
@@ -57,6 +73,22 @@ fn build_custom_word_match_keys(word: &str, word_index: usize) -> Vec<CustomWord
 
 fn is_supported_fuzzy_key(key: &str) -> bool {
     !key.is_empty() && key.chars().all(|c| c.is_ascii_alphanumeric())
+}
+
+/// Whether `key` can be matched at all. A near miss is counted in letters
+/// alone, so it also holds for the accented letters of a script with two
+/// cases ("Cótora" for "Córtora"); where a sign is a whole word, one sign
+/// off is another word.
+fn is_supported_key(key: &str, matching: Matching) -> bool {
+    match matching {
+        Matching::Fuzzy => is_supported_fuzzy_key(key),
+        Matching::NearMiss => {
+            !key.is_empty()
+                && key
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || c.is_lowercase())
+        }
+    }
 }
 
 fn supports_soundex(key: &str) -> bool {
@@ -76,18 +108,6 @@ fn supports_soundex(key: &str) -> bool {
 ///
 /// # Returns
 /// The best matching custom word and its score, if any match was found
-/// How a run of words is matched to a custom word.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Matching {
-    /// Close in writing or in sound.
-    Fuzzy,
-    /// A few letters away in writing and not the term's own letters. For
-    /// the text of a speech model that was told the terms: what it still
-    /// wrote a letter off ("post hoc" for "Posthog") is the term, and what
-    /// it wrote as a plain word is that word.
-    NearMiss,
-}
-
 fn find_best_match<'a>(
     candidate: &str,
     custom_words: &'a [String],
@@ -95,7 +115,17 @@ fn find_best_match<'a>(
     threshold: f64,
     matching: Matching,
 ) -> Option<(&'a String, f64)> {
-    if !is_supported_fuzzy_key(candidate) || candidate.chars().count() > 50 {
+    if !is_supported_key(candidate, matching) || candidate.chars().count() > 50 {
+        return None;
+    }
+    // A term's own letters are not a near miss of it, nor of another term
+    // a letter away: told the terms, the speech model wrote this one
+    // ("posthog" beside "PostDog"), or the plain word ("handy" for "Handy").
+    if matching == Matching::NearMiss
+        && custom_word_match_keys
+            .iter()
+            .any(|key| key.key == candidate)
+    {
         return None;
     }
 
@@ -122,12 +152,6 @@ fn find_best_match<'a>(
         } else {
             1.0
         };
-
-        // The term's own letters are not a near miss: told the term, the
-        // speech model wrote the plain word ("handy" for "Handy").
-        if matching == Matching::NearMiss && levenshtein_dist == 0 {
-            continue;
-        }
 
         // Soundex is an English/ASCII phonetic algorithm. Numeric terms can
         // still use edit distance, but must not receive a phonetic boost.
@@ -170,7 +194,7 @@ pub fn custom_words_in(
     let fuzzy_keys: Vec<CustomWordMatchKey> = custom_words
         .iter()
         .enumerate()
-        .flat_map(|(index, word)| build_custom_word_match_keys(word, index))
+        .flat_map(|(index, word)| build_custom_word_match_keys(word, index, Matching::Fuzzy))
         .collect();
     // The fuzzy keys are ASCII only; a term in another script still matches
     // when it is said exactly.
@@ -280,7 +304,7 @@ fn correct_custom_words(
     let custom_word_match_keys: Vec<CustomWordMatchKey> = custom_words
         .iter()
         .enumerate()
-        .flat_map(|(index, word)| build_custom_word_match_keys(word, index))
+        .flat_map(|(index, word)| build_custom_word_match_keys(word, index, matching))
         .collect();
 
     let words: Vec<&str> = text.split_whitespace().collect();
@@ -320,13 +344,15 @@ fn correct_custom_words(
                 // "a Posthog" is one letter from "Posthog", and so is
                 // "signed up a" from "SignedUp": the words around a run
                 // that is already as near are not part of the term.
-                if holds_a_nearer_run(
-                    ngram_words,
-                    &ngram,
-                    replacement,
-                    &custom_word_match_keys,
-                    custom_words,
-                ) {
+                if n > 1
+                    && holds_a_nearer_run(
+                        ngram_words,
+                        &ngram,
+                        replacement,
+                        &custom_word_match_keys,
+                        custom_words,
+                    )
+                {
                     continue;
                 }
                 let is_better = best_match
@@ -739,6 +765,28 @@ mod tests {
         ] {
             assert_eq!(apply_custom_words_near_misses(text, &terms, 0.18), text);
         }
+    }
+
+    #[test]
+    fn a_term_written_right_is_not_a_near_miss_of_another() {
+        let terms = terms(&["Posthog", "PostDog"]);
+        for text in ["lo miro en posthog ahora", "lo miro en Postdog ahora"] {
+            assert_eq!(apply_custom_words_near_misses(text, &terms, 0.18), text);
+        }
+    }
+
+    #[test]
+    fn a_near_miss_counts_accented_letters_and_no_other_script() {
+        let terms = terms(&["Córtora", "東京スカイツリー"]);
+        assert_eq!(
+            apply_custom_words_near_misses("abro Cótora y cortora ahora", &terms, 0.18),
+            "abro Córtora y Córtora ahora"
+        );
+        let other_script = "東京スカイツリ一 に行く";
+        assert_eq!(
+            apply_custom_words_near_misses(other_script, &terms, 0.18),
+            other_script
+        );
     }
 
     #[test]
