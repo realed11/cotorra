@@ -572,14 +572,25 @@ fn paste_steps(actions: Vec<OutputAction>) -> Vec<PasteStep> {
 /// worker thread, like [`utils::paste`]. Stops at the first step that fails,
 /// is blocked or found no text field: a key pressed after a paste that did
 /// not land would act on whatever was there before.
+///
+/// `on_sent` runs once, when the first paste is on its way into the app. That
+/// is when the speaker sees the text; this returns later, after the clipboard
+/// is back.
 pub(crate) fn run_output_actions(
     actions: Vec<OutputAction>,
     app: &AppHandle,
+    on_sent: impl FnOnce(),
 ) -> Result<utils::PasteOutcome, String> {
+    let mut on_sent = Some(on_sent);
+    let mut sent = || {
+        if let Some(on_sent) = on_sent.take() {
+            on_sent()
+        }
+    };
     for step in paste_steps(actions) {
         match step {
             PasteStep::Paste { text, then_press } => {
-                let outcome = utils::paste(text, then_press, app.clone())?;
+                let outcome = utils::paste(text, then_press, app.clone(), &mut sent)?;
                 if outcome != utils::PasteOutcome::Pasted {
                     return Ok(outcome);
                 }
@@ -1006,27 +1017,42 @@ impl ShortcutAction for TranscribeAction {
 
                             // Count it towards the home screen's totals. The
                             // audio is 16 kHz, so 16 samples are a millisecond.
-                            let counted_text =
-                                processed.post_processed_text.as_deref().unwrap_or(&spoken);
-                            if let Err(err) = hm.record_dictation(
-                                counted_text.split_whitespace().count(),
-                                (sample_count / 16) as u64,
-                            ) {
-                                error!("Failed to record dictation stats: {}", err);
-                            }
-
-                            // Save to history if WAV was saved
-                            if wav_saved {
-                                if let Err(err) = hm.save_entry(
-                                    file_name,
-                                    transcription,
-                                    post_process,
-                                    processed.post_processed_text.clone(),
-                                    processed.post_process_prompt.clone(),
-                                    language,
-                                ) {
-                                    error!("Failed to save history entry: {}", err);
+                            let counted_words = processed
+                                .post_processed_text
+                                .as_deref()
+                                .unwrap_or(&spoken)
+                                .split_whitespace()
+                                .count();
+                            let post_processed_text = processed.post_processed_text.clone();
+                            let post_process_prompt = processed.post_process_prompt.clone();
+                            let hm_for_history = Arc::clone(&hm);
+                            // On its own thread: the database writes wait for
+                            // the disk, and the paste must not wait for them.
+                            let history = move || {
+                                if let Err(err) = hm_for_history
+                                    .record_dictation(counted_words, (sample_count / 16) as u64)
+                                {
+                                    error!("Failed to record dictation stats: {}", err);
                                 }
+                                // Save to history if WAV was saved
+                                if wav_saved {
+                                    if let Err(err) = hm_for_history.save_entry(
+                                        file_name,
+                                        transcription,
+                                        post_process,
+                                        post_processed_text,
+                                        post_process_prompt,
+                                        language,
+                                    ) {
+                                        error!("Failed to save history entry: {}", err);
+                                    }
+                                }
+                            };
+                            if let Err(e) = std::thread::Builder::new()
+                                .name("history".into())
+                                .spawn(history)
+                            {
+                                error!("Failed to start the history thread: {:?}", e);
                             }
 
                             // The rest of the rules, and the user's hook.
@@ -1086,8 +1112,25 @@ impl ShortcutAction for TranscribeAction {
                                         // UI while this paste ran.
                                         let owns_ui =
                                             || RECORDING_SESSION.load(Ordering::SeqCst) == session;
+                                        // With nothing to tell the speaker, the
+                                        // indicator goes as soon as the text is in
+                                        // the app, not once the clipboard is back.
+                                        let nothing_to_say =
+                                            !post_process_failed && cleanup_error.is_none();
+                                        let hidden_early = std::cell::Cell::new(false);
+                                        let on_sent = || {
+                                            debug!(
+                                                "Paste keys sent {:?} after the release, {:?} into the paste",
+                                                stop_time.elapsed(),
+                                                paste_time.elapsed()
+                                            );
+                                            if nothing_to_say && owns_ui() {
+                                                utils::hide_recording_overlay(&ah_clone);
+                                                hidden_early.set(true);
+                                            }
+                                        };
                                         let (outcome, notice) =
-                                            match run_output_actions(actions, &ah_clone) {
+                                            match run_output_actions(actions, &ah_clone, on_sent) {
                                                 Ok(utils::PasteOutcome::Pasted) => {
                                                     debug!(
                                                         "Text pasted successfully in {:?}",
@@ -1140,7 +1183,9 @@ impl ShortcutAction for TranscribeAction {
                                                 notices::raise(&ah_clone, notice)
                                             }
                                             (true, None) => {
-                                                utils::hide_recording_overlay(&ah_clone)
+                                                if !hidden_early.get() {
+                                                    utils::hide_recording_overlay(&ah_clone)
+                                                }
                                             }
                                             (false, Some(notice)) => {
                                                 notices::raise_without_overlay(&ah_clone, notice)
@@ -1287,7 +1332,8 @@ fn paste_last_transcript(app: &AppHandle) {
                 &rules,
                 context.as_ref(),
             ));
-            let notice = match run_output_actions(output_rules::compose(text, false), &app) {
+            let actions = output_rules::compose(text, false);
+            let notice = match run_output_actions(actions, &app, || {}) {
                 Ok(utils::PasteOutcome::Pasted) => return debug!("Pasted the last transcript"),
                 Ok(utils::PasteOutcome::Copied) => NoticeCode::NoTextField,
                 Err(e) => {

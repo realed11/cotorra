@@ -527,7 +527,7 @@
       },
       "modelUnload": {
         "title": "Unload Model",
-        "description": "Automatically free GPU/CPU memory when the model hasn't been used for the specified time",
+        "description": "Free the memory once the models have gone unused for this long. While your Mac is short of memory, they are freed after 5 minutes.",
         "options": {
           "never": "Never",
           "immediately": "Immediately",

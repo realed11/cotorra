@@ -19,6 +19,7 @@ mod languages;
 mod learning;
 mod llm_client;
 mod managers;
+mod memory;
 mod mic_monitor;
 mod notices;
 mod output_rules;

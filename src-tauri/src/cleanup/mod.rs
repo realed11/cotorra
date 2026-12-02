@@ -737,9 +737,17 @@ impl CleanupManager {
         let models_dir = crate::portable::app_data_dir(app)
             .map_err(|e| anyhow!("Failed to get app data dir: {e}"))?
             .join(MODELS_DIR);
+        // The cleanup model stays loaded as long as the speech model does.
+        let settings_app = app.clone();
+        let server = LlamaServer::with_idle_limit(move || {
+            get_settings(&settings_app)
+                .model_unload_timeout
+                .idle_limit(crate::memory::is_tight())
+                .map(|limit| limit.max(server::IDLE_TIMEOUT))
+        })?;
         Ok(Self {
             app: app.clone(),
-            server: LlamaServer::new()?,
+            server,
             models_dir,
             downloads: Mutex::new(HashMap::new()),
             context: Arc::new(Mutex::new(ContextSlot::default())),

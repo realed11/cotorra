@@ -215,7 +215,7 @@ fn deliver(app: &AppHandle, recovered: Recovered) {
         context,
     ));
     let actions = output_rules::compose(text, recovered.press_enter);
-    let notice = match run_output_actions(actions, app) {
+    let notice = match run_output_actions(actions, app, || {}) {
         Ok(utils::PasteOutcome::Pasted) => None,
         Ok(utils::PasteOutcome::Copied) => Some(NoticeCode::NoTextField),
         Err(e) => {

@@ -3,9 +3,9 @@
 //! llama.cpp runs as a sidecar, not inside the app: the app already links
 //! transcribe-cpp's own ggml, and two copies in one binary clash. The server
 //! is started on demand, listens on loopback behind a random key, serves
-//! [`SLOTS`] requests at a time, and is stopped after [`IDLE_TIMEOUT`] without
-//! use. A server that died is noticed the next time it is needed and started
-//! again.
+//! [`SLOTS`] requests at a time, and is stopped once it has gone unused for
+//! its idle limit ([`IDLE_TIMEOUT`] unless the owner gives another). A server
+//! that died is noticed the next time it is needed and started again.
 
 use super::prompt::ChatMessage;
 use anyhow::{anyhow, bail, Context, Result};
@@ -54,8 +54,15 @@ const LOAD_TIMEOUT: Duration = Duration::from_secs(120);
 
 const HEALTH_POLL: Duration = Duration::from_millis(50);
 
-/// How long an unused server keeps its model in memory.
+/// How long an unused server keeps its model in memory, at the least: one
+/// that stopped sooner could stop between a recording's start, which warms it,
+/// and the release that needs it.
 pub const IDLE_TIMEOUT: Duration = Duration::from_secs(5 * 60);
+
+/// How long the server may go unused right now; `None` is for as long as the
+/// app runs. Asked again at every check, so it follows the settings and the
+/// system's memory.
+type IdleLimit = Box<dyn Fn() -> Option<Duration> + Send + Sync>;
 
 const IDLE_CHECK: Duration = Duration::from_secs(15);
 
@@ -143,15 +150,17 @@ pub struct LlamaServer {
     running: Mutex<Option<Running>>,
     last_used: Mutex<Instant>,
     generation: AtomicU64,
-    idle_timeout: Duration,
+    idle_limit: IdleLimit,
 }
 
 impl LlamaServer {
     pub fn new() -> Result<Arc<Self>> {
-        Self::with_idle_timeout(IDLE_TIMEOUT)
+        Self::with_idle_limit(|| Some(IDLE_TIMEOUT))
     }
 
-    pub fn with_idle_timeout(idle_timeout: Duration) -> Result<Arc<Self>> {
+    pub fn with_idle_limit(
+        idle_limit: impl Fn() -> Option<Duration> + Send + Sync + 'static,
+    ) -> Result<Arc<Self>> {
         let client = reqwest::Client::builder()
             // Loopback must never go through the system's proxy.
             .no_proxy()
@@ -164,7 +173,7 @@ impl LlamaServer {
             running: Mutex::new(None),
             last_used: Mutex::new(Instant::now()),
             generation: AtomicU64::new(0),
-            idle_timeout,
+            idle_limit: Box::new(idle_limit),
         }))
     }
 
@@ -351,8 +360,11 @@ impl LlamaServer {
                 if !current {
                     return;
                 }
-                if server.idle_for() >= server.idle_timeout {
-                    debug!("llama-server unused for {:?}", server.idle_timeout);
+                let Some(limit) = (server.idle_limit)() else {
+                    continue;
+                };
+                if server.idle_for() >= limit {
+                    debug!("llama-server unused for {:?}", limit);
                     server.stop_generation(generation);
                     info!("Stopped llama-server after being idle");
                     return;
