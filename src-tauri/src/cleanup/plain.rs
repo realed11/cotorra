@@ -1,0 +1,691 @@
+//! Dictations the model would hand back as they came.
+//!
+//! A speech model that punctuates leaves little to clean in a sentence said
+//! without stumbling. On 43 real dictations (Parakeet, Spanish), Gemma 4 E2B
+//! returned 22 word for word, and what it did to the others was either one of
+//! the things listed below or a mistake of its own: a verb dropped ("Computer
+//! use usa mi navegador" lost "usa"), "5 dólares" turned into "cinco", a
+//! repeated "muy muy" flattened. It took 0.2 to 0.6 s every time, most of the
+//! wait after the key came up.
+//!
+//! So a piece is cleaned by the rules alone ([`crate::output_rules::cleaned`]:
+//! figures, the fillers that open a sentence, spoken lists) when nothing in it
+//! calls for the model:
+//!
+//! - a hesitation sound or a filler set off by commas ("es que, bueno, no sé");
+//! - a correction ("el martes, no, perdón, el miércoles");
+//! - a word said twice in a row ("el el coche"), other than for emphasis;
+//! - a spoken list, a run of number words or a symbol said by name ("arroba");
+//! - a sentence that opens with a discourse word and no comma ("So I talked
+//!   to them"), which the rules leave alone;
+//! - punctuation the speech model left unfinished: no final stop, a question
+//!   without its mark, a lower-case letter after a stop, an ellipsis, a long
+//!   stretch without a comma;
+//! - a question word that may be missing its accent: one after a verb that
+//!   asks ("investiga como lo hacen");
+//! - a tone to write in, a term of the dictionary or a name on screen that
+//!   the piece may hold under another spelling, or a sentence before the
+//!   cursor that the text carries on.
+//!
+//! Every sign errs towards asking the model: a false one costs the wait the
+//! model always cost, a missed one pastes what was said. Only Spanish and
+//! English have the word lists; any other language always goes to the model.
+
+use super::guard::fold_char;
+use super::prompt::PromptInput;
+use crate::settings::CleanupTone;
+
+/// Sounds and words that are never part of the sentence. Those that open a
+/// sentence are gone by the time this looks (`fillers::strip_openers`).
+const HESITATIONS: &[&str] = &[
+    "eh", "em", "ehm", "mm", "mmm", "um", "uh", "uhm", "er", "erm", "hmm", "pues",
+];
+
+/// Fillers only when commas set them off: "es que, bueno, no sé". On their
+/// own they are words ("el vino estaba bueno").
+const SET_OFF_FILLERS: &[&str] = &[
+    "bueno",
+    "o sea",
+    "a ver",
+    "en plan",
+    "digamos",
+    "sabes",
+    "es decir",
+    "vale",
+    "nada",
+    "este",
+    "no",
+    "like",
+    "you know",
+    "basically",
+    "well",
+    "so",
+    "right",
+    "okay",
+];
+
+/// How a speaker takes back what they just said.
+const CORRECTIONS: &[&str] = &[
+    "perdon",
+    "mejor dicho",
+    "quiero decir",
+    "rectifico",
+    "digo",
+    "espera",
+    "scratch that",
+    "no wait",
+    "or rather",
+    "i mean",
+    "sorry",
+    "actually",
+    "wait",
+];
+
+/// How the items of a spoken list open.
+const LIST_OPENERS: &[&str] = &[
+    "primero",
+    "primera",
+    "segundo",
+    "segunda",
+    "tercero",
+    "tercera",
+    "cuarto",
+    "quinto",
+    "por ultimo",
+    "en primer lugar",
+    "punto uno",
+    "first",
+    "firstly",
+    "second",
+    "secondly",
+    "third",
+    "thirdly",
+    "lastly",
+    "number one",
+    "step one",
+];
+
+/// Symbols said by name, which the model writes as the symbol.
+const SPOKEN_SYMBOLS: &[&str] = &[
+    "arroba",
+    "guion bajo",
+    "punto com",
+    "punto es",
+    "punto org",
+    "punto net",
+    "dot",
+    "slash",
+    "underscore",
+    "hashtag",
+    "at sign",
+];
+
+/// Discourse words that open a sentence as a filler even without a comma.
+/// With one they are already gone (`fillers::strip_openers`); without, only
+/// the model can tell "So I talked to them" from "So far so good".
+const BARE_OPENERS: &[&str] = &["so", "well", "bueno", "basically", "like"];
+
+/// Words said twice on purpose: "va muy muy lento".
+const EMPHASIS: &[&str] = &[
+    "muy",
+    "bastante",
+    "mucho",
+    "muchisimo",
+    "super",
+    "tan",
+    "mas",
+    "very",
+    "really",
+    "so",
+    "much",
+    "way",
+];
+
+/// Number words. Two in a row are a figure the model writes in digits
+/// ("five four three two", "dos mil veinticinco"); one stays as it was said.
+const NUMBER_WORDS: &[&str] = &[
+    "cero",
+    "uno",
+    "dos",
+    "tres",
+    "cuatro",
+    "cinco",
+    "seis",
+    "siete",
+    "ocho",
+    "nueve",
+    "diez",
+    "once",
+    "doce",
+    "trece",
+    "catorce",
+    "quince",
+    "veinte",
+    "treinta",
+    "cuarenta",
+    "cincuenta",
+    "sesenta",
+    "setenta",
+    "ochenta",
+    "noventa",
+    "cien",
+    "ciento",
+    "mil",
+    "zero",
+    "one",
+    "two",
+    "three",
+    "four",
+    "five",
+    "six",
+    "seven",
+    "eight",
+    "nine",
+    "ten",
+    "eleven",
+    "twelve",
+    "twenty",
+    "thirty",
+    "forty",
+    "fifty",
+    "sixty",
+    "seventy",
+    "eighty",
+    "ninety",
+    "hundred",
+    "thousand",
+];
+
+/// Spanish question words, with the accent a question gives them. One
+/// anywhere in a sentence without a question mark may be a question the
+/// speech model heard as a statement ("me puedes explicar cómo funciona.").
+const ES_QUESTION_WORDS: &[&str] = &[
+    "qué", "cuál", "cuáles", "cómo", "cuándo", "cuánto", "cuánta", "cuántos", "cuántas", "dónde",
+    "quién", "quiénes",
+];
+
+/// Verbs that ask for something to be found out, as said and without
+/// accents. After one, a question word needs the accent the speech model may
+/// have left out: "investiga como lo hacen" is "cómo".
+const ASKING_VERBS: &[&str] = &[
+    "investiga",
+    "investigar",
+    "averigua",
+    "averiguar",
+    "dime",
+    "decidme",
+    "explica",
+    "explicame",
+    "explicar",
+    "cuentame",
+    "sabes",
+    "sabe",
+    "saber",
+    "sabemos",
+    "pregunta",
+    "preguntale",
+    "preguntar",
+    "mira",
+    "mirar",
+    "ver",
+    "comprueba",
+    "comprobar",
+    "revisa",
+    "revisar",
+    "busca",
+    "buscar",
+    "analiza",
+    "analizar",
+    "entiendo",
+    "entender",
+    "piensa",
+    "pensar",
+    "decidir",
+];
+
+/// The question words of [`ES_QUESTION_WORDS`] as they read without the
+/// accent. "que" is left out: it is in every other sentence.
+const ES_BARE_QUESTION_WORDS: &[&str] = &[
+    "cual", "cuales", "como", "cuando", "cuanto", "cuanta", "cuantos", "cuantas", "donde", "quien",
+    "quienes",
+];
+
+/// How an English question opens.
+const EN_QUESTION_WORDS: &[&str] = &[
+    "what", "whats", "how", "why", "when", "where", "who", "which", "is", "are", "do", "does",
+    "did", "can", "could", "would", "should", "will",
+];
+
+/// From this many words on, a text without a single comma or stop inside was
+/// not punctuated by the speech model.
+const UNPUNCTUATED_WORDS: usize = 18;
+
+/// A word of the text, folded for comparing, and where it is.
+struct Word {
+    folded: String,
+    start: usize,
+    end: usize,
+}
+
+fn words(text: &str) -> Vec<Word> {
+    let mut found = Vec::new();
+    let mut start = None;
+    for (at, c) in text.char_indices() {
+        match (c.is_alphanumeric(), start) {
+            (true, None) => start = Some(at),
+            (false, Some(from)) => {
+                found.push((from, at));
+                start = None;
+            }
+            _ => {}
+        }
+    }
+    if let Some(from) = start {
+        found.push((from, text.len()));
+    }
+    found
+        .into_iter()
+        .map(|(start, end)| Word {
+            folded: text[start..end].chars().flat_map(fold_char).collect(),
+            start,
+            end,
+        })
+        .collect()
+}
+
+/// The phrase of `phrases` that starts at word `i`, as how many words it
+/// takes. The longest wins.
+fn phrase_at(words: &[Word], i: usize, phrases: &[&str]) -> Option<usize> {
+    phrases
+        .iter()
+        .filter_map(|phrase| {
+            let parts: Vec<&str> = phrase.split(' ').collect();
+            let matches = words.len() >= i + parts.len()
+                && parts
+                    .iter()
+                    .zip(&words[i..])
+                    .all(|(part, word)| word.folded == *part);
+            matches.then_some(parts.len())
+        })
+        .max()
+}
+
+/// Whether only spaces, with a comma among them, lie in `between`.
+fn is_comma(between: &str) -> bool {
+    between.contains(',') && between.chars().all(|c| c == ',' || c == ' ')
+}
+
+/// Whether a sentence ends in `between`: a stop, a question or exclamation
+/// mark, or a line break.
+fn ends_sentence(between: &str) -> bool {
+    between.contains(['.', '?', '!', '\n'])
+}
+
+/// Whether something in `text` is the model's to mend. `text` has been
+/// through [`crate::output_rules::cleaned`] already.
+fn calls_for_the_model(text: &str) -> bool {
+    let trimmed = text.trim();
+    let words = words(trimmed);
+    let Some(last) = words.last() else {
+        return false;
+    };
+    if trimmed.contains('…') || trimmed.contains("..") {
+        return true;
+    }
+    // The speech model closes what it took for a sentence.
+    let tail = &trimmed[last.end..];
+    if !tail.contains(['.', '?', '!']) {
+        return true;
+    }
+    let inside = &trimmed[..last.end];
+    if words.len() >= UNPUNCTUATED_WORDS && !inside.contains([',', ';', ':', '.', '?', '!']) {
+        return true;
+    }
+
+    let gap_before = |i: usize| match i {
+        0 => "",
+        i => &trimmed[words[i - 1].end..words[i].start],
+    };
+    let gap_after = |i: usize| match words.get(i + 1) {
+        Some(next) => &trimmed[words[i].end..next.start],
+        None => tail,
+    };
+
+    let mut number_run = 0;
+    let mut asked = false;
+    for (i, word) in words.iter().enumerate() {
+        let opens_sentence = i == 0 || ends_sentence(gap_before(i));
+        if opens_sentence {
+            asked = false;
+        }
+        // "Investiga en internet como lo hacen": the accent is missing.
+        let written = &trimmed[word.start..word.end];
+        if asked && ES_BARE_QUESTION_WORDS.contains(&written.to_lowercase().as_str()) {
+            return true;
+        }
+        asked |= ASKING_VERBS.contains(&word.folded.as_str()) || written.eq_ignore_ascii_case("sé");
+        if opens_sentence {
+            // A lower-case start after a stop is a sentence the speech model
+            // cut in two; the very first letter is settled by the caller.
+            let lowered = trimmed[word.start..]
+                .chars()
+                .next()
+                .is_some_and(char::is_lowercase);
+            if lowered && i > 0 {
+                return true;
+            }
+            if BARE_OPENERS.contains(&word.folded.as_str()) {
+                return true;
+            }
+            // "One, migrate the database. Two, ...": a list said by number.
+            let numbered = NUMBER_WORDS.contains(&word.folded.as_str())
+                && gap_after(i).starts_with([',', ':']);
+            if numbered {
+                return true;
+            }
+        }
+        if asks_without_mark(trimmed, &words, i, opens_sentence) {
+            return true;
+        }
+        if HESITATIONS.contains(&word.folded.as_str()) {
+            return true;
+        }
+        if phrase_at(&words, i, CORRECTIONS).is_some()
+            || phrase_at(&words, i, LIST_OPENERS).is_some()
+            || phrase_at(&words, i, SPOKEN_SYMBOLS).is_some()
+        {
+            return true;
+        }
+        if let Some(len) = phrase_at(&words, i, SET_OFF_FILLERS) {
+            let before = gap_before(i);
+            let set_off_before = is_comma(before) || (opens_sentence && word.folded == "no");
+            if set_off_before && is_comma(gap_after(i + len - 1)) {
+                return true;
+            }
+        }
+        if let Some(next) = words.get(i + 1) {
+            let again = next.folded == word.folded && !ends_sentence(gap_after(i));
+            if again && !EMPHASIS.contains(&word.folded.as_str()) {
+                return true;
+            }
+        }
+        if NUMBER_WORDS.contains(&word.folded.as_str()) {
+            number_run += 1;
+            if number_run >= 2 {
+                return true;
+            }
+        } else {
+            number_run = 0;
+        }
+    }
+    false
+}
+
+/// Whether word `i` is a question word in a sentence written without a
+/// question mark: the speech model heard a statement, the model may not.
+/// A Spanish one counts anywhere, by its accent; an English one where it
+/// opens the sentence.
+fn asks_without_mark(text: &str, words: &[Word], i: usize, opens_sentence: bool) -> bool {
+    let word = &words[i];
+    let written = text[word.start..word.end].to_lowercase();
+    let asks = ES_QUESTION_WORDS.contains(&written.as_str())
+        || (opens_sentence && EN_QUESTION_WORDS.contains(&word.folded.as_str()));
+    if !asks {
+        return false;
+    }
+    let rest = &text[word.end..];
+    let end = rest.find(['.', '?', '!', '\n']).unwrap_or(rest.len());
+    !rest[end..].starts_with('?')
+}
+
+/// `text` with its first letter in upper case, as the model writes it: the
+/// speech model starts a recording in lower case when it sounds like the
+/// middle of a sentence. A word with capitals of its own ("iPhone") is left.
+fn capitalised(text: String) -> String {
+    let Some((at, first)) = text.char_indices().find(|(_, c)| c.is_alphanumeric()) else {
+        return text;
+    };
+    let rest_of_word = text[at + first.len_utf8()..]
+        .chars()
+        .take_while(|c| c.is_alphanumeric());
+    if !first.is_lowercase() || rest_of_word.into_iter().any(char::is_uppercase) {
+        return text;
+    }
+    let mut out = String::with_capacity(text.len());
+    out.push_str(&text[..at]);
+    out.extend(first.to_uppercase());
+    out.push_str(&text[at + first.len_utf8()..]);
+    out
+}
+
+/// What to write for `input` without asking the model, when nothing in it
+/// calls for one: the text with the rules every reply gets. `None` when the
+/// model should see it.
+pub fn without_model(input: &PromptInput<'_>) -> Option<String> {
+    if !matches!(input.tone, None | Some(CleanupTone::None)) {
+        return None;
+    }
+    let language = input.language?;
+    if !["es", "en"]
+        .iter()
+        .any(|known| language == *known || language.starts_with(&format!("{known}-")))
+    {
+        return None;
+    }
+    // Carrying on a sentence already in the field, the first word's case
+    // depends on what the word is, which the model judges.
+    let continues = input
+        .before
+        .and_then(|before| before.trim_end().chars().next_back())
+        .is_some_and(|last| !crate::context::ends_sentence(last));
+    if continues {
+        return None;
+    }
+    // A term the piece may hold under another spelling is the model's call.
+    let mut terms = input.vocabulary.iter().chain(input.names);
+    if terms.any(|term| !input.text.contains(term.as_str())) {
+        return None;
+    }
+    let text = crate::output_rules::cleaned(input.text, input.language);
+    if calls_for_the_model(&text) {
+        return None;
+    }
+    Some(capitalised(text))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn plain(text: &str) -> Option<String> {
+        without_model(&PromptInput {
+            text,
+            language: Some("es"),
+            ..PromptInput::default()
+        })
+    }
+
+    fn plain_en(text: &str) -> Option<String> {
+        without_model(&PromptInput {
+            text,
+            language: Some("en"),
+            ..PromptInput::default()
+        })
+    }
+
+    #[test]
+    fn a_sentence_said_cleanly_needs_no_model() {
+        for text in [
+            "Mañana tengo reunión con el equipo de producto.",
+            "Vale, entonces el plan de pago de Workers, que es pagando 5 dólares al mes, ya puedo enviar correos a cualquier dirección, sean destinatarios verificados o no, ¿verdad?",
+            "Mediante el Computer use usa mi navegador y, cuando necesites, yo te hago el inicio de sesión. Y así lo haces tú todo.",
+            "El vino estaba bueno, pero la comida tardó mucho en llegar.",
+            "Hola, ¿qué tal? Esto es una prueba.",
+        ] {
+            assert_eq!(plain(text).as_deref(), Some(text), "{text}");
+        }
+        let text = "I talked to the client this morning, and they want the discount in writing.";
+        assert_eq!(plain_en(text).as_deref(), Some(text));
+    }
+
+    #[test]
+    fn emphasis_is_not_a_stutter() {
+        let text = "O sea, no van muy muy lentas, pero estoy seguro de que se pueden agilizar.";
+        // The opener goes by rule; the repeated "muy" was meant.
+        assert_eq!(
+            plain(text).as_deref(),
+            Some("No van muy muy lentas, pero estoy seguro de que se pueden agilizar.")
+        );
+        assert_eq!(plain("He visto el el coche de tu hermano."), None);
+    }
+
+    #[test]
+    fn the_rules_every_reply_gets_still_apply() {
+        assert_eq!(
+            plain("A ver, la reunión es mañana a las diez y media en la sala grande.").as_deref(),
+            Some("La reunión es mañana a las 10:30 en la sala grande.")
+        );
+        // A hesitation between commas goes by rule too.
+        assert_eq!(
+            plain("Creo que, eh, deberíamos quedar el viernes.").as_deref(),
+            Some("Creo que deberíamos quedar el viernes.")
+        );
+    }
+
+    #[test]
+    fn a_recording_that_starts_in_lower_case_gets_its_capital() {
+        assert_eq!(
+            plain("que también lo puedes mirar mañana.").as_deref(),
+            Some("Que también lo puedes mirar mañana.")
+        );
+        assert_eq!(
+            plain("iPhone es lo que quiero probar.").as_deref(),
+            Some("iPhone es lo que quiero probar.")
+        );
+        // Carrying on what is already written is the model's to case.
+        let continued = PromptInput {
+            text: "Esperar a la semana que viene.",
+            language: Some("es"),
+            before: Some("Yo creo que lo mejor es"),
+            ..PromptInput::default()
+        };
+        assert_eq!(without_model(&continued), None);
+        let after_a_stop = PromptInput {
+            before: Some("Ya está hecho. "),
+            ..continued.clone()
+        };
+        assert!(without_model(&after_a_stop).is_some());
+    }
+
+    #[test]
+    fn fillers_and_corrections_go_to_the_model() {
+        for text in [
+            "Es que, bueno, no sé si llegaremos a tiempo.",
+            "Quedamos el martes, no, perdón, el miércoles.",
+            "Quedamos el martes, digo, el miércoles por la tarde.",
+            "No, no creo que sea buena idea.",
+            "Lo que pasa pues que no llegamos a tiempo.",
+        ] {
+            assert_eq!(plain(text), None, "{text}");
+        }
+        assert_eq!(plain_en("It went up by, like, twenty percent."), None);
+        assert_eq!(plain_en("Send it Monday, I mean Tuesday."), None);
+        assert_eq!(plain_en("So I talked to the client this morning."), None);
+    }
+
+    #[test]
+    fn lists_figures_and_symbols_go_to_the_model() {
+        for text in [
+            "Tenemos tres tareas. Primero, migrar la base de datos. Segundo, actualizar la API.",
+            "El puerto es el cinco cuatro tres dos.",
+            "Escríbeme a daniel arroba ejemplo punto com.",
+        ] {
+            assert_eq!(plain(text), None, "{text}");
+        }
+        assert_eq!(plain_en("The file is auth dot test dot ts."), None);
+        assert_eq!(
+            plain_en("The plan has three steps. One, migrate the database. Two, update the API."),
+            None
+        );
+        // One number word is a count, and stays as it was said.
+        assert!(plain("Tengo tres reuniones mañana.").is_some());
+    }
+
+    #[test]
+    fn unfinished_punctuation_goes_to_the_model() {
+        for text in [
+            "Mañana tengo reunión con el equipo de producto",
+            "Cuál es la capital de Australia.",
+            "Oye, me puedes explicar cómo funciona el índice de la base de datos.",
+            "Hola, qué tal, cómo va todo.",
+            "Y luego lo quiera borrar. le va a ser difícil.",
+            "No sé... igual mañana lo vemos.",
+            "esto es una frase larga que el modelo de voz no ha puntuado en ningún sitio y que sigue y sigue sin parar.",
+        ] {
+            assert_eq!(plain(text), None, "{text}");
+        }
+        assert_eq!(
+            plain_en("What's the fastest way to sort a list in Python."),
+            None
+        );
+        // Asked with its marks, there is nothing left to mend.
+        assert!(plain("¿Cuál es la capital de Australia?").is_some());
+    }
+
+    #[test]
+    fn a_question_word_that_may_lack_its_accent_goes_to_the_model() {
+        assert_eq!(
+            plain("Investiga en internet como lo hacen los demás."),
+            None
+        );
+        assert_eq!(plain("No sé donde lo he dejado."), None);
+        // Not a question word without a verb that asks before it.
+        let text = "Lo hago como siempre, cuando llegue a casa.";
+        assert_eq!(plain(text).as_deref(), Some(text));
+        // Nor in the sentence after one.
+        let text = "Mira esto. Funciona como antes.";
+        assert_eq!(plain(text).as_deref(), Some(text));
+    }
+
+    #[test]
+    fn a_tone_a_term_or_another_language_goes_to_the_model() {
+        let text = "Mañana tengo reunión con el equipo de producto a las diez.";
+        let formal = PromptInput {
+            text,
+            language: Some("es"),
+            tone: Some(CleanupTone::Formal),
+            ..PromptInput::default()
+        };
+        assert_eq!(without_model(&formal), None);
+
+        // "Bercel" may be the dictionary's "Vercel"; one already written
+        // right needs nobody.
+        let terms = vec!["Vercel".to_string()];
+        let misheard = PromptInput {
+            text: "Lo estoy dejando en Bercel de momento.",
+            language: Some("es"),
+            vocabulary: &terms,
+            ..PromptInput::default()
+        };
+        assert_eq!(without_model(&misheard), None);
+        let written = PromptInput {
+            text: "Lo estoy dejando en Vercel de momento.",
+            language: Some("es"),
+            vocabulary: &terms,
+            ..PromptInput::default()
+        };
+        assert!(without_model(&written).is_some());
+
+        let french = PromptInput {
+            text: "Demain j'ai une réunion avec l'équipe.",
+            language: Some("fr"),
+            ..PromptInput::default()
+        };
+        assert_eq!(without_model(&french), None);
+        let unknown = PromptInput {
+            text,
+            ..PromptInput::default()
+        };
+        assert_eq!(without_model(&unknown), None);
+    }
+}

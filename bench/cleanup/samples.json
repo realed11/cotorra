@@ -328,5 +328,29 @@
     "expected": "I pushed the fix to GitHub and told Siobhan about it this morning.",
     "must_contain": ["GitHub", "Siobhan"],
     "must_not_contain": ["git hub", "Dublin"]
+  },
+  {
+    "id": "es-missing-accent",
+    "lang": "es",
+    "text": "Averigua en la documentación como se configura el servidor.",
+    "expected": "Averigua en la documentación cómo se configura el servidor.",
+    "must_contain": ["cómo se configura"],
+    "must_not_contain": []
+  },
+  {
+    "id": "es-emphasis-kept",
+    "lang": "es",
+    "text": "La verdad es que va muy muy lento, pero estoy seguro de que se puede arreglar.",
+    "expected": "La verdad es que va muy muy lento, pero estoy seguro de que se puede arreglar.",
+    "must_contain": ["muy muy lento"],
+    "must_not_contain": []
+  },
+  {
+    "id": "es-nothing-to-mend",
+    "lang": "es",
+    "text": "Con el modo agente usa mi navegador y, cuando lo necesites, yo inicio la sesión. Y así lo haces tú todo, que cuesta cinco dólares al mes.",
+    "expected": "Con el modo agente usa mi navegador y, cuando lo necesites, yo inicio la sesión. Y así lo haces tú todo, que cuesta cinco dólares al mes.",
+    "must_contain": ["agente usa mi navegador", "Y así lo haces tú todo", "cinco dólares|5 dólares"],
+    "must_not_contain": []
   }
 ]
