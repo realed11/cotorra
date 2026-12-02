@@ -37,13 +37,13 @@ use crate::settings::CleanupTone;
 
 /// Sounds and words that are never part of the sentence. Those that open a
 /// sentence are gone by the time this looks (`fillers::strip_openers`).
-const HESITATIONS: &[&str] = &[
+pub(super) const HESITATIONS: &[&str] = &[
     "eh", "em", "ehm", "mm", "mmm", "um", "uh", "uhm", "er", "erm", "hmm", "pues",
 ];
 
 /// Fillers only when commas set them off: "es que, bueno, no sé". On their
 /// own they are words ("el vino estaba bueno").
-const SET_OFF_FILLERS: &[&str] = &[
+pub(super) const SET_OFF_FILLERS: &[&str] = &[
     "bueno",
     "o sea",
     "a ver",
@@ -65,7 +65,7 @@ const SET_OFF_FILLERS: &[&str] = &[
 ];
 
 /// How a speaker takes back what they just said.
-const CORRECTIONS: &[&str] = &[
+pub(super) const CORRECTIONS: &[&str] = &[
     "perdon",
     "mejor dicho",
     "quiero decir",
@@ -123,10 +123,10 @@ const SPOKEN_SYMBOLS: &[&str] = &[
 /// Discourse words that open a sentence as a filler even without a comma.
 /// With one they are already gone (`fillers::strip_openers`); without, only
 /// the model can tell "So I talked to them" from "So far so good".
-const BARE_OPENERS: &[&str] = &["so", "well", "bueno", "basically", "like"];
+pub(super) const BARE_OPENERS: &[&str] = &["so", "well", "bueno", "basically", "like"];
 
 /// Words said twice on purpose: "va muy muy lento".
-const EMPHASIS: &[&str] = &[
+pub(super) const EMPHASIS: &[&str] = &[
     "muy",
     "bastante",
     "mucho",
