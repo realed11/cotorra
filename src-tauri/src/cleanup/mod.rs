@@ -292,6 +292,24 @@ pub(crate) fn dictation_language(
     })
 }
 
+/// Says in the log where the term came from that sends `piece` to the model
+/// as one spelt otherwise: the dictionary of `input`, or the names on
+/// screen. Its length, never the term.
+fn log_term_source(input: &PromptInput<'_>, piece: &PromptInput<'_>) {
+    let Some(term) = plain::term_spelt_otherwise(piece) else {
+        return;
+    };
+    let source = if input.vocabulary.contains(term) {
+        "the dictionary"
+    } else {
+        "the screen"
+    };
+    debug!(
+        "Cleanup: a term of {} letters from {source} may be spelt otherwise",
+        term.chars().count()
+    );
+}
+
 /// For each [`Piece::Text`] of `pieces`, the words worth telling the model
 /// about: the terms of `input.vocabulary` (the user's dictionary) it may
 /// hold (see [`vocabulary_for`]), then the names seen around the cursor that
@@ -449,8 +467,10 @@ pub(crate) async fn clean_pieces(
         let launch = launch.clone();
         let ahead_hits = &ahead_hits;
         async move {
-            if let Some(text) = plain::without_model(&piece_input) {
-                return CleanupOutcome::Cleaned(text);
+            match plain::judged(&piece_input) {
+                Ok(text) => return CleanupOutcome::Cleaned(text),
+                Err(plain::Sign::TermSpeltOtherwise) => log_term_source(input, &piece_input),
+                Err(_) => {}
             }
             if let Some(ahead) = ahead {
                 if let Some(outcome) = ahead.take(&piece_input, deadline).await {

@@ -204,11 +204,31 @@ const NUMBER_WORDS: &[&str] = &[
 ];
 
 /// Spanish question words, with the accent a question gives them. One
-/// anywhere in a sentence without a question mark may be a question the
-/// speech model heard as a statement ("me puedes explicar cómo funciona.").
+/// where a question may open (see [`may_open_a_question`]), in a sentence
+/// without a question mark, may be a question the speech model heard as a
+/// statement ("me puedes explicar cómo funciona.").
 const ES_QUESTION_WORDS: &[&str] = &[
     "qué", "cuál", "cuáles", "cómo", "cuándo", "cuánto", "cuánta", "cuántos", "cuántas", "dónde",
     "quién", "quiénes",
+];
+
+/// Words a clause may open with before its verb: "me puedes", "tú sabes".
+const BEFORE_THE_VERB: &[&str] = &[
+    "me", "te", "nos", "le", "les", "lo", "la", "se", "os", "tu", "usted", "alguien", "no",
+];
+
+/// Verbs that open a request said as a question: "¿me puedes explicar cómo
+/// funciona?". Folded, as [`Word::folded`] is.
+const CAN_YOU: &[&str] = &[
+    "puedes", "podrias", "podeis", "podriais", "puede", "podria", "pueden", "podrian", "sabes",
+    "sabeis", "sabe", "saben",
+];
+
+/// Words "digo" follows as the verb it is, not as a take-back: "si digo",
+/// "lo que digo".
+const BEFORE_DIGO: &[&str] = &[
+    "si", "yo", "te", "lo", "le", "les", "os", "se", "me", "nos", "que", "como", "cuando", "no",
+    "ya",
 ];
 
 /// Verbs that ask for something to be found out, as said and without
@@ -270,8 +290,9 @@ const EN_QUESTION_WORDS: &[&str] = &[
 ];
 
 /// From this many words on, a text without a single comma or stop inside was
-/// not punctuated by the speech model.
-const UNPUNCTUATED_WORDS: usize = 25;
+/// not punctuated by the speech model. A sentence of thirty-odd words said in
+/// one breath needs none, and the model returns it as it was.
+const UNPUNCTUATED_WORDS: usize = 40;
 
 /// A word of the text, folded for comparing, and where it is.
 pub(super) struct Word {
@@ -421,7 +442,9 @@ fn sign_in(text: &str) -> Option<Sign> {
                 .chars()
                 .next()
                 .is_some_and(char::is_lowercase);
-            if lowered && i > 0 && !follows_a_mark(gap_before(i)) {
+            // "etc., y luego": the stop is the abbreviation's.
+            let abbreviated = gap_before(i).contains(',');
+            if lowered && i > 0 && !follows_a_mark(gap_before(i)) && !abbreviated {
                 return Some(Sign::LowerCaseAfterAStop);
             }
             if BARE_OPENERS.contains(&word.folded.as_str()) {
@@ -440,7 +463,12 @@ fn sign_in(text: &str) -> Option<Sign> {
         if HESITATIONS.contains(&word.folded.as_str()) {
             return Some(Sign::Hesitation);
         }
-        if phrase_at(&words, i, CORRECTIONS).is_some() {
+        // "si digo Posthog" says so; "el martes, digo, el miércoles" takes back.
+        let a_verb = word.folded == "digo"
+            && i > 0
+            && gap_before(i).trim().is_empty()
+            && BEFORE_DIGO.contains(&words[i - 1].folded.as_str());
+        if phrase_at(&words, i, CORRECTIONS).is_some() && !a_verb {
             return Some(Sign::Correction);
         }
         if phrase_at(&words, i, LIST_OPENERS).is_some() && starts_clause(i) {
@@ -485,12 +513,13 @@ fn sign_in(text: &str) -> Option<Sign> {
 
 /// Whether word `i` is a question word in a sentence written without a
 /// question mark: the speech model heard a statement, the model may not.
-/// A Spanish one counts anywhere, by its accent; an English one where it
-/// opens the sentence.
+/// A Spanish one counts by its accent, where a question may open; an
+/// English one where it opens the sentence.
 fn asks_without_mark(text: &str, words: &[Word], i: usize, opens_sentence: bool) -> bool {
     let word = &words[i];
     let written = text[word.start..word.end].to_lowercase();
-    let asks = ES_QUESTION_WORDS.contains(&written.as_str())
+    let asks = (ES_QUESTION_WORDS.contains(&written.as_str())
+        && may_open_a_question(text, words, i))
         || (opens_sentence && EN_QUESTION_WORDS.contains(&word.folded.as_str()));
     if !asks {
         return false;
@@ -498,6 +527,41 @@ fn asks_without_mark(text: &str, words: &[Word], i: usize, opens_sentence: bool)
     let rest = &text[word.end..];
     let end = rest.find(['.', '?', '!', '\n']).unwrap_or(rest.len());
     !rest[end..].starts_with('?')
+}
+
+/// Whether the Spanish question word `i` is where a question may open: at
+/// the start of its clause, alone or after one word ("por qué", "tú qué
+/// crees"), or in a clause that opens by asking for something ("me puedes
+/// explicar cómo"). Further in it belongs to a statement, which the model
+/// returns as it was: "me dices cuál crees", "a ver qué tal funciona", "no
+/// sé cómo se llama".
+fn may_open_a_question(text: &str, words: &[Word], i: usize) -> bool {
+    let mut start = i;
+    while start > 0
+        && !text[words[start - 1].end..words[start].start]
+            .contains(['.', '?', '!', '\n', ',', ':', ';'])
+    {
+        start -= 1;
+    }
+    // "sé cómo": known, not asked.
+    let known = i > start && text[words[i - 1].start..words[i - 1].end].eq_ignore_ascii_case("sé");
+    if known {
+        return false;
+    }
+    let lead: Vec<&str> = words[start..i]
+        .iter()
+        .map(|word| word.folded.as_str())
+        .collect();
+    let lead = match lead.split_first() {
+        Some((first, rest)) if ["y", "pero", "o"].contains(first) => rest,
+        _ => &lead[..],
+    };
+    if lead.len() <= 1 {
+        return true;
+    }
+    lead.iter()
+        .find(|word| !BEFORE_THE_VERB.contains(word))
+        .is_some_and(|verb| CAN_YOU.contains(verb))
 }
 
 /// Whether `gap`, what lies between two words, is the end of a question or
@@ -562,11 +626,7 @@ pub fn judged(input: &PromptInput<'_>) -> Result<String, Sign> {
     // signs are looked for: what is left may need nobody.
     let said = super::takeback::without_restated(input.text);
     // A term the piece may hold under another spelling is the model's call.
-    // The terms it was offered for their sound alone were never said.
-    let mut terms = input.vocabulary.iter().chain(input.names);
-    if terms.any(|term| {
-        !said.contains(term.as_str()) && crate::audio_toolkit::may_be_written_otherwise(&said, term)
-    }) {
+    if spelt_otherwise(&said, input).is_some() {
         return Err(Sign::TermSpeltOtherwise);
     }
     let text = crate::output_rules::cleaned(&said, input.language);
@@ -574,6 +634,21 @@ pub fn judged(input: &PromptInput<'_>) -> Result<String, Sign> {
         Some(sign) => Err(sign),
         None => Ok(capitalised(text)),
     }
+}
+
+/// The term of `input`'s vocabulary or names that `said` may hold under
+/// another spelling. The terms it was offered for their sound alone were
+/// never said.
+fn spelt_otherwise<'a>(said: &str, input: &PromptInput<'a>) -> Option<&'a String> {
+    input.vocabulary.iter().chain(input.names).find(|term| {
+        !said.contains(term.as_str()) && crate::audio_toolkit::may_be_written_otherwise(said, term)
+    })
+}
+
+/// The term `input`'s text may hold under another spelling: what a
+/// [`Sign::TermSpeltOtherwise`] is about.
+pub fn term_spelt_otherwise<'a>(input: &PromptInput<'a>) -> Option<&'a String> {
+    spelt_otherwise(&super::takeback::without_restated(input.text), input)
 }
 
 /// [`judged`], for a caller that only wants the text.
@@ -708,7 +783,14 @@ mod tests {
             "Hola, qué tal, cómo va todo.",
             "Y luego lo quiera borrar. le va a ser difícil.",
             "No sé... igual mañana lo vemos.",
-            "esto es una frase larga que el modelo de voz no ha puntuado en ningún sitio y que sigue y sigue sin parar hasta que ya no se entiende nada.",
+            "esto es una frase larga que el modelo de voz no ha puntuado en ningún sitio y que sigue y sigue sin parar hasta que ya no se entiende nada de lo que el que habla quería decir cuando empezó a hablar.",
+            // A question that opens after a word or two, or by asking.
+            "Y eso cómo se hace.",
+            "Oye, tú sabes dónde está el archivo.",
+            "Por qué va tan lento.",
+            // A take-back, with its commas or without.
+            "Quedamos el martes, digo, el miércoles.",
+            "Quedamos el martes digo el miércoles.",
             "Empieza y sigue con ello porque las. Transcripciones siguen siendo lentas.",
         ] {
             assert_eq!(plain(text), None, "{text}");
@@ -733,6 +815,17 @@ mod tests {
             "Vale, sí, si quieres, empieza ya.",
             // A long sentence that needs no comma.
             "No sé si quieres seguir iterando para hacerlo aún más rápido o si quieres que lo pongamos con alguna otra cosa.",
+            "Enséñame la página en el navegador del portátil o dame la dirección del servidor local y miro yo la lista de pruebas que me quedan por hacer en el móvil antes de publicar.",
+            // A question word inside a statement.
+            "Haz un análisis con calma y me dices cuál crees que es la mejor.",
+            "Estoy probando la vía rápida a ver qué tal funciona.",
+            "Me pongo una crema por las mañanas, no sé cómo se llama.",
+            "Quiero que hagas una investigación de cómo mejorar el rendimiento.",
+            // The stop of an abbreviation.
+            "Mira los tipos que hay, las medidas, etc., y me haces un resumen.",
+            // "digo" as the verb it is.
+            "Ahora, si digo la palabra, me la escribe bien.",
+            "Es lo que digo siempre.",
         ] {
             assert_eq!(plain(text).as_deref(), Some(text), "{text}");
         }
