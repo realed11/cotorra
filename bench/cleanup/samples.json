@@ -352,5 +352,29 @@
     "expected": "Con el modo agente usa mi navegador y, cuando lo necesites, yo inicio la sesión. Y así lo haces tú todo, que cuesta cinco dólares al mes.",
     "must_contain": ["agente usa mi navegador", "Y así lo haces tú todo", "cinco dólares|5 dólares"],
     "must_not_contain": []
+  },
+  {
+    "id": "es-takeback-sentence",
+    "lang": "es",
+    "text": "Hola, ¿qué tal? El pedido sale el lunes por la mañana. digo, el pedido sale el martes por la mañana y llega el jueves.",
+    "expected": "Hola, ¿qué tal? El pedido sale el martes por la mañana y llega el jueves.",
+    "must_contain": ["Hola", "martes", "jueves"],
+    "must_not_contain": ["lunes", "digo"]
+  },
+  {
+    "id": "es-takeback-comma",
+    "lang": "es",
+    "text": "Reserva mesa para cuatro personas, digo, para seis personas, a las nueve.",
+    "expected": "Reserva mesa para seis personas, a las nueve.",
+    "must_contain": ["seis|6", "nueve|9"],
+    "must_not_contain": ["cuatro", "digo"]
+  },
+  {
+    "id": "en-takeback-sentence",
+    "lang": "en",
+    "text": "The flight leaves on Monday at noon. I mean, on Thursday at noon.",
+    "expected": "The flight leaves on Thursday at noon.",
+    "must_contain": ["Thursday", "noon|12"],
+    "must_not_contain": ["Monday", "mean"]
   }
 ]
