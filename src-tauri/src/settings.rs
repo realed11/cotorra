@@ -5,6 +5,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 use specta::Type;
 use std::collections::HashMap;
 use std::fmt;
+use std::time::Duration;
 use tauri::AppHandle;
 use tauri_plugin_store::StoreExt;
 
@@ -163,13 +164,19 @@ pub enum ModelUnloadTimeout {
     Never,
     Immediately,
     Min2,
-    #[default]
     Min5,
     Min10,
     Min15,
+    /// The default: the next dictation starts warm, and under memory
+    /// pressure the models still go after [`TIGHT_MEMORY_IDLE_LIMIT`].
+    #[default]
     Hour1,
     Sec15, // Debug mode only
 }
+
+/// The longest an unused model stays loaded while the system is short of
+/// memory, whatever longer time the setting gives it.
+pub const TIGHT_MEMORY_IDLE_LIMIT: Duration = Duration::from_secs(5 * 60);
 
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Type, Default)]
 #[serde(rename_all = "snake_case")]
@@ -272,6 +279,19 @@ impl ModelUnloadTimeout {
             ModelUnloadTimeout::Sec15 => Some(15),
             _ => self.to_minutes().map(|m| m * 60),
         }
+    }
+
+    /// How long a model may go unused before it is unloaded; `None` is never.
+    /// While the system is short of memory a longer limit drops to
+    /// [`TIGHT_MEMORY_IDLE_LIMIT`]. "Never" is the user's own choice and
+    /// stays never.
+    pub fn idle_limit(self, memory_is_tight: bool) -> Option<Duration> {
+        let limit = Duration::from_secs(self.to_seconds()?);
+        Some(if memory_is_tight {
+            limit.min(TIGHT_MEMORY_IDLE_LIMIT)
+        } else {
+            limit
+        })
     }
 }
 
@@ -646,7 +666,7 @@ fn default_model() -> String {
     "".to_string()
 }
 
-const CURRENT_SETTINGS_SCHEMA_VERSION: u32 = 3;
+const CURRENT_SETTINGS_SCHEMA_VERSION: u32 = 4;
 
 fn default_settings_schema_version() -> u32 {
     CURRENT_SETTINGS_SCHEMA_VERSION
@@ -735,9 +755,15 @@ fn default_word_correction_threshold() -> f64 {
     0.18
 }
 
+/// The wait between writing the clipboard and pressing Cmd+V. Another process
+/// sees a write within about a millisecond (measured on macOS 26), so this is
+/// margin, not something the paste needs.
 fn default_paste_delay_ms() -> u64 {
-    60
+    10
 }
+
+/// What [`default_paste_delay_ms`] was up to schema 3.
+const OLD_PASTE_DELAY_MS: u64 = 60;
 
 fn default_paste_delay_after_ms() -> u64 {
     60
@@ -1388,6 +1414,20 @@ fn apply_settings_migrations(
     }
     if stored_schema_version < 3 {
         // Schema 3 changed only Linux's clipboard restore delay.
+        settings.settings_schema_version = CURRENT_SETTINGS_SCHEMA_VERSION;
+        updated = true;
+    }
+    if stored_schema_version < 4 {
+        // Schema 4 changed two defaults: idle models stay loaded for an hour,
+        // and the paste waits less before its keystroke. The store holds every
+        // field, so an old default is told from a choice only by its value: a
+        // stored old default moves to the new one, anything else is kept.
+        if settings.model_unload_timeout == ModelUnloadTimeout::Min5 {
+            settings.model_unload_timeout = ModelUnloadTimeout::default();
+        }
+        if settings.paste_delay_ms == OLD_PASTE_DELAY_MS {
+            settings.paste_delay_ms = default_paste_delay_ms();
+        }
         settings.settings_schema_version = CURRENT_SETTINGS_SCHEMA_VERSION;
         updated = true;
     }
@@ -2068,6 +2108,59 @@ mod tests {
             settings.settings_schema_version,
             CURRENT_SETTINGS_SCHEMA_VERSION
         );
+    }
+
+    #[test]
+    fn schema_4_moves_the_old_defaults_and_keeps_choices() {
+        let old_defaults = serde_json::json!({
+            "settings_schema_version": 3,
+            "model_unload_timeout": "min5",
+            "paste_delay_ms": 60
+        });
+        let mut settings: AppSettings = serde_json::from_value(old_defaults.clone()).unwrap();
+        assert!(apply_settings_migrations(&mut settings, &old_defaults));
+        assert_eq!(settings.model_unload_timeout, ModelUnloadTimeout::Hour1);
+        assert_eq!(settings.paste_delay_ms, default_paste_delay_ms());
+        assert_eq!(settings.settings_schema_version, 4);
+
+        let choices = serde_json::json!({
+            "settings_schema_version": 3,
+            "model_unload_timeout": "min2",
+            "paste_delay_ms": 150
+        });
+        let mut settings: AppSettings = serde_json::from_value(choices.clone()).unwrap();
+        assert!(apply_settings_migrations(&mut settings, &choices));
+        assert_eq!(settings.model_unload_timeout, ModelUnloadTimeout::Min2);
+        assert_eq!(settings.paste_delay_ms, 150);
+    }
+
+    #[test]
+    fn a_choice_made_after_schema_4_is_left_alone() {
+        let raw = serde_json::json!({
+            "settings_schema_version": 4,
+            "model_unload_timeout": "min5",
+            "paste_delay_ms": 60
+        });
+        let mut settings: AppSettings = serde_json::from_value(raw.clone()).unwrap();
+        apply_settings_migrations(&mut settings, &raw);
+        assert_eq!(settings.model_unload_timeout, ModelUnloadTimeout::Min5);
+        assert_eq!(settings.paste_delay_ms, 60);
+    }
+
+    #[test]
+    fn idle_models_go_sooner_only_while_memory_is_tight() {
+        let hour = Duration::from_secs(60 * 60);
+        assert_eq!(ModelUnloadTimeout::Hour1.idle_limit(false), Some(hour));
+        assert_eq!(
+            ModelUnloadTimeout::Hour1.idle_limit(true),
+            Some(TIGHT_MEMORY_IDLE_LIMIT)
+        );
+        // A limit already shorter than the tight one is not stretched.
+        assert_eq!(
+            ModelUnloadTimeout::Min2.idle_limit(true),
+            Some(Duration::from_secs(2 * 60))
+        );
+        assert_eq!(ModelUnloadTimeout::Never.idle_limit(true), None);
     }
 
     #[test]

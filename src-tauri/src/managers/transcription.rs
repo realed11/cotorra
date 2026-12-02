@@ -360,7 +360,9 @@ impl TranscriptionManager {
                         continue;
                     }
 
-                    if let Some(limit_seconds) = timeout.to_seconds() {
+                    // Under memory pressure a long limit drops to the short one.
+                    if let Some(limit) = timeout.idle_limit(crate::memory::is_tight()) {
+                        let limit_seconds = limit.as_secs();
                         let last = manager_cloned.last_activity.load(Ordering::Relaxed);
                         let now_ms = TranscriptionManager::now_ms();
                         let idle_ms = now_ms.saturating_sub(last);

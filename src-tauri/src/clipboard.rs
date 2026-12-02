@@ -12,6 +12,12 @@ use tauri_plugin_clipboard_manager::ClipboardExt;
 /// the user's clipboard. Only taken by `paste`, which never runs on the main thread.
 static PASTE_LOCK: Mutex<()> = Mutex::new(());
 
+/// How long Cmd stays down after the V of a paste, for the apps that ask the
+/// keyboard whether it is held instead of reading it from the V itself. The
+/// paste that waits for the app to read the clipboard can tell a missed chord,
+/// so it holds for less ([`crate::paste_tx`]).
+const CHORD_HOLD: Duration = Duration::from_millis(100);
+
 /// Runs `f` with the shared Enigo on the main thread (macOS TIS APIs require it)
 /// and waits for the result. Runs inline if already on the main thread, so no deadlock.
 fn with_enigo<T: Send + 'static>(
@@ -58,11 +64,14 @@ fn finish_clipboard_paste(
 }
 
 /// Pastes text using the clipboard: saves current content, writes text, sends paste keystroke, restores clipboard.
+/// `on_sent` runs as soon as the keystroke is out, which is when the text
+/// shows up in the app: the rest only puts the clipboard back.
 fn paste_via_clipboard(
     text: &str,
     app_handle: &AppHandle,
     paste_delay_ms: u64,
     paste_delay_after_ms: u64,
+    on_sent: &mut dyn FnMut(),
 ) -> Result<(), String> {
     let clipboard = app_handle.clipboard();
     let saved_text = clipboard.read_text().ok().filter(|t| !t.is_empty());
@@ -83,8 +92,14 @@ fn paste_via_clipboard(
     // Capture key injection errors so the original clipboard is restored before
     // propagating them to the caller.
     // The legacy path cannot detect a mistimed chord, so it keeps the
-    // conservative 100ms modifier hold.
-    let paste_result = with_enigo(app_handle, |enigo| input::send_paste_ctrl_v(enigo, 100));
+    // conservative modifier hold. It waits here, not on the main thread, which
+    // stays free; Cmd is let go even when the V failed.
+    let pressed = with_enigo(app_handle, input::press_paste_chord);
+    if pressed.is_ok() {
+        on_sent();
+        std::thread::sleep(CHORD_HOLD);
+    }
+    let paste_result = pressed.and(with_enigo(app_handle, input::release_paste_chord));
 
     finish_clipboard_paste(paste_result, paste_delay_after_ms, || {
         // Restore original clipboard content even when key injection failed.
@@ -195,10 +210,15 @@ fn wants_trailing_space(text: &str) -> bool {
 /// Pastes `text` into the focused app, then presses `then_press` once the
 /// paste has landed. Call from a worker thread, never the main thread: it
 /// sleeps between steps (input injection hops via `with_enigo`).
+///
+/// `on_sent` runs once the text is on its way into the app, well before this
+/// returns: what follows waits for the app and puts the clipboard back. It
+/// does not run when nothing was sent.
 pub fn paste(
     text: String,
     then_press: Option<OutputKey>,
     app_handle: AppHandle,
+    on_sent: &mut dyn FnMut(),
 ) -> Result<PasteOutcome, String> {
     let _paste = PASTE_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
     let settings = get_settings(&app_handle);
@@ -214,7 +234,7 @@ pub fn paste(
     let pasted = text.clone();
     // A paste followed by Enter sent the text away: nothing left to follow.
     let follow = sends_keys(settings.paste_method) && submit.is_none();
-    let result = paste_as_configured(text, submit, app_handle.clone(), settings);
+    let result = paste_as_configured(text, submit, app_handle.clone(), settings, on_sent);
     if result.is_ok() && follow {
         crate::learning::follow_paste(&app_handle, pasted);
     }
@@ -247,8 +267,14 @@ fn nothing_to_paste_into(app_handle: &AppHandle) -> bool {
     if crate::cleanup::apps::has_unreliable_focus(&identity.bundle_id) {
         return false;
     }
+    let asked = std::time::Instant::now();
     let target = paste_target(identity.pid);
-    log::debug!("Paste target in {}: {:?}", identity.bundle_id, target);
+    log::debug!(
+        "Paste target in {}: {:?} ({:?})",
+        identity.bundle_id,
+        target,
+        asked.elapsed()
+    );
     target == PasteTarget::NotEditable
 }
 
@@ -257,6 +283,7 @@ fn paste_as_configured(
     submit: Option<AutoSubmitKey>,
     app_handle: AppHandle,
     settings: AppSettings,
+    on_sent: &mut dyn FnMut(),
 ) -> Result<(), String> {
     let paste_method = settings.paste_method;
     let paste_delay_ms = settings.paste_delay_ms;
@@ -281,6 +308,7 @@ fn paste_as_configured(
         }
         PasteMethod::Direct => {
             paste_direct(&text, &app_handle)?;
+            on_sent();
         }
         PasteMethod::CtrlV => {
             // Debug-gated receipt-sequenced paste (#502): restore the clipboard
@@ -308,13 +336,22 @@ fn paste_as_configured(
                     )
                 });
                 match reliable_result {
-                    Ok(()) => return Ok(()),
+                    Ok(()) => {
+                        on_sent();
+                        return Ok(());
+                    }
                     Err(e) => {
                         log::warn!("Reliable paste unavailable ({e}); falling back to legacy paste")
                     }
                 }
             }
-            paste_via_clipboard(&text, &app_handle, paste_delay_ms, paste_delay_after_ms)?
+            paste_via_clipboard(
+                &text,
+                &app_handle,
+                paste_delay_ms,
+                paste_delay_after_ms,
+                on_sent,
+            )?
         }
     }
 

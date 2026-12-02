@@ -174,24 +174,35 @@ pub fn get_cursor_position(app_handle: &AppHandle) -> Option<(i32, i32)> {
 /// handling the key need the modifier to still be down — the hold insures
 /// against those. Callers that can detect a failed chord (e.g. the
 /// receipt-sequenced paste path) may use a much shorter hold.
+///
+/// This sleeps for the hold on the calling thread. A caller that must not
+/// block it uses [`press_paste_chord`] and [`release_paste_chord`] instead.
 pub fn send_paste_ctrl_v(enigo: &mut Enigo, hold_ms: u64) -> Result<(), String> {
-    let (modifier_key, v_key_code) = (Key::Meta, macos::command_v_key());
+    let pressed = press_paste_chord(enigo);
+    if pressed.is_ok() {
+        std::thread::sleep(std::time::Duration::from_millis(hold_ms));
+    }
+    pressed.and(release_paste_chord(enigo))
+}
 
-    // Press modifier + V
+/// The first half of Cmd+V: the modifier goes down and V is clicked, which is
+/// when the focused app starts pasting. The modifier stays down until
+/// [`release_paste_chord`], which the caller must always call afterwards, even
+/// when this fails: the modifier may already be down.
+pub fn press_paste_chord(enigo: &mut Enigo) -> Result<(), String> {
     enigo
-        .key(modifier_key, enigo::Direction::Press)
+        .key(Key::Meta, enigo::Direction::Press)
         .map_err(|e| format!("Failed to press modifier key: {}", e))?;
     enigo
-        .key(v_key_code, enigo::Direction::Click)
-        .map_err(|e| format!("Failed to click V key: {}", e))?;
+        .key(macos::command_v_key(), enigo::Direction::Click)
+        .map_err(|e| format!("Failed to click V key: {}", e))
+}
 
-    std::thread::sleep(std::time::Duration::from_millis(hold_ms));
-
+/// The second half of Cmd+V: lets go of the modifier.
+pub fn release_paste_chord(enigo: &mut Enigo) -> Result<(), String> {
     enigo
-        .key(modifier_key, enigo::Direction::Release)
-        .map_err(|e| format!("Failed to release modifier key: {}", e))?;
-
-    Ok(())
+        .key(Key::Meta, enigo::Direction::Release)
+        .map_err(|e| format!("Failed to release modifier key: {}", e))
 }
 
 /// Pastes text directly using the enigo text method.

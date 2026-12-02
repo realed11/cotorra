@@ -527,7 +527,7 @@
       },
       "modelUnload": {
         "title": "Descargar modelo",
-        "description": "Liberar automáticamente la memoria GPU/CPU cuando el modelo no se ha usado durante el tiempo especificado",
+        "description": "Libera la memoria cuando los modelos llevan ese tiempo sin usarse. Si al Mac le falta memoria, se liberan a los 5 minutos.",
         "options": {
           "never": "Nunca",
           "immediately": "Inmediatamente",
