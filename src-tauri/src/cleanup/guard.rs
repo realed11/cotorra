@@ -3,8 +3,8 @@
 //! A small model sometimes answers a dictated question, obeys a dictated
 //! instruction, says the text twice or gets stuck repeating a word.
 //! [`skip_reason`] decides which transcripts never reach it, [`tidy`] removes
-//! harmless wrapping from its reply, [`restore_dropped_prepositions`] puts
-//! back a preposition it lost, and [`rejection`] refuses a reply that no
+//! harmless wrapping from its reply, [`restore_dropped_words`] puts back a
+//! word it lost from a stretch it otherwise kept, and [`rejection`] refuses a reply that no
 //! longer reads as the transcript: one that drifts, or that holds a clause
 //! nobody said. A refused reply costs nothing: the raw transcript is pasted.
 //!
@@ -12,6 +12,7 @@
 //! to be pasted (see `output_rules`), so text that came from the other
 //! shortcut's provider gets the same two checks.
 
+use super::plain;
 use std::collections::HashSet;
 
 /// Dictations of up to this many words are pasted as they are: there is
@@ -561,12 +562,102 @@ fn word_spans(text: &str) -> Vec<(String, usize, usize)> {
     spans
 }
 
-/// `cleaned` with a preposition it dropped put back: one said between two
-/// words the reply kept side by side, with only a space between them, and
-/// not a repetition ("a a"). Nothing else a cleanup removes is a lone
-/// preposition between two kept words: fillers, false starts and
-/// corrections go in runs ("a ver", "a las cuatro, no").
-pub fn restore_dropped_prepositions(original: &str, cleaned: &str) -> String {
+/// Short words a cleanup may take out from between two words it keeps:
+/// they hold a sentence together more than they say something, and a false
+/// start is usually one of them ("en el la casa"). Anything of three letters
+/// or more that is not here, a filler or a way of taking something back is
+/// a word of the sentence.
+const MAY_GO: &[&str] = &[
+    "the",
+    "and",
+    "but",
+    "that",
+    "this",
+    "these",
+    "those",
+    "you",
+    "they",
+    "she",
+    "her",
+    "him",
+    "them",
+    "his",
+    "its",
+    "our",
+    "your",
+    "their",
+    "was",
+    "were",
+    "are",
+    "then",
+    "than",
+    "los",
+    "las",
+    "una",
+    "unos",
+    "unas",
+    "que",
+    "pero",
+    "porque",
+    "aunque",
+    "ese",
+    "esa",
+    "eso",
+    "esos",
+    "esas",
+    "esta",
+    "esto",
+    "estos",
+    "estas",
+    "nos",
+    "les",
+    "ella",
+    "ellos",
+    "ellas",
+    "mis",
+    "tus",
+    "sus",
+    "como",
+    "tipo",
+    "entonces",
+    "asi",
+    "just",
+    "really",
+    "literally",
+    "kind",
+    "sort",
+    "mira",
+    "oye",
+    "claro",
+    "luego",
+    "also",
+    "tambien",
+];
+
+/// Whether a reply may have dropped `word` on purpose: a filler, a way of
+/// taking something back, or one of [`MAY_GO`].
+fn may_go(word: &str) -> bool {
+    let listed = |list: &[&str]| list.contains(&word);
+    word.chars().count() < 3
+        || listed(MAY_GO)
+        || listed(plain::HESITATIONS)
+        || listed(plain::SET_OFF_FILLERS)
+        || listed(plain::CORRECTIONS)
+        || listed(plain::BARE_OPENERS)
+}
+
+/// `cleaned` with a word it dropped put back: one said between two words
+/// the reply kept side by side, with only a space between them. Fillers,
+/// false starts and corrections go in runs or between commas ("a ver",
+/// "a las cuatro, no"); a lone word lost from a plain stretch is the model
+/// slipping. Three kinds come back:
+///
+/// - a preposition, which changes what is said when it goes ("se retrasa a
+///   la semana"), unless it was a repetition ("a a");
+/// - a word said twice for emphasis ("muy muy lento");
+/// - a word of the sentence: on real dictations the model dropped a verb
+///   ("Computer use usa mi navegador"). See [`may_go`] for what is not one.
+pub fn restore_dropped_words(original: &str, cleaned: &str) -> String {
     let said = word_spans(original);
     let kept = word_spans(cleaned);
     let said_words: Vec<String> = said.iter().map(|(word, _, _)| word.clone()).collect();
@@ -594,12 +685,12 @@ pub fn restore_dropped_prepositions(original: &str, cleaned: &str) -> String {
         let plain_said = between_said
             .chars()
             .all(|c| c.is_alphanumeric() || c == ' ');
-        if PREPOSITIONS.contains(&dropped.as_str())
-            && !repeated
-            && !dequeismo
-            && plain
-            && plain_said
-        {
+        let lost = if repeated {
+            plain::EMPHASIS.contains(&dropped.as_str())
+        } else {
+            (PREPOSITIONS.contains(&dropped.as_str()) && !dequeismo) || !may_go(dropped)
+        };
+        if lost && plain && plain_said {
             let (_, start, end) = &said[before + 1];
             inserts.push((kept[j].1, &original[*start..*end]));
         }
@@ -940,19 +1031,42 @@ mod tests {
     #[test]
     fn a_dropped_preposition_is_put_back() {
         assert_eq!(
-            restore_dropped_prepositions(
+            restore_dropped_words(
                 "Eh, el lanzamiento se retrasa a la semana que viene.",
                 "El lanzamiento se retrasa la semana que viene."
             ),
             "El lanzamiento se retrasa a la semana que viene."
         );
         assert_eq!(
-            restore_dropped_prepositions(
+            restore_dropped_words(
                 "Uh, the launch moves to next week.",
                 "The launch moves next week."
             ),
             "The launch moves to next week."
         );
+    }
+
+    #[test]
+    fn a_dropped_word_of_the_sentence_is_put_back() {
+        for (original, cleaned, kept) in [
+            (
+                "Mediante el modo agente usa mi navegador y, cuando necesites, yo inicio la sesión.",
+                "Mediante el modo agente mi navegador y, cuando necesites, yo inicio la sesión.",
+                "Mediante el modo agente usa mi navegador y, cuando necesites, yo inicio la sesión.",
+            ),
+            (
+                "O sea, no van muy muy lentas, pero se pueden agilizar.",
+                "No van muy lentas, pero se pueden agilizar.",
+                "No van muy muy lentas, pero se pueden agilizar.",
+            ),
+            (
+                "Um, the build really really needs a clean cache.",
+                "The build really needs a clean cache.",
+                "The build really really needs a clean cache.",
+            ),
+        ] {
+            assert_eq!(restore_dropped_words(original, cleaned), kept, "{original}");
+        }
     }
 
     #[test]
@@ -975,9 +1089,20 @@ mod tests {
                 "Lo hablamos, la reunión.",
             ),
             ("It's kind of slow on the phone.", "It's slow on the phone."),
+            // A filler said without commas, a false start, a stutter.
+            (
+                "Así que eso pues no lo vamos a tener.",
+                "Así que eso no lo vamos a tener.",
+            ),
+            ("Lo dejé en el la mesa.", "Lo dejé en la mesa."),
+            (
+                "It was like broken on arrival.",
+                "It was broken on arrival.",
+            ),
+            ("El coche coche está fuera.", "El coche está fuera."),
         ] {
             assert_eq!(
-                restore_dropped_prepositions(original, cleaned),
+                restore_dropped_words(original, cleaned),
                 cleaned,
                 "{original}"
             );

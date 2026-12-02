@@ -249,7 +249,12 @@ pub async fn clean(
         Some(before) => guard::strip_repeated_before(before, input.text, &cleaned),
         None => &cleaned,
     };
-    let cleaned = &guard::restore_dropped_prepositions(input.text, cleaned);
+    let restored = guard::restore_dropped_words(input.text, cleaned);
+    if restored.len() != cleaned.len() {
+        // That it happened, never the word.
+        debug!("Cleanup: a word the model dropped was put back");
+    }
+    let cleaned = &restored;
     match guard::rejection(input.text, cleaned, input.vocabulary) {
         Some(rejection) => {
             // Which guard, never the text.
