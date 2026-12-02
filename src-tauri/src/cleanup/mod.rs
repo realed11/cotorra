@@ -170,17 +170,24 @@ async fn request(
 /// fixed part of the prompt through each of its slots, so a real request only
 /// pays for its own last turn. The first slot is primed alone: a dictation
 /// that arrives meanwhile finds it ready while the others fill.
+///
+/// A server already running gets one token through the first slot instead:
+/// its GPU buffers stay wired only for a few minutes after their last use,
+/// and bringing them back would otherwise cost the dictation's first
+/// request a few hundred milliseconds.
 pub async fn warm(server: &Arc<LlamaServer>, launch: Launch, format: PromptFormat) -> Result<()> {
     let ready = server.ensure_ready(launch.clone()).await?;
-    if !ready.fresh {
-        return Ok(());
-    }
     let started = Instant::now();
     let input = PromptInput {
         text: "Hello, this is a test.",
         language: Some("en"),
         ..PromptInput::default()
     };
+    if !ready.fresh {
+        request(server, launch, format, &input, 1, Some(0)).await?;
+        debug!("Cleanup model warmed up in {:?}", started.elapsed());
+        return Ok(());
+    }
     request(server, launch.clone(), format, &input, 1, Some(0)).await?;
     debug!("Cleanup prompt cache primed in {:?}", started.elapsed());
     let others = (1..server::SLOTS)
@@ -401,22 +408,24 @@ pub(crate) async fn clean_pieces(
         debug!("Cleanup in {} pieces, deadline {deadline:?}", asked.len());
     }
     let vocabularies = piece_vocabularies(&pieces, input);
+    let piece_inputs = piece_inputs(input, &pieces, &vocabularies);
+    if let Some(ahead) = ahead {
+        ahead.keep_only(&piece_inputs);
+    }
     let ahead_hits = std::sync::atomic::AtomicUsize::new(0);
-    let requests = piece_inputs(input, &pieces, &vocabularies)
-        .into_iter()
-        .map(|piece_input| {
-            let launch = launch.clone();
-            let ahead_hits = &ahead_hits;
-            async move {
-                if let Some(ahead) = ahead {
-                    if let Some(outcome) = ahead.take(&piece_input, deadline).await {
-                        ahead_hits.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                        return outcome;
-                    }
+    let requests = piece_inputs.into_iter().map(|piece_input| {
+        let launch = launch.clone();
+        let ahead_hits = &ahead_hits;
+        async move {
+            if let Some(ahead) = ahead {
+                if let Some(outcome) = ahead.take(&piece_input, deadline).await {
+                    ahead_hits.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    return outcome;
                 }
-                clean(server, launch, format, &piece_input, deadline).await
             }
-        });
+            clean(server, launch, format, &piece_input, deadline).await
+        }
+    });
     let outcomes = join_all(requests).await;
     if ahead.is_some() {
         debug!(

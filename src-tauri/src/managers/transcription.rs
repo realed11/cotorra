@@ -140,6 +140,9 @@ pub type PartialSink = Box<dyn Fn(PartialTranscript) + Send>;
 /// hangover is out. The pause plan then decodes what came before.
 const SPEAKER_IDLE: Duration = Duration::from_millis(200);
 
+/// Half a second of silence: the warm-up decode as a recording starts.
+const WARM_UP_SAMPLES: usize = 8_000;
+
 /// Routes real-time audio frames to the active streaming worker. Shared between
 /// the [`TranscriptionManager`] (opens/closes the route) and the audio recorder's
 /// per-frame callback (feeds frames). The recorder holds an `Arc<StreamRouter>`
@@ -910,6 +913,7 @@ impl TranscriptionManager {
             caps.supports_translate,
             caps.languages,
         );
+        self.warm_up();
         let mode = live_decode(
             ModelTraits::of(&info),
             get_settings(&self.app_handle).long_form_chunking,
@@ -964,6 +968,24 @@ impl TranscriptionManager {
         // The channel closed without finalize/cancel; dropping the session
         // resets the worker's stream. `_worker` drops after, clearing this
         // worker's flags.
+    }
+
+    /// Decodes a moment of silence as a recording starts, so the first real
+    /// decode does not pay for what an idle model loses: its GPU buffers stay
+    /// wired only for a few minutes after their last use (see `lib.rs`), and
+    /// a model just loaded still builds its GPU pipelines on first use. It
+    /// costs a few tens of milliseconds while the user starts speaking; the
+    /// audio meanwhile waits in the channel. A failure only means no warm-up:
+    /// the recording's own decode reports and recovers as it would.
+    fn warm_up(&self) {
+        let started = Instant::now();
+        match self
+            .engine
+            .transcribe(vec![0.0; WARM_UP_SAMPLES], RunOptions::default())
+        {
+            Ok(_) => debug!("Speech model warmed up in {:?}", started.elapsed()),
+            Err(e) => debug!("Speech model warm-up failed: {e}"),
+        }
     }
 
     /// Flush the live decode (a stream, or chunks decoded while recording)

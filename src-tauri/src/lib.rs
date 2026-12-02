@@ -630,16 +630,20 @@ pub fn run(cli_args: CliArgs) {
         std::process::exit(cleanup::cli::run(file, &cli_args));
     }
 
-    // Avoid ggml-metal residency-set teardown assertions when a native engine
-    // outlives the Tauri shutdown sequence (#1902). This must happen before
-    // transcribe-cpp initializes its Metal device. Advanced users can restore
-    // upstream residency behavior with HANDY_METAL_RESIDENCY=1.
-    if std::env::var("HANDY_METAL_RESIDENCY").as_deref() == Ok("1") {
-        // ggml treats GGML_METAL_NO_RESIDENCY as presence-based, so remove an
-        // inherited value as well when explicitly opting back in.
-        std::env::remove_var("GGML_METAL_NO_RESIDENCY");
-    } else {
+    // ggml-metal keeps a model's buffers in a residency set, wired for a few
+    // minutes after their last use. Without it, the speech worker and the
+    // cleanup's llama-server take turns on the GPU and each pays 0.2 to 0.9 s
+    // to bring its buffers back after the other ran: that was most of a short
+    // dictation's wait. Handy turned it off because the sets asserted on
+    // teardown in an engine that outlived Tauri's shutdown (#1902); here only
+    // the worker processes open Metal, and they leave with `_exit`, which
+    // runs no teardown. `HANDY_METAL_RESIDENCY=0` turns it off again. Set
+    // before any worker starts: they inherit it.
+    if std::env::var("HANDY_METAL_RESIDENCY").as_deref() == Ok("0") {
         std::env::set_var("GGML_METAL_NO_RESIDENCY", "1");
+    } else {
+        // ggml treats GGML_METAL_NO_RESIDENCY as presence-based.
+        std::env::remove_var("GGML_METAL_NO_RESIDENCY");
     }
 
     // Detect portable mode before anything else
