@@ -22,6 +22,7 @@ pub mod apps;
 pub mod cli;
 pub mod guard;
 pub mod models;
+pub mod plain;
 pub mod prompt;
 pub mod server;
 pub mod split;
@@ -215,6 +216,11 @@ pub async fn clean(
     if let Some(reason) = guard::skip_reason(input.text) {
         return CleanupOutcome::Skipped(Skip::Transcript(reason));
     }
+    // Nothing for the model to mend: the rules alone, and no wait.
+    if let Some(text) = plain::without_model(input) {
+        debug!("Cleanup: nothing to mend, the model was not asked");
+        return CleanupOutcome::Cleaned(text);
+    }
     let max_tokens = prompt::max_tokens_for(input.text);
     // Dropping the request at the deadline closes its connection, which
     // makes the server stop generating.
@@ -392,23 +398,29 @@ pub(crate) async fn clean_pieces(
         return CleanupOutcome::Skipped(Skip::Transcript(reason));
     }
 
-    let waited = Instant::now();
-    match tokio::time::timeout(LOAD_WAIT, server.ensure_ready(launch.clone())).await {
-        Err(_) => return CleanupOutcome::Fallback(Fallback::Loading),
-        Ok(Err(e)) => return CleanupOutcome::Fallback(Fallback::Server(format!("{e:#}"))),
-        Ok(Ok(_)) => {}
-    }
-    let waited = waited.elapsed();
-    if waited > Duration::from_millis(50) {
-        debug!("Cleanup waited {waited:?} for the model to load");
+    let vocabularies = piece_vocabularies(&pieces, input);
+    let piece_inputs = piece_inputs(input, &pieces, &vocabularies);
+    // A dictation with nothing for the model never waits for it to load.
+    let for_the_model = piece_inputs.iter().any(|piece| {
+        guard::skip_reason(piece.text).is_none() && plain::without_model(piece).is_none()
+    });
+    if for_the_model {
+        let waited = Instant::now();
+        match tokio::time::timeout(LOAD_WAIT, server.ensure_ready(launch.clone())).await {
+            Err(_) => return CleanupOutcome::Fallback(Fallback::Loading),
+            Ok(Err(e)) => return CleanupOutcome::Fallback(Fallback::Server(format!("{e:#}"))),
+            Ok(Ok(_)) => {}
+        }
+        let waited = waited.elapsed();
+        if waited > Duration::from_millis(50) {
+            debug!("Cleanup waited {waited:?} for the model to load");
+        }
     }
 
     let deadline = deadline_for(input.text);
     if pieces.len() > 1 {
         debug!("Cleanup in {} pieces, deadline {deadline:?}", asked.len());
     }
-    let vocabularies = piece_vocabularies(&pieces, input);
-    let piece_inputs = piece_inputs(input, &pieces, &vocabularies);
     if let Some(ahead) = ahead {
         ahead.keep_only(&piece_inputs);
     }
@@ -417,6 +429,9 @@ pub(crate) async fn clean_pieces(
         let launch = launch.clone();
         let ahead_hits = &ahead_hits;
         async move {
+            if let Some(text) = plain::without_model(&piece_input) {
+                return CleanupOutcome::Cleaned(text);
+            }
             if let Some(ahead) = ahead {
                 if let Some(outcome) = ahead.take(&piece_input, deadline).await {
                     ahead_hits.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
