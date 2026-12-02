@@ -1,7 +1,7 @@
 use crate::audio_toolkit::chunking;
 use crate::audio_toolkit::{
-    apply_custom_words, detect_output_language, normalize_transcription_output,
-    remove_filler_words, OutputLanguageEvidence,
+    apply_custom_words, apply_custom_words_near_misses, detect_output_language,
+    normalize_transcription_output, remove_filler_words, OutputLanguageEvidence,
 };
 use crate::chinese_script::{chinese_variety_for_text, convert_chinese_script};
 use crate::engine_supervisor::{
@@ -1808,14 +1808,21 @@ fn post_process_transcription_text(
             None => raw,
         };
 
-        let corrected = if !settings.custom_words.is_empty() && !custom_words_already_prompted {
-            apply_custom_words(
+        // A model told the words still writes one a letter off now and then
+        // ("post hoc" for "Posthog"); what it wrote as a plain word stays.
+        let correct = if custom_words_already_prompted {
+            apply_custom_words_near_misses
+        } else {
+            apply_custom_words
+        };
+        let corrected = if settings.custom_words.is_empty() {
+            raw
+        } else {
+            correct(
                 &raw,
                 &settings.custom_words,
                 settings.word_correction_threshold,
             )
-        } else {
-            raw
         };
 
         let without_fillers = remove_filler_words(
@@ -2463,6 +2470,20 @@ mod tests {
             &supported,
         );
         assert_eq!(corrected, "i use Handy every day");
+
+        // But not what it wrote a letter off a term.
+        let settings = AppSettings {
+            custom_words: vec!["Posthog".to_string()],
+            ..settings
+        };
+        let near_miss = post_process_transcription_text(
+            "i use post hoc every day".to_string(),
+            &settings,
+            true,
+            &evidence,
+            &supported,
+        );
+        assert_eq!(near_miss, "i use Posthog every day");
     }
 
     #[test]
