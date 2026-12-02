@@ -76,11 +76,24 @@ fn supports_soundex(key: &str) -> bool {
 ///
 /// # Returns
 /// The best matching custom word and its score, if any match was found
+/// How a run of words is matched to a custom word.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Matching {
+    /// Close in writing or in sound.
+    Fuzzy,
+    /// A few letters away in writing and not the term's own letters. For
+    /// the text of a speech model that was told the terms: what it still
+    /// wrote a letter off ("post hoc" for "Posthog") is the term, and what
+    /// it wrote as a plain word is that word.
+    NearMiss,
+}
+
 fn find_best_match<'a>(
     candidate: &str,
     custom_words: &'a [String],
     custom_word_match_keys: &[CustomWordMatchKey],
     threshold: f64,
+    matching: Matching,
 ) -> Option<(&'a String, f64)> {
     if !is_supported_fuzzy_key(candidate) || candidate.chars().count() > 50 {
         return None;
@@ -110,9 +123,16 @@ fn find_best_match<'a>(
             1.0
         };
 
+        // The term's own letters are not a near miss: told the term, the
+        // speech model wrote the plain word ("handy" for "Handy").
+        if matching == Matching::NearMiss && levenshtein_dist == 0 {
+            continue;
+        }
+
         // Soundex is an English/ASCII phonetic algorithm. Numeric terms can
         // still use edit distance, but must not receive a phonetic boost.
-        let phonetic_match = supports_soundex(candidate)
+        let phonetic_match = matching == Matching::Fuzzy
+            && supports_soundex(candidate)
             && supports_soundex(&custom_word_key.key)
             && soundex(candidate, &custom_word_key.key);
 
@@ -166,8 +186,14 @@ pub fn custom_words_in(
             }
             let exact = exact_keys.iter().position(|key| *key == ngram);
             let index = exact.or_else(|| {
-                find_best_match(&ngram, custom_words, &fuzzy_keys, threshold)
-                    .and_then(|(matched, _)| custom_words.iter().position(|word| word == matched))
+                find_best_match(
+                    &ngram,
+                    custom_words,
+                    &fuzzy_keys,
+                    threshold,
+                    Matching::Fuzzy,
+                )
+                .and_then(|(matched, _)| custom_words.iter().position(|word| word == matched))
             });
             if let Some(index) = index.filter(|index| !found.contains(index)) {
                 found.push(index);
@@ -225,6 +251,27 @@ pub fn may_be_written_otherwise(text: &str, term: &str) -> bool {
 /// # Returns
 /// The corrected text with custom words applied
 pub fn apply_custom_words(text: &str, custom_words: &[String], threshold: f64) -> String {
+    correct_custom_words(text, custom_words, threshold, Matching::Fuzzy)
+}
+
+/// [`apply_custom_words`] for the text of a speech model that was already
+/// told the custom words: only a run of words a few letters away from one
+/// is corrected. A like sound is not enough, and neither is the term's own
+/// letters in another case, which the model chose knowing the term.
+pub fn apply_custom_words_near_misses(
+    text: &str,
+    custom_words: &[String],
+    threshold: f64,
+) -> String {
+    correct_custom_words(text, custom_words, threshold, Matching::NearMiss)
+}
+
+fn correct_custom_words(
+    text: &str,
+    custom_words: &[String],
+    threshold: f64,
+    matching: Matching,
+) -> String {
     if custom_words.is_empty() {
         return text.to_string();
     }
@@ -263,9 +310,25 @@ pub fn apply_custom_words(text: &str, custom_words: &[String], threshold: f64) -
             }
             let ngram = build_ngram(ngram_words);
 
-            if let Some((replacement, score)) =
-                find_best_match(&ngram, custom_words, &custom_word_match_keys, threshold)
-            {
+            if let Some((replacement, score)) = find_best_match(
+                &ngram,
+                custom_words,
+                &custom_word_match_keys,
+                threshold,
+                matching,
+            ) {
+                // "a Posthog" is one letter from "Posthog", and so is
+                // "signed up a" from "SignedUp": the words around a run
+                // that is already as near are not part of the term.
+                if holds_a_nearer_run(
+                    ngram_words,
+                    &ngram,
+                    replacement,
+                    &custom_word_match_keys,
+                    custom_words,
+                ) {
+                    continue;
+                }
                 let is_better = best_match
                     .as_ref()
                     .is_none_or(|(_, _, best_score)| score < *best_score);
@@ -293,6 +356,31 @@ pub fn apply_custom_words(text: &str, custom_words: &[String], threshold: f64) -
     }
 
     result.join(" ")
+}
+
+/// Whether a shorter run of `words` is as near to `term` as all of them
+/// joined (`joined`) are.
+fn holds_a_nearer_run(
+    words: &[&str],
+    joined: &str,
+    term: &str,
+    keys: &[CustomWordMatchKey],
+    custom_words: &[String],
+) -> bool {
+    let keys: Vec<&str> = keys
+        .iter()
+        .filter(|key| custom_words[key.word_index] == term)
+        .map(|key| key.key.as_str())
+        .collect();
+    let distance = |run: &str| keys.iter().map(|key| levenshtein(run, key)).min();
+    let Some(whole) = distance(joined) else {
+        return false;
+    };
+    (1..words.len()).any(|len| {
+        words
+            .windows(len)
+            .any(|run| distance(&build_ngram(run)).is_some_and(|shorter| shorter <= whole))
+    })
 }
 
 /// Preserves the case pattern of the original word when applying a replacement
@@ -620,6 +708,50 @@ mod tests {
         ] {
             assert!(!may_be_written_otherwise(text, term), "{text}");
         }
+    }
+
+    #[test]
+    fn a_model_told_the_terms_is_corrected_only_a_few_letters_off() {
+        let terms = vec![
+            "Posthog".to_string(),
+            "SignedUp".to_string(),
+            "Handy".to_string(),
+        ];
+        for (heard, written) in [
+            (
+                "si digo post hoc, me lo pilla",
+                "si digo Posthog, me lo pilla",
+            ),
+            ("lo de post-hoc no pasa nada", "lo de Posthog no pasa nada"),
+            ("el correo de Signetup.", "el correo de SignedUp."),
+        ] {
+            assert_eq!(apply_custom_words_near_misses(heard, &terms, 0.18), written);
+        }
+        for text in [
+            // The term's own letters: the model chose the plain word.
+            "it is very handy to have",
+            "I signed up a friend",
+            // Already written, beside a short word.
+            "se lo paso a Posthog y a SignedUp",
+            // Near in sound only.
+            "la segunda vez que lo pruebo",
+            "lo miro en posdok ahora",
+        ] {
+            assert_eq!(apply_custom_words_near_misses(text, &terms, 0.18), text);
+        }
+    }
+
+    #[test]
+    fn the_words_beside_a_term_are_not_taken_into_it() {
+        let terms = vec!["Vercel".to_string(), "Posthog".to_string()];
+        assert_eq!(
+            apply_custom_words("lo subo a vercel y a posthog", &terms, 0.18),
+            "lo subo a Vercel y a Posthog"
+        );
+        assert_eq!(
+            apply_custom_words("lo subo a bercel hoy", &terms, 0.18),
+            "lo subo a Vercel hoy"
+        );
     }
 
     #[test]
