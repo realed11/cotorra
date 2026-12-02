@@ -854,7 +854,9 @@ pub fn run(cli_args: CliArgs) {
             LogBuilder::new()
                 .level(log::LevelFilter::Trace) // Set to most verbose level globally
                 .max_file_size(500_000)
-                .rotation_strategy(RotationStrategy::KeepOne)
+                // A dictation writes some 11 KB at this level. Three older
+                // files keep the last 150 or so to measure from.
+                .rotation_strategy(RotationStrategy::KeepSome(3))
                 .clear_targets()
                 .targets([
                     // Console output respects RUST_LOG environment variable. In

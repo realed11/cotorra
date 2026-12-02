@@ -559,8 +559,12 @@ pub fn judged(input: &PromptInput<'_>) -> Result<String, Sign> {
         return Err(Sign::ContinuesASentence);
     }
     // A term the piece may hold under another spelling is the model's call.
+    // The terms it was offered for their sound alone were never said.
     let mut terms = input.vocabulary.iter().chain(input.names);
-    if terms.any(|term| !input.text.contains(term.as_str())) {
+    if terms.any(|term| {
+        !input.text.contains(term.as_str())
+            && crate::audio_toolkit::may_be_written_otherwise(input.text, term)
+    }) {
         return Err(Sign::TermSpeltOtherwise);
     }
     let text = crate::output_rules::cleaned(input.text, input.language);
@@ -799,6 +803,34 @@ mod tests {
             ..PromptInput::default()
         };
         assert!(without_model(&written).is_some());
+        // A term offered for its sound alone was not said: Soundex hears
+        // "SignedUp" in "siguiente" and in "segunda".
+        let terms = vec!["SignedUp".to_string(), "Posthog".to_string()];
+        for text in [
+            "¿Qué es lo siguiente? ¿Con qué podemos continuar?",
+            "La segunda no es un fallo como tal.",
+        ] {
+            let sounds_alike = PromptInput {
+                text,
+                language: Some("es"),
+                vocabulary: &terms,
+                ..PromptInput::default()
+            };
+            assert!(without_model(&sounds_alike).is_some(), "{text}");
+        }
+        for text in [
+            "Vale, y post hoc, ¿qué tal? ¿Tenemos nuevos datos?",
+            "Usa el correo que tenemos de Signet Upp.",
+            "Lo he mirado en posthog esta mañana.",
+        ] {
+            let misheard = PromptInput {
+                text,
+                language: Some("es"),
+                vocabulary: &terms,
+                ..PromptInput::default()
+            };
+            assert_eq!(without_model(&misheard), None, "{text}");
+        }
 
         let french = PromptInput {
             text: "Demain j'ai une réunion avec l'équipe.",
