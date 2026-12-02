@@ -577,8 +577,88 @@ fn is_unspaced(c: char) -> bool {
     UNSPACED.is_match(c.encode_utf8(&mut [0; 4]))
 }
 
+/// Words a sentence never ends on, in Spanish and English: articles,
+/// conjunctions, possessives and the prepositions that are nothing else. A
+/// chunk that ends on one was cut in the middle of a sentence, whatever stop
+/// the model wrote after it. Words that can close a sentence in another
+/// sense are left out ("sobre", "para", "to", "in").
+const NEVER_LAST: &[&str] = &[
+    "el", "la", "los", "las", "un", "una", "unos", "unas", "de", "del", "al", "a", "en", "con",
+    "por", "sin", "desde", "hasta", "hacia", "y", "e", "o", "u", "pero", "porque", "ni", "sino",
+    "aunque", "que", "mi", "tu", "su", "mis", "tus", "sus", "muy", "tan", "the", "an", "of", "and",
+    "or", "but", "because", "my", "your", "their", "our", "from", "if", "than", "very",
+];
+
+/// Abbreviations whose stop is their own, not a sentence's.
+const ABBREVIATIONS: &[&str] = &[
+    "etc", "ej", "sr", "sra", "dr", "dra", "vs", "aprox", "núm", "pág", "tel", "ud", "uds", "mr",
+    "mrs", "ms", "st", "inc", "ltd", "approx",
+];
+
+/// What a joint between two chunks does to the sentence the cut fell in.
+#[derive(Debug, PartialEq, Eq)]
+enum Joint {
+    /// Nothing: the first chunk ended where a sentence did, as far as the
+    /// texts tell.
+    Leave,
+    /// The first chunk's final stop goes: the sentence carries on.
+    DropStop,
+    /// The stop goes, and the capital the model gave the next chunk too.
+    DropStopAndCapital,
+}
+
+/// Whether the stop that ends `before` is the model's answer to the audio
+/// ending there, and not the end of a sentence. A chunk is cut at a pause,
+/// and people pause in the middle of sentences; the model closes each chunk
+/// with a stop all the same ("que no tenga luego." + "que vaya lento").
+/// There are two certain signs: the model began the next chunk in lower
+/// case, as it does when it hears a sentence go on, or the chunk ends on a
+/// word no sentence ends on. Question and exclamation marks are the
+/// speaker's and stay.
+fn joint(before: &str, after: &str) -> Joint {
+    let Some(sentence) = before.strip_suffix('.') else {
+        return Joint::Leave;
+    };
+    // An ellipsis is a hesitation the model heard, not a closed chunk.
+    if sentence.ends_with(['.', '…']) {
+        return Joint::Leave;
+    }
+    let last_word = sentence
+        .rsplit(|c: char| c.is_whitespace())
+        .next()
+        .unwrap_or_default()
+        .trim_start_matches(|c: char| !c.is_alphanumeric())
+        .to_lowercase();
+    // "a.m." and "etc." keep their stop; a figure's is left alone too.
+    let ends_in_a_word = last_word.chars().all(char::is_alphabetic) && !last_word.is_empty();
+    if !ends_in_a_word || ABBREVIATIONS.contains(&last_word.as_str()) {
+        return Joint::Leave;
+    }
+    let mut next_word = after
+        .split(|c: char| c.is_whitespace())
+        .next()
+        .unwrap_or_default()
+        .chars();
+    let Some(first) = next_word.next() else {
+        return Joint::Leave;
+    };
+    if first.is_lowercase() {
+        return Joint::DropStop;
+    }
+    if !NEVER_LAST.contains(&last_word.as_str()) {
+        return Joint::Leave;
+    }
+    // "API" and "iPhone" are written that way anywhere in a sentence.
+    if first.is_uppercase() && next_word.all(|c| c.is_lowercase() || !c.is_alphanumeric()) {
+        Joint::DropStopAndCapital
+    } else {
+        Joint::DropStop
+    }
+}
+
 /// Chunk texts in order: a space between two chunks unless either side is
-/// unspaced script.
+/// unspaced script. A stop the model put where a chunk was cut in the middle
+/// of a sentence is taken out (see [`joint`]).
 pub fn join_transcripts<S: AsRef<str>>(texts: &[S]) -> String {
     let mut joined = String::new();
     let mut last: Option<char> = None;
@@ -587,9 +667,18 @@ pub fn join_transcripts<S: AsRef<str>>(texts: &[S]) -> String {
         let Some(first) = text.chars().next() else {
             continue;
         };
+        let mut lowered = None;
         if last.is_some_and(|last| !is_unspaced(last) && !is_unspaced(first)) {
+            let joint = joint(&joined, text);
+            if joint != Joint::Leave {
+                joined.pop();
+            }
+            if joint == Joint::DropStopAndCapital {
+                lowered = Some(first.to_lowercase().chain(text.chars().skip(1)).collect());
+            }
             joined.push(' ');
         }
+        let text: &str = lowered.as_ref().map_or(text, |lowered: &String| lowered);
         joined.push_str(text);
         last = text.chars().last();
     }
@@ -698,6 +787,69 @@ mod tests {
         );
         // CJK Extension B, outside the Basic Multilingual Plane.
         assert_eq!(join_transcripts(&["你好𠀀", "我们"]), "你好𠀀我们");
+    }
+
+    #[test]
+    fn a_chunk_cut_inside_a_sentence_loses_its_stop() {
+        // The model began the next chunk in lower case: the sentence goes on.
+        assert_eq!(
+            join_transcripts(&["Y que el producto no tenga luego.", "que vaya lento."]),
+            "Y que el producto no tenga luego que vaya lento."
+        );
+        // No sentence ends on an article, so the capital goes with the stop.
+        assert_eq!(
+            join_transcripts(&["Sigue a retomarlo porque las.", "Transcripciones lentas."]),
+            "Sigue a retomarlo porque las transcripciones lentas."
+        );
+        assert_eq!(
+            join_transcripts(&["I think the.", "Problem is here."]),
+            "I think the problem is here."
+        );
+        // A name written with inner capitals keeps them.
+        assert_eq!(
+            join_transcripts(&["Lo subimos a.", "GitHub mañana."]),
+            "Lo subimos a GitHub mañana."
+        );
+        // Three chunks: each joint is judged on its own.
+        assert_eq!(
+            join_transcripts(&["Solo en caso.", "de que sean.", "Muchos más."]),
+            "Solo en caso de que sean. Muchos más."
+        );
+    }
+
+    #[test]
+    fn a_chunk_that_ends_a_sentence_keeps_its_stop() {
+        assert_eq!(
+            join_transcripts(&["No se ven.", "Entonces me imagino el caso."]),
+            "No se ven. Entonces me imagino el caso."
+        );
+        // The speaker's own marks stay, whatever follows.
+        assert_eq!(
+            join_transcripts(&["Hola, ¿qué tal?", "esto es una prueba."]),
+            "Hola, ¿qué tal? esto es una prueba."
+        );
+        assert_eq!(
+            join_transcripts(&["No sé...", "igual mañana."]),
+            "No sé... igual mañana."
+        );
+        // An abbreviation's stop and a figure's are not the chunk's.
+        assert_eq!(
+            join_transcripts(&["Trae pan, leche, etc.", "y luego vuelve."]),
+            "Trae pan, leche, etc. y luego vuelve."
+        );
+        assert_eq!(
+            join_transcripts(&["Quedamos a las 10 a.m.", "o a las 11."]),
+            "Quedamos a las 10 a.m. o a las 11."
+        );
+        assert_eq!(
+            join_transcripts(&["Sube a la versión 2.", "que ya salió."]),
+            "Sube a la versión 2. que ya salió."
+        );
+        // A script without case gives no sign either way.
+        assert_eq!(
+            join_transcripts(&["قال مرحبا.", "ثم ذهب."]),
+            "قال مرحبا. ثم ذهب."
+        );
     }
 
     /// Scores each frame with its first sample, so a test clip carries its
