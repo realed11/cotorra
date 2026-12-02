@@ -220,8 +220,8 @@ const BEFORE_THE_VERB: &[&str] = &[
 /// Verbs that open a request said as a question: "¿me puedes explicar cómo
 /// funciona?". Folded, as [`Word::folded`] is.
 const CAN_YOU: &[&str] = &[
-    "puedes", "podrias", "podeis", "podriais", "puede", "podria", "pueden", "podrian", "sabes",
-    "sabeis", "sabe", "saben",
+    "puedes", "podes", "podrias", "podeis", "podriais", "puede", "podria", "pueden", "podrian",
+    "sabes", "sabeis", "sabe", "saben", "dirias",
 ];
 
 /// Words "digo" follows as the verb it is, not as a take-back: "si digo",
@@ -443,7 +443,7 @@ fn sign_in(text: &str) -> Option<Sign> {
                 .next()
                 .is_some_and(char::is_lowercase);
             // "etc., y luego": the stop is the abbreviation's.
-            let abbreviated = gap_before(i).contains(',');
+            let abbreviated = gap_before(i).contains(".,");
             if lowered && i > 0 && !follows_a_mark(gap_before(i)) && !abbreviated {
                 return Some(Sign::LowerCaseAfterAStop);
             }
@@ -787,6 +787,8 @@ mod tests {
             // A question that opens after a word or two, or by asking.
             "Y eso cómo se hace.",
             "Oye, tú sabes dónde está el archivo.",
+            "Me dirías cómo funciona.",
+            "Me podés explicar cómo funciona.",
             "Por qué va tan lento.",
             // A take-back, with its commas or without.
             "Quedamos el martes, digo, el miércoles.",
