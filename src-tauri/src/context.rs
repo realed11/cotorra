@@ -296,9 +296,12 @@ pub fn running_apps() -> Vec<ExcludedApp> {
 pub enum PasteTarget {
     /// A text field, or something inside one.
     Editable,
-    /// Nothing has the focus, or what has it holds no text.
+    /// The focus is on something that holds no text for certain: a file
+    /// list, a button. Or the app has no window at all.
     NotEditable,
-    /// Accessibility could not tell.
+    /// Accessibility could not tell. A paste goes ahead: holding back a
+    /// dictation the user aimed at a field is worse than a paste into
+    /// nothing.
     Unknown,
 }
 
@@ -306,9 +309,87 @@ pub enum PasteTarget {
 /// text selection.
 const TEXT_ROLES: &[&str] = &["AXTextField", "AXTextArea", "AXComboBox"];
 
+/// Roles that hold no text, the only ones a paste is held back for. A role
+/// missing here (a group, a scroll area, a table, the window itself) says
+/// nothing: apps that draw their own text report one of those with the
+/// cursor in a field, and a spreadsheet takes a paste on a selected cell.
+const NON_TEXT_ROLES: &[&str] = &[
+    "AXOutline",
+    "AXList",
+    "AXBrowser",
+    "AXButton",
+    "AXCheckBox",
+    "AXRadioButton",
+    "AXPopUpButton",
+    "AXMenuButton",
+    "AXDisclosureTriangle",
+    "AXSlider",
+    "AXImage",
+];
+
 /// How many parents of the focused element are asked, for a focus that lands
 /// on a part of a text field rather than the field itself.
 const EDITABLE_ANCESTORS: usize = 8;
+
+/// What one element says about itself, on the way up from the focused one.
+struct Link {
+    role: Option<String>,
+    has_selection: bool,
+}
+
+/// Where a paste would land, from the focused element (first) and its
+/// parents. Only [`NON_TEXT_ROLES`] on the focused element itself, outside
+/// web content, means there is no field.
+fn judge(links: impl IntoIterator<Item = Link>) -> PasteTarget {
+    let mut focused_role = None;
+    for (depth, link) in links.into_iter().take(EDITABLE_ANCESTORS + 1).enumerate() {
+        if depth == 0 {
+            focused_role.clone_from(&link.role);
+        }
+        let role = link.role.as_deref();
+        // Past the field's own window nothing is a field any more, and an
+        // application element may answer for its whole UI (Finder reports a
+        // text selection on itself while a file list has the focus).
+        if matches!(role, Some("AXWindow" | "AXApplication")) {
+            break;
+        }
+        if role.is_some_and(|role| TEXT_ROLES.contains(&role)) || link.has_selection {
+            return PasteTarget::Editable;
+        }
+        // A page may take text where its accessibility tree shows none.
+        if role == Some("AXWebArea") {
+            return PasteTarget::Unknown;
+        }
+    }
+    match focused_role {
+        Some(role) if NON_TEXT_ROLES.contains(&role.as_str()) => PasteTarget::NotEditable,
+        _ => PasteTarget::Unknown,
+    }
+}
+
+/// `focused` and its parents as [`Link`]s, each read only when asked for.
+fn links(focused: CFRetained<AXUIElement>) -> impl Iterator<Item = Link> {
+    let mut element = Some(focused);
+    let mut first = true;
+    std::iter::from_fn(move || {
+        if !std::mem::take(&mut first) {
+            element = element
+                .take()
+                .and_then(|child| element_attribute(&child, "AXParent"));
+        }
+        let element = element.as_ref()?;
+        // SAFETY: `element` is a valid element.
+        unsafe { element.set_messaging_timeout(MESSAGING_TIMEOUT) };
+        let role = string_attribute(element, "AXRole");
+        let settled = role.as_deref().is_some_and(|role| {
+            TEXT_ROLES.contains(&role) || matches!(role, "AXWindow" | "AXApplication")
+        });
+        Some(Link {
+            has_selection: !settled && selected_range(element).is_some(),
+            role,
+        })
+    })
+}
 
 /// Where a paste into the app `pid` would land. Never reads the text itself.
 pub fn paste_target(pid: i32) -> PasteTarget {
@@ -316,37 +397,46 @@ pub fn paste_target(pid: i32) -> PasteTarget {
     let app = unsafe { AXUIElement::new_application(pid) };
     // SAFETY: `app` is a valid element.
     unsafe { app.set_messaging_timeout(MESSAGING_TIMEOUT) };
-    let mut element = match copy_attribute_or_error(&app, "AXFocusedUIElement") {
+    let target = match copy_attribute_or_error(&app, "AXFocusedUIElement") {
         Ok(value) => match value.downcast::<AXUIElement>() {
-            Ok(element) => element,
-            Err(_) => return PasteTarget::Unknown,
+            Ok(element) => judge(links(element)),
+            Err(_) => PasteTarget::Unknown,
         },
-        Err(AXError::NoValue) => return PasteTarget::NotEditable,
-        Err(_) => return PasteTarget::Unknown,
+        // Chromium and Electron apps name no focused element until an
+        // assistive app has turned their accessibility on, cursor in a field
+        // or not. Only an app with no window either has nothing to paste
+        // into.
+        Err(AXError::NoValue) => {
+            if element_attribute(&app, "AXFocusedWindow").is_some() {
+                PasteTarget::Unknown
+            } else {
+                PasteTarget::NotEditable
+            }
+        }
+        Err(_) => PasteTarget::Unknown,
     };
-    for _ in 0..=EDITABLE_ANCESTORS {
-        // SAFETY: `element` is a valid element.
-        unsafe { element.set_messaging_timeout(MESSAGING_TIMEOUT) };
-        let role = string_attribute(&element, "AXRole");
-        // Past the field's own window nothing is a field any more, and an
-        // application element may answer for its whole UI (Finder reports a
-        // text selection on itself while a file list has the focus).
-        if matches!(role.as_deref(), Some("AXWindow" | "AXApplication")) {
-            break;
-        }
-        if role
-            .as_deref()
-            .is_some_and(|role| TEXT_ROLES.contains(&role))
-            || selected_range(&element).is_some()
-        {
-            return PasteTarget::Editable;
-        }
-        match element_attribute(&element, "AXParent") {
-            Some(parent) => element = parent,
-            None => break,
+    if target == PasteTarget::NotEditable {
+        if let Some(panel) = panel_target(pid) {
+            return panel;
         }
     }
-    PasteTarget::NotEditable
+    target
+}
+
+/// Where a paste would land when the keyboard belongs to another app than
+/// the one in front: Spotlight and launchers type into a panel that never
+/// becomes the frontmost app. `None` when the focus is in `frontmost` or
+/// nobody says where it is.
+fn panel_target(frontmost: i32) -> Option<PasteTarget> {
+    // SAFETY: creating the system-wide element is always valid.
+    let system = unsafe { AXUIElement::new_system_wide() };
+    // SAFETY: `system` is a valid element.
+    unsafe { system.set_messaging_timeout(MESSAGING_TIMEOUT) };
+    let focused = element_attribute(&system, "AXFocusedUIElement")?;
+    let mut pid = 0;
+    // SAFETY: `pid` is a valid place for the result.
+    let read = unsafe { focused.pid(NonNull::from(&mut pid)) };
+    (read == AXError::Success && pid != frontmost).then(|| judge(links(focused)))
 }
 
 #[derive(Default)]
@@ -606,6 +696,93 @@ pub fn ends_sentence(c: char) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Prints where a paste into running apps would land, to check the rules
+    /// against real apps: `COTORRA_PASTE_PIDS=123,456 cargo test --lib
+    /// paste_target_of_running_apps -- --ignored --nocapture`. The process
+    /// needs the Accessibility permission.
+    #[test]
+    #[ignore = "reads other apps through Accessibility"]
+    fn paste_target_of_running_apps() {
+        let pids = std::env::var("COTORRA_PASTE_PIDS").unwrap_or_default();
+        for pid in pids.split(',').filter_map(|pid| pid.trim().parse().ok()) {
+            println!("{pid}: {:?}", paste_target(pid));
+        }
+    }
+
+    fn link(role: &str, has_selection: bool) -> Link {
+        Link {
+            role: Some(role.to_string()),
+            has_selection,
+        }
+    }
+
+    #[test]
+    fn a_text_field_or_anything_inside_one_takes_a_paste() {
+        assert_eq!(judge([link("AXTextArea", false)]), PasteTarget::Editable);
+        assert_eq!(
+            judge([
+                link("AXStaticText", false),
+                link("AXGroup", false),
+                link("AXTextField", false),
+            ]),
+            PasteTarget::Editable
+        );
+        // A custom view that reports a cursor.
+        assert_eq!(judge([link("AXGroup", true)]), PasteTarget::Editable);
+    }
+
+    #[test]
+    fn a_file_list_or_a_button_takes_none() {
+        // Finder with a file list focused: the application element reports a
+        // selection, which must not count.
+        assert_eq!(
+            judge([
+                link("AXOutline", false),
+                link("AXScrollArea", false),
+                link("AXSplitGroup", false),
+                link("AXWindow", false),
+                link("AXApplication", true),
+            ]),
+            PasteTarget::NotEditable
+        );
+        assert_eq!(
+            judge([link("AXButton", false), link("AXWindow", false)]),
+            PasteTarget::NotEditable
+        );
+    }
+
+    #[test]
+    fn a_role_that_says_nothing_lets_the_paste_go_ahead() {
+        // A Catalyst app (WhatsApp) and apps that draw their own text.
+        assert_eq!(
+            judge([link("AXGroup", false), link("AXWindow", false)]),
+            PasteTarget::Unknown
+        );
+        assert_eq!(judge([link("AXWindow", false)]), PasteTarget::Unknown);
+        assert_eq!(judge([link("AXScrollArea", false)]), PasteTarget::Unknown);
+        assert_eq!(
+            judge([Link {
+                role: None,
+                has_selection: false
+            }]),
+            PasteTarget::Unknown
+        );
+        assert_eq!(judge([]), PasteTarget::Unknown);
+    }
+
+    #[test]
+    fn web_content_is_never_ruled_out() {
+        assert_eq!(
+            judge([
+                link("AXButton", false),
+                link("AXGroup", false),
+                link("AXWebArea", false),
+                link("AXWindow", false),
+            ]),
+            PasteTarget::Unknown
+        );
+    }
 
     #[test]
     fn a_sentence_left_open_is_continued() {
