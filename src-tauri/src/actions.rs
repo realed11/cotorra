@@ -1271,7 +1271,7 @@ fn paste_last_transcript(app: &AppHandle) {
             let settings = get_settings(&app);
             let context = settings
                 .cleanup_use_context
-                .then(|| crate::context::capture(&app))
+                .then(|| crate::context::capture(&app, false))
                 .flatten();
             let rules = Rules::new(&settings, context.as_ref(), entry.language.as_deref());
             let spoken = output_rules::dictated(

@@ -817,7 +817,7 @@ impl CleanupManager {
                 .name("dictation-context".into())
                 .spawn(move || {
                     let started = Instant::now();
-                    let context = context::capture(&manager.app);
+                    let context = context::capture(&manager.app, true);
                     let read_in = started.elapsed();
                     // What was found, never the text itself.
                     match &context {
