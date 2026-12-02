@@ -217,9 +217,13 @@ pub async fn clean(
         return CleanupOutcome::Skipped(Skip::Transcript(reason));
     }
     // Nothing for the model to mend: the rules alone, and no wait.
-    if let Some(text) = plain::without_model(input) {
-        debug!("Cleanup: nothing to mend, the model was not asked");
-        return CleanupOutcome::Cleaned(text);
+    match plain::judged(input) {
+        Ok(text) => {
+            debug!("Cleanup: nothing to mend, the model was not asked");
+            return CleanupOutcome::Cleaned(text);
+        }
+        // Which sign, never the text.
+        Err(sign) => debug!("Cleanup: the model is asked ({sign:?})"),
     }
     let max_tokens = prompt::max_tokens_for(input.text);
     // Dropping the request at the deadline closes its connection, which

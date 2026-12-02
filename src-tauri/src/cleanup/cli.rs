@@ -80,6 +80,9 @@ struct Scored {
     missing: Vec<String>,
     forbidden: Vec<String>,
     lines: Option<usize>,
+    /// What in the whole text sent it to the model (`plain::Sign`); `null`
+    /// when the rules alone cleaned it.
+    asked: Option<String>,
     pasted: String,
 }
 
@@ -189,7 +192,7 @@ async fn clean_sample(
     model: &models::CleanupModel,
     sample: &Sample,
     pieces: bool,
-) -> (String, CleanupOutcome, Duration) {
+) -> (String, CleanupOutcome, Duration, Option<String>) {
     let settings = get_default_settings();
     let rules = Rules::new(&settings, None, sample.lang.as_deref());
     let spoken = output_rules::dictated(&sample.text, settings.voice_press_enter, &rules).text;
@@ -204,6 +207,9 @@ async fn clean_sample(
         before: sample.before.as_deref(),
         names: &sample.names,
     };
+    let asked = super::plain::judged(&input)
+        .err()
+        .map(|sign| format!("{sign:?}"));
     let started = Instant::now();
     let outcome = if pieces {
         let cut = split::pieces(&spoken);
@@ -220,6 +226,7 @@ async fn clean_sample(
         output_rules::rewrite(cleaned, &spoken, &rules),
         outcome,
         took,
+        asked,
     )
 }
 
@@ -241,7 +248,7 @@ fn bench(
         let mut times = Vec::new();
         for _ in 0..runs {
             for sample in samples {
-                let (pasted, outcome, took) =
+                let (pasted, outcome, took, asked) =
                     clean_sample(server, launch, model, sample, args.pieces).await;
                 let missing: Vec<String> = sample
                     .must_contain
@@ -275,6 +282,7 @@ fn bench(
                     missing,
                     forbidden,
                     lines: sample.lines.map(|_| lines),
+                    asked,
                     pasted,
                 };
                 if args.json {
