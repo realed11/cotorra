@@ -20,19 +20,60 @@
 
 use crate::frontmost_app;
 use crate::settings::ExcludedApp;
+use log::debug;
 use objc2_app_kit::{
     NSApplicationActivationPolicy, NSPasteboard, NSPasteboardTypeString, NSWorkspace,
 };
 use objc2_application_services::{AXError, AXUIElement, AXValue, AXValueType};
-use objc2_core_foundation::{CFRange, CFRetained, CFString, CFType};
+use objc2_core_foundation::{CFBoolean, CFNumber, CFRange, CFRetained, CFString, CFType};
 use std::ffi::c_void;
 use std::ptr::NonNull;
-use std::time::Duration;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
 use tauri::AppHandle;
 
 /// How long one read waits for the other app. The system's default is six
 /// seconds, which a hung app would spend in full on every attribute.
 pub(crate) const MESSAGING_TIMEOUT: f32 = 0.3;
+
+/// How long an app whose accessibility was just turned on is given to name
+/// its focused element ([`wake`]). Chromium builds its tree in the
+/// background: measured on an M4, T3 Code (Electron) and Brave both took
+/// between 2 and 4 s.
+const WAKE_WAIT: Duration = Duration::from_secs(5);
+
+/// How often the focused element is asked for meanwhile.
+const WAKE_POLL: Duration = Duration::from_millis(100);
+
+/// Chromium browsers. They have no `AXManualAccessibility`, and turn their
+/// accessibility on for `AXEnhancedUserInterface` instead, the switch
+/// VoiceOver sets. Every AppKit app has that attribute and some change how
+/// their windows behave under it, so it is set on these alone.
+const CHROMIUM_BROWSERS: &[&str] = &[
+    "com.google.Chrome",
+    "com.google.Chrome.beta",
+    "com.google.Chrome.dev",
+    "com.google.Chrome.canary",
+    "org.chromium.Chromium",
+    "com.brave.Browser",
+    "com.brave.Browser.beta",
+    "com.brave.Browser.nightly",
+    "com.microsoft.edgemac",
+    "company.thebrowser.Browser",
+    "company.thebrowser.dia",
+    "com.vivaldi.Vivaldi",
+    "com.operasoftware.Opera",
+    "ai.perplexity.comet",
+    "com.openai.atlas",
+];
+
+/// The apps already asked to turn their accessibility on, by pid, so each is
+/// asked and waited for once. Electron's attribute reads false even while
+/// it is on, so the app cannot be asked whether it was.
+static WOKEN: Mutex<Vec<i32>> = Mutex::new(Vec::new());
+
+/// More pids than apps a session wakes; the oldest is forgotten first.
+const WOKEN_MAX: usize = 64;
 
 /// How long to wait for the main thread to name the frontmost app.
 const FRONTMOST_TIMEOUT: Duration = Duration::from_millis(500);
@@ -125,7 +166,13 @@ pub fn is_excluded(bundle_id: &str, excluded: &[ExcludedApp]) -> bool {
 ///
 /// Call only while the setting that lets the cleanup use the app's context is
 /// on; an excluded app ([`is_excluded`]) is not read even then.
-pub fn capture(app: &AppHandle) -> Option<DictationContext> {
+///
+/// An Electron app or a Chromium browser names no focused element until an
+/// assistive app turns its accessibility on. The first read of such an app
+/// does ([`wake`]), and with `wait_for_wake` waits up to [`WAKE_WAIT`] for
+/// the field to appear: pass it where the caller is not holding anything up
+/// (the read as a recording starts runs on its own thread).
+pub fn capture(app: &AppHandle, wait_for_wake: bool) -> Option<DictationContext> {
     let identity = frontmost_identity(app)?;
     let settings = crate::settings::get_settings(app);
     if is_excluded(&identity.bundle_id, &settings.context_excluded_apps) {
@@ -137,7 +184,7 @@ pub fn capture(app: &AppHandle) -> Option<DictationContext> {
         });
     }
 
-    let focus = read_focus(identity.pid);
+    let focus = read_focus(identity.pid, &identity.bundle_id, wait_for_wake);
     // Beside a password field the clipboard may hold that password.
     let clipboard = if focus.secure_field {
         None
@@ -450,7 +497,7 @@ struct Focus {
     secure_field: bool,
 }
 
-fn read_focus(pid: i32) -> Focus {
+fn read_focus(pid: i32, bundle_id: &str, wait_for_wake: bool) -> Focus {
     // SAFETY: creating an element for a pid is always valid; a pid that has
     // exited only makes the reads below fail.
     let app = unsafe { AXUIElement::new_application(pid) };
@@ -464,7 +511,25 @@ fn read_focus(pid: i32) -> Focus {
         ..Focus::default()
     };
 
-    let Some(field) = element_attribute(&app, "AXFocusedUIElement") else {
+    let field = match copy_attribute_or_error(&app, "AXFocusedUIElement") {
+        Ok(value) => value.downcast::<AXUIElement>().ok(),
+        Err(AXError::NoValue) if wake(&app, pid, bundle_id) && wait_for_wake => {
+            let started = Instant::now();
+            let field = focus_after_wake(&app);
+            debug!(
+                "{bundle_id} {} its focused element {:?} after its accessibility was turned on",
+                if field.is_some() {
+                    "named"
+                } else {
+                    "had not named"
+                },
+                started.elapsed()
+            );
+            field
+        }
+        Err(_) => None,
+    };
+    let Some(field) = field else {
         return focus;
     };
     // SAFETY: `field` is a valid element.
@@ -499,6 +564,104 @@ fn read_focus(pid: i32) -> Focus {
     }
     focus.text_after_cursor = text_after_cursor(&field);
     focus
+}
+
+/// Asks an app that names no focused element to turn its accessibility on,
+/// once per process. Returns whether it was asked just now, so the field
+/// may appear shortly.
+///
+/// Chromium keeps its accessibility tree off until an assistive app asks,
+/// and until then an Electron app or a Chromium browser answers "no value"
+/// for the focused element, cursor in a field or not: no text around the
+/// cursor, no names, no join with what is written. Electron takes
+/// `AXManualAccessibility`, which exists for this and touches nothing else;
+/// the browsers in [`CHROMIUM_BROWSERS`] take `AXEnhancedUserInterface`.
+/// The tree costs that app some work while it runs, and it stays on until
+/// the app quits.
+///
+/// Code editors are left alone: VS Code and its forks take the switch for a
+/// screen reader and change how the editor behaves.
+fn wake(app: &AXUIElement, pid: i32, bundle_id: &str) -> bool {
+    if crate::cleanup::apps::is_code_app(bundle_id) {
+        return false;
+    }
+    let Some(switch) = wake_switch(
+        bundle_id,
+        bool_attribute(app, "AXManualAccessibility"),
+        || bool_attribute(app, "AXEnhancedUserInterface"),
+    ) else {
+        return false;
+    };
+    {
+        let mut woken = WOKEN.lock().unwrap_or_else(|e| e.into_inner());
+        if woken.contains(&pid) {
+            return false;
+        }
+        if woken.len() == WOKEN_MAX {
+            woken.remove(0);
+        }
+        woken.push(pid);
+    }
+    let attribute = CFString::from_static_str(switch);
+    // SAFETY: `app` is a valid element and the value a CFBoolean, the type
+    // both attributes take. Chromium answers an error to some of these
+    // writes and turns its accessibility on all the same, so the answer says
+    // nothing.
+    let _ = unsafe { app.set_attribute_value(&attribute, CFBoolean::new(true)) };
+    debug!("Asked {bundle_id} to turn its accessibility on ({switch})");
+    true
+}
+
+/// The attribute that turns on the accessibility of an app, from what the
+/// app answers for `AXManualAccessibility` and `AXEnhancedUserInterface`, or
+/// `None` when there is nothing to turn on.
+fn wake_switch(
+    bundle_id: &str,
+    manual: Result<bool, AXError>,
+    enhanced: impl FnOnce() -> Result<bool, AXError>,
+) -> Option<&'static str> {
+    match manual {
+        // Only Electron has it, and it reads false even while it is on.
+        Ok(_) => Some("AXManualAccessibility"),
+        // This one reads true while it is on: VoiceOver or another dictation
+        // app set it, and the focus is truly nowhere.
+        Err(AXError::AttributeUnsupported) if is_chromium_browser(bundle_id) => {
+            (enhanced() == Ok(false)).then_some("AXEnhancedUserInterface")
+        }
+        Err(_) => None,
+    }
+}
+
+fn is_chromium_browser(bundle_id: &str) -> bool {
+    CHROMIUM_BROWSERS
+        .iter()
+        .any(|id| id.eq_ignore_ascii_case(bundle_id))
+}
+
+/// The focused element of an app just woken, as soon as it names one, or
+/// `None` after [`WAKE_WAIT`].
+fn focus_after_wake(app: &AXUIElement) -> Option<CFRetained<AXUIElement>> {
+    let started = Instant::now();
+    while started.elapsed() < WAKE_WAIT {
+        std::thread::sleep(WAKE_POLL);
+        if let Some(field) = element_attribute(app, "AXFocusedUIElement") {
+            return Some(field);
+        }
+    }
+    None
+}
+
+/// A boolean attribute, which apps hand back as a CFBoolean or a number.
+fn bool_attribute(element: &AXUIElement, name: &'static str) -> Result<bool, AXError> {
+    let value = copy_attribute_or_error(element, name)?;
+    if let Some(flag) = value.downcast_ref::<CFBoolean>() {
+        return Ok(flag.as_bool());
+    }
+    value
+        .downcast_ref::<CFNumber>()
+        .and_then(CFNumber::as_i64)
+        .map(|number| number != 0)
+        .ok_or(AXError::NoValue)
 }
 
 /// Up to [`AFTER_UNITS`] of the text after the cursor (or the selection).
@@ -710,6 +873,85 @@ mod tests {
         }
     }
 
+    /// Prints what is read around the cursor of running apps, as counts and
+    /// never the text, and how long it took: `COTORRA_CONTEXT_APPS=
+    /// 123:com.example.app,456:com.other.app cargo test --lib
+    /// context_of_running_apps -- --ignored --nocapture`. The first read of
+    /// an Electron app or a Chromium browser turns its accessibility on and
+    /// waits for it. The process needs the Accessibility permission.
+    #[test]
+    #[ignore = "reads other apps through Accessibility, and turns it on in Chromium apps"]
+    fn context_of_running_apps() {
+        let apps = std::env::var("COTORRA_CONTEXT_APPS").unwrap_or_default();
+        for app in apps.split(',') {
+            let Some((pid, bundle_id)) = app.trim().split_once(':') else {
+                continue;
+            };
+            let Ok(pid) = pid.parse() else { continue };
+            for read in ["first", "second"] {
+                let started = Instant::now();
+                let focus = read_focus(pid, bundle_id, true);
+                println!(
+                    "{bundle_id} {read} read in {:?}: title {}, {} chars before, {} after, {} selected, at start {}, secure {}, {} names",
+                    started.elapsed(),
+                    focus.window_title.is_some(),
+                    focus.text_before_cursor.as_deref().map_or(0, |text| text.chars().count()),
+                    focus.text_after_cursor.as_deref().map_or(0, |text| text.chars().count()),
+                    focus.selected_text.as_deref().map_or(0, |text| text.chars().count()),
+                    focus.at_field_start,
+                    focus.secure_field,
+                    names_near(&focus, None).len(),
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn an_electron_app_takes_the_manual_switch_whatever_it_reads() {
+        let unread = || -> Result<bool, AXError> { panic!("not asked") };
+        for read in [false, true] {
+            assert_eq!(
+                wake_switch("com.tinyspeck.slackmacgap", Ok(read), unread),
+                Some("AXManualAccessibility")
+            );
+        }
+    }
+
+    #[test]
+    fn a_chromium_browser_takes_the_enhanced_interface_switch_while_it_is_off() {
+        let unsupported = Err(AXError::AttributeUnsupported);
+        assert_eq!(
+            wake_switch("com.brave.Browser", unsupported, || Ok(false)),
+            Some("AXEnhancedUserInterface")
+        );
+        assert_eq!(
+            wake_switch("com.brave.Browser", unsupported, || Ok(true)),
+            None
+        );
+        assert_eq!(
+            wake_switch("com.brave.Browser", unsupported, || Err(
+                AXError::CannotComplete
+            )),
+            None
+        );
+    }
+
+    #[test]
+    fn other_apps_are_left_as_they_are() {
+        let unread = || -> Result<bool, AXError> { panic!("not asked") };
+        for bundle_id in ["com.apple.Safari", "org.mozilla.firefox", "com.apple.Notes"] {
+            assert_eq!(
+                wake_switch(bundle_id, Err(AXError::AttributeUnsupported), unread),
+                None
+            );
+        }
+        // An app that does not answer is not a browser to wake either.
+        assert_eq!(
+            wake_switch("com.brave.Browser", Err(AXError::CannotComplete), unread),
+            None
+        );
+    }
+
     fn link(role: &str, has_selection: bool) -> Link {
         Link {
             role: Some(role.to_string()),
@@ -906,7 +1148,7 @@ mod tests {
     #[test]
     fn an_app_that_is_gone_gives_an_empty_focus() {
         // No process has this pid, so every read fails and nothing panics.
-        let focus = read_focus(i32::MAX - 1);
+        let focus = read_focus(i32::MAX - 1, "com.example.gone", true);
         assert_eq!(focus.window_title, None);
         assert_eq!(focus.text_before_cursor, None);
         assert_eq!(focus.selected_text, None);
