@@ -26,6 +26,7 @@ pub mod plain;
 pub mod prompt;
 pub mod server;
 pub mod split;
+pub mod takeback;
 
 use crate::context::{self, DictationContext};
 use crate::managers::model::TransferEvent;
@@ -216,6 +217,16 @@ pub async fn clean(
     if let Some(reason) = guard::skip_reason(input.text) {
         return CleanupOutcome::Skipped(Skip::Transcript(reason));
     }
+    // What the speaker took back by saying it again is gone before the
+    // model, or anyone, reads the piece.
+    let said = takeback::without_restated(input.text);
+    if said.len() != input.text.len() {
+        debug!("Cleanup: a clause said again after a take-back was dropped");
+    }
+    let input = &PromptInput {
+        text: &said,
+        ..input.clone()
+    };
     // Nothing for the model to mend: the rules alone, and no wait.
     match plain::judged(input) {
         Ok(text) => {

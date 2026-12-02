@@ -274,13 +274,13 @@ const EN_QUESTION_WORDS: &[&str] = &[
 const UNPUNCTUATED_WORDS: usize = 25;
 
 /// A word of the text, folded for comparing, and where it is.
-struct Word {
-    folded: String,
-    start: usize,
-    end: usize,
+pub(super) struct Word {
+    pub(super) folded: String,
+    pub(super) start: usize,
+    pub(super) end: usize,
 }
 
-fn words(text: &str) -> Vec<Word> {
+pub(super) fn words(text: &str) -> Vec<Word> {
     let mut found = Vec::new();
     let mut start = None;
     for (at, c) in text.char_indices() {
@@ -308,7 +308,7 @@ fn words(text: &str) -> Vec<Word> {
 
 /// The phrase of `phrases` that starts at word `i`, as how many words it
 /// takes. The longest wins.
-fn phrase_at(words: &[Word], i: usize, phrases: &[&str]) -> Option<usize> {
+pub(super) fn phrase_at(words: &[Word], i: usize, phrases: &[&str]) -> Option<usize> {
     phrases
         .iter()
         .filter_map(|phrase| {
@@ -324,13 +324,13 @@ fn phrase_at(words: &[Word], i: usize, phrases: &[&str]) -> Option<usize> {
 }
 
 /// Whether only spaces, with a comma among them, lie in `between`.
-fn is_comma(between: &str) -> bool {
+pub(super) fn is_comma(between: &str) -> bool {
     between.contains(',') && between.chars().all(|c| c == ',' || c == ' ')
 }
 
 /// Whether a sentence ends in `between`: a stop, a question or exclamation
 /// mark, or a line break.
-fn ends_sentence(between: &str) -> bool {
+pub(super) fn ends_sentence(between: &str) -> bool {
     between.contains(['.', '?', '!', '\n'])
 }
 
@@ -558,16 +558,18 @@ pub fn judged(input: &PromptInput<'_>) -> Result<String, Sign> {
     if continues {
         return Err(Sign::ContinuesASentence);
     }
+    // A clause the speaker took back and said again is gone before the
+    // signs are looked for: what is left may need nobody.
+    let said = super::takeback::without_restated(input.text);
     // A term the piece may hold under another spelling is the model's call.
     // The terms it was offered for their sound alone were never said.
     let mut terms = input.vocabulary.iter().chain(input.names);
     if terms.any(|term| {
-        !input.text.contains(term.as_str())
-            && crate::audio_toolkit::may_be_written_otherwise(input.text, term)
+        !said.contains(term.as_str()) && crate::audio_toolkit::may_be_written_otherwise(&said, term)
     }) {
         return Err(Sign::TermSpeltOtherwise);
     }
-    let text = crate::output_rules::cleaned(input.text, input.language);
+    let text = crate::output_rules::cleaned(&said, input.language);
     match sign_in(&text) {
         Some(sign) => Err(sign),
         None => Ok(capitalised(text)),
