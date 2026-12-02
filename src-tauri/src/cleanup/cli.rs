@@ -207,9 +207,16 @@ async fn clean_sample(
         before: sample.before.as_deref(),
         names: &sample.names,
     };
-    let asked = super::plain::judged(&input)
-        .err()
-        .map(|sign| format!("{sign:?}"));
+    // Judged with the terms a piece is told about, as the app does.
+    let mut terms = super::vocabulary_for(&spoken, &sample.vocabulary);
+    terms.extend(super::names_for(&spoken, &sample.names));
+    let asked = super::plain::judged(&PromptInput {
+        vocabulary: &terms,
+        names: &[],
+        ..input.clone()
+    })
+    .err()
+    .map(|sign| format!("{sign:?}"));
     let started = Instant::now();
     let outcome = if pieces {
         let cut = split::pieces(&spoken);

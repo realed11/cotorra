@@ -183,6 +183,32 @@ pub fn custom_words_in(
         .collect()
 }
 
+/// How many letters in each hundred of a run of words may differ from a
+/// term's for the run to be that term misheard: "post hoc" for "Posthog"
+/// is 14, "Signet Upp" for "SignedUp" 22, "pos joc" 43. "segunda" is 50
+/// from "SignedUp" and "siguiente" 56, two words nobody misheard.
+const MISHEARD_LETTERS_PERCENT: usize = 45;
+
+/// Whether `text` may hold `term` written another way: a run of one to
+/// three of its words is the term but for a few letters, or for its case
+/// and spaces. Sound does not count here as it does in
+/// [`custom_words_in`], where Soundex hears "SignedUp" in "siguiente".
+pub fn may_be_written_otherwise(text: &str, term: &str) -> bool {
+    let key = build_match_key(term);
+    let key_len = key.chars().count();
+    if key_len == 0 {
+        return false;
+    }
+    let words: Vec<&str> = text.split_whitespace().collect();
+    (0..words.len()).any(|start| {
+        (1..=3.min(words.len() - start)).any(|n| {
+            let run = build_ngram(&words[start..start + n]);
+            let longest = run.chars().count().max(key_len);
+            !run.is_empty() && levenshtein(&run, &key) * 100 <= longest * MISHEARD_LETTERS_PERCENT
+        })
+    })
+}
+
 /// Applies custom word corrections to transcribed text using fuzzy matching
 ///
 /// This function corrects words in the input text by finding the best matches
@@ -572,6 +598,28 @@ mod tests {
         )
         .is_empty());
         assert!(custom_words_in("anything", &[], 0.4, 20).is_empty());
+    }
+
+    #[test]
+    fn a_term_written_otherwise_is_a_few_letters_away_not_a_like_sound() {
+        for (text, term) in [
+            ("Vale, y post hoc, ¿qué tal?", "Posthog"),
+            ("el correo de Signet Upp.", "SignedUp"),
+            ("lo he subido a ver cel", "Vercel"),
+            ("está en supa base", "Supabase"),
+            ("lo vi en posthog", "Posthog"),
+        ] {
+            assert!(may_be_written_otherwise(text, term), "{text}");
+        }
+        for (text, term) in [
+            ("¿Qué es lo siguiente?", "SignedUp"),
+            ("La segunda no es un fallo.", "SignedUp"),
+            ("¿Con qué podemos continuar?", "Posthog"),
+            ("", "Posthog"),
+            ("Mañana tengo reunión.", "…"),
+        ] {
+            assert!(!may_be_written_otherwise(text, term), "{text}");
+        }
     }
 
     #[test]
