@@ -16,6 +16,8 @@
 #
 # Prints what to upload. Nothing is published from here.
 set -eu
+# A CDPATH would make `cd` print the folder it picked into the paths below.
+unset CDPATH
 
 if [ -z "${APPLE_SIGNING_IDENTITY:-}" ]; then
     echo "error: set APPLE_SIGNING_IDENTITY (see: security find-identity -v -p codesigning)" >&2
@@ -42,21 +44,19 @@ conf() {
         const c = await Bun.file("src-tauri/tauri.conf.json").json();
         const endpoint = c.plugins.updater.endpoints[0];
         const repo = endpoint.match(/^https:\/\/github\.com\/([^/]+\/[^/]+)\/releases\/latest\/download\/latest\.json$/);
-        const value = { version: c.version, repo: repo && repo[1], pubkey: c.plugins.updater.pubkey }[process.argv[1]];
+        const version = /^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/.test(c.version) && c.version;
+        const value = { version, repo: repo && repo[1], pubkey: c.plugins.updater.pubkey }[process.argv[1]];
         if (!value) process.exit(1);
         console.log(value);
     ' "$1"
 }
-version=$(conf version)
-repo=$(conf repo)
-pubkey=$(conf pubkey)
-case "$version" in
-[0-9]*.[0-9]*.[0-9]*) ;;
-*)
-    echo "error: tauri.conf.json has no usable version: '$version'" >&2
+unusable() {
+    echo "error: tauri.conf.json has no usable $1" >&2
     exit 1
-    ;;
-esac
+}
+version=$(conf version) || unusable "version (expected like 1.2.3)"
+repo=$(conf repo) || unusable "updater endpoint (expected a GitHub releases/latest/download/latest.json address)"
+pubkey=$(conf pubkey) || unusable "updater public key"
 
 bun run tauri build --bundles app,dmg \
     --config '{"bundle":{"createUpdaterArtifacts":true}}'
@@ -77,12 +77,15 @@ done
 # when it signs with a key other than the configured one, and an update
 # signed that way is refused by every installed copy.
 key_id() {
-    base64 -d | sed -n 2p | base64 -d | dd bs=1 skip=2 count=8 2>/dev/null | xxd -p
+    id=$(base64 -d | sed -n 2p | base64 -d | dd bs=1 skip=2 count=8 2>/dev/null | xxd -p)
+    # Anything that did not decode leaves fewer than the id's sixteen digits.
+    printf %s "$id" | grep -Eq '^[0-9a-f]{16}$' || return 1
+    printf %s "$id"
 }
 signature=$(cat "$archive.sig")
-signed_with=$(printf %s "$signature" | key_id)
-expected=$(printf %s "$pubkey" | key_id)
-if [ -z "$signed_with" ] || [ "$signed_with" != "$expected" ]; then
+signed_with=$(printf %s "$signature" | key_id) || signed_with=unreadable
+expected=$(printf %s "$pubkey" | key_id) || unusable "updater public key"
+if [ "$signed_with" != "$expected" ]; then
     echo "error: the update is signed with key '$signed_with', but the app checks with '$expected'" >&2
     exit 1
 fi
