@@ -843,7 +843,8 @@
           "parakeet": "Parakeet Ultra, de Moondream, entrenado a partir de Parakeet TDT de NVIDIA. CC BY 4.0. Convertido a GGUF por Handy.",
           "gemma": "Gemma 4 E2B, de Google. Apache 2.0. Convertido a GGUF por Unsloth.",
           "spokenly": "Cleanup 1, de Spokenly, entrenado a partir de Qwen3 de Alibaba. Apache 2.0.",
-          "silero": "Silero VAD, de Silero Team. MIT."
+          "silero": "Silero VAD, de Silero Team. MIT.",
+          "button": "Licencias"
         }
       }
     }
