@@ -10,39 +10,82 @@
 # an identity that is not a Developer ID, the build only opens on this Mac.
 #
 # Updates are signed with the key whose public half is in tauri.conf.json.
-# TAURI_SIGNING_PRIVATE_KEY names it (a path or the key itself); the default
-# is ~/.tauri/cotorra-updater.key. Lose that key and installed copies can no
+# TAURI_SIGNING_PRIVATE_KEY is the path to it (default
+# ~/.tauri/cotorra-updater.key). Lose that key and installed copies can no
 # longer be updated.
 #
 # Prints what to upload. Nothing is published from here.
 set -eu
-cd "$(dirname "$0")/.."
 
 if [ -z "${APPLE_SIGNING_IDENTITY:-}" ]; then
     echo "error: set APPLE_SIGNING_IDENTITY (see: security find-identity -v -p codesigning)" >&2
     exit 1
 fi
 
-: "${TAURI_SIGNING_PRIVATE_KEY:=$HOME/.tauri/cotorra-updater.key}"
-: "${TAURI_SIGNING_PRIVATE_KEY_PASSWORD:=}"
-if [ -f "$TAURI_SIGNING_PRIVATE_KEY" ]; then
-    TAURI_SIGNING_PRIVATE_KEY=$(cat "$TAURI_SIGNING_PRIVATE_KEY")
-fi
-if [ -z "$TAURI_SIGNING_PRIVATE_KEY" ]; then
-    echo "error: no update signing key (TAURI_SIGNING_PRIVATE_KEY)" >&2
+# The key is handed to Tauri as a path, so its text never enters the
+# environment of the build's child processes.
+key=${TAURI_SIGNING_PRIVATE_KEY:-$HOME/.tauri/cotorra-updater.key}
+if [ ! -f "$key" ]; then
+    echo "error: no update signing key at $key (TAURI_SIGNING_PRIVATE_KEY is its path)" >&2
     exit 1
 fi
-export TAURI_SIGNING_PRIVATE_KEY TAURI_SIGNING_PRIVATE_KEY_PASSWORD
+key=$(cd "$(dirname "$key")" && pwd)/$(basename "$key")
+export TAURI_SIGNING_PRIVATE_KEY="$key"
+export TAURI_SIGNING_PRIVATE_KEY_PASSWORD="${TAURI_SIGNING_PRIVATE_KEY_PASSWORD:-}"
 
-version=$(sed -n 's/^  "version": "\(.*\)",$/\1/p' src-tauri/tauri.conf.json)
-repo=${COTORRA_RELEASE_REPO:-realed11/cotorra}
+cd "$(dirname "$0")/.."
+
+# The version, the repository the app asks for updates and the public key it
+# checks them with all come from the one config the app is built from.
+conf() {
+    bun -e '
+        const c = await Bun.file("src-tauri/tauri.conf.json").json();
+        const endpoint = c.plugins.updater.endpoints[0];
+        const repo = endpoint.match(/^https:\/\/github\.com\/([^/]+\/[^/]+)\/releases\/latest\/download\/latest\.json$/);
+        const value = { version: c.version, repo: repo && repo[1], pubkey: c.plugins.updater.pubkey }[process.argv[1]];
+        if (!value) process.exit(1);
+        console.log(value);
+    ' "$1"
+}
+version=$(conf version)
+repo=$(conf repo)
+pubkey=$(conf pubkey)
+case "$version" in
+[0-9]*.[0-9]*.[0-9]*) ;;
+*)
+    echo "error: tauri.conf.json has no usable version: '$version'" >&2
+    exit 1
+    ;;
+esac
 
 bun run tauri build --bundles app,dmg \
     --config '{"bundle":{"createUpdaterArtifacts":true}}'
 
 bundle=src-tauri/target/release/bundle
+app=$bundle/macos/Cotorra.app
 archive=$bundle/macos/Cotorra.app.tar.gz
-dmg=$(ls "$bundle"/dmg/*.dmg)
+dmg=$bundle/dmg/Cotorra_${version}_aarch64.dmg
+for file in "$archive" "$archive.sig" "$dmg"; do
+    if [ ! -s "$file" ]; then
+        echo "error: the build left no $file" >&2
+        exit 1
+    fi
+done
+
+# A minisign key or signature is a comment line and a base64 line that holds
+# two bytes of algorithm and then the eight of the key's id. Tauri only warns
+# when it signs with a key other than the configured one, and an update
+# signed that way is refused by every installed copy.
+key_id() {
+    base64 -d | sed -n 2p | base64 -d | dd bs=1 skip=2 count=8 2>/dev/null | xxd -p
+}
+signature=$(cat "$archive.sig")
+signed_with=$(printf %s "$signature" | key_id)
+expected=$(printf %s "$pubkey" | key_id)
+if [ -z "$signed_with" ] || [ "$signed_with" != "$expected" ]; then
+    echo "error: the update is signed with key '$signed_with', but the app checks with '$expected'" >&2
+    exit 1
+fi
 
 # What the updater fetches: the version on offer, where its archive is and
 # the signature the app checks against its built-in public key.
@@ -52,19 +95,18 @@ cat > "$bundle/latest.json" <<EOF
   "pub_date": "$(date -u +%Y-%m-%dT%H:%M:%SZ)",
   "platforms": {
     "darwin-aarch64": {
-      "signature": "$(cat "$archive.sig")",
+      "signature": "$signature",
       "url": "https://github.com/$repo/releases/download/v$version/Cotorra.app.tar.gz"
     }
   }
 }
 EOF
 
-case "$APPLE_SIGNING_IDENTITY" in
-"Developer ID Application"*) ;;
-*) echo "warning: not signed with a Developer ID: this build opens only on this Mac" >&2 ;;
-esac
-if ! xcrun stapler validate "$bundle/macos/Cotorra.app" >/dev/null 2>&1; then
-    echo "warning: not notarised: other Macs will refuse to open it" >&2
+if ! codesign -dvv "$app" 2>&1 | grep -q '^Authority=Developer ID Application'; then
+    echo "warning: not signed with a Developer ID: this build opens only on this Mac" >&2
+fi
+if ! xcrun stapler validate "$app" >/dev/null 2>&1; then
+    echo "warning: no notarisation ticket is stapled to the app: other Macs will refuse it unless Apple notarised it and they are online" >&2
 fi
 
 echo "Built Cotorra $version. To publish:"
