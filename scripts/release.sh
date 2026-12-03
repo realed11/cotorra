@@ -1,4 +1,4 @@
-#!/bin/sh
+#!/bin/bash
 # Builds Cotorra as it is published: optimised, signed, with the disk image
 # and the files the in-app updater reads.
 #
@@ -15,7 +15,7 @@
 # longer be updated.
 #
 # Prints what to upload. Nothing is published from here.
-set -eu
+set -euo pipefail
 # A CDPATH would make `cd` print the folder it picked into the paths below.
 unset CDPATH
 
@@ -77,9 +77,12 @@ done
 # when it signs with a key other than the configured one, and an update
 # signed that way is refused by every installed copy.
 key_id() {
-    id=$(base64 -d | sed -n 2p | base64 -d | dd bs=1 skip=2 count=8 2>/dev/null | xxd -p)
-    # Anything that did not decode leaves fewer than the id's sixteen digits.
-    printf %s "$id" | grep -Eq '^[0-9a-f]{16}$' || return 1
+    local line id
+    # Every stage reads its whole input, so with pipefail a decode that
+    # fails part-way fails the lot instead of leaving a plausible id behind.
+    line=$(base64 -d | sed -n 2p) || return 1
+    id=$(printf %s "$line" | base64 -d | xxd -p | tr -d '\n' | cut -c5-20) || return 1
+    [[ $id =~ ^[0-9a-f]{16}$ ]] || return 1
     printf %s "$id"
 }
 signature=$(cat "$archive.sig")
@@ -105,7 +108,8 @@ cat > "$bundle/latest.json" <<EOF
 }
 EOF
 
-if ! codesign -dvv "$app" 2>&1 | grep -q '^Authority=Developer ID Application'; then
+signed_by=$(codesign -dvv "$app" 2>&1)
+if [[ $signed_by != *"Authority=Developer ID Application"* ]]; then
     echo "warning: not signed with a Developer ID: this build opens only on this Mac" >&2
 fi
 if ! xcrun stapler validate "$app" >/dev/null 2>&1; then
