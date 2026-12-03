@@ -7,8 +7,8 @@
 //! the curated subset. It is compiled into the binary so Handy ships a
 //! complete model list with zero network access.
 //!
-//! Every supported transcription model is offered for download and mirrored
-//! at the package's default quant, independently of recommendation ranking.
+//! Every supported transcription model is offered for download at the
+//! package's default quant, independently of recommendation ranking.
 //!
 //! Each entry is normalised into a [`ModelDescriptor`] — the same source-agnostic
 //! shape every other producer (HF discovery, on-disk scans, the legacy table)
@@ -387,10 +387,14 @@ pub struct MirrorFile {
 
 /// Ordered mirror URLs for an offered catalog model's file — any listed quant,
 /// not just the default — or empty when the model isn't offered from the
-/// catalog. `model_id` is the registry id (`"{repo_id}/{filename}"`). (The
-/// mirror only hosts default quants; a miss there just 404s and the caller
+/// catalog. `model_id` is the registry id (`"{repo_id}/{filename}"`). (A
+/// mirror may host only default quants; a miss there just 404s and the caller
 /// reports it, so listing every quant here costs nothing.)
 pub fn mirror_fallbacks(model_id: &str) -> Vec<MirrorFile> {
+    model_fallbacks_from(MIRRORS, model_id)
+}
+
+fn model_fallbacks_from(mirrors: &[&str], model_id: &str) -> Vec<MirrorFile> {
     let Some((m, file)) = transcription_models()
         .filter(|m| m.is_offered())
         .find_map(|m| {
@@ -403,7 +407,7 @@ pub fn mirror_fallbacks(model_id: &str) -> Vec<MirrorFile> {
         return Vec::new();
     };
     mirror_files(
-        MIRRORS,
+        mirrors,
         &m.repository,
         &m.revision,
         &file.filename,
@@ -414,9 +418,13 @@ pub fn mirror_fallbacks(model_id: &str) -> Vec<MirrorFile> {
 
 /// Ordered mirror URLs for the language detector's file.
 pub fn language_detector_mirrors() -> Vec<MirrorFile> {
+    detector_fallbacks_from(MIRRORS)
+}
+
+fn detector_fallbacks_from(mirrors: &[&str]) -> Vec<MirrorFile> {
     LANGUAGE_DETECTOR.as_ref().map_or_else(Vec::new, |d| {
         mirror_files(
-            MIRRORS,
+            mirrors,
             &d.repo_id,
             &d.revision,
             &d.filename,
@@ -576,19 +584,47 @@ mod tests {
         );
     }
 
-    #[test]
-    fn every_offered_model_gets_a_fallback_from_each_mirror() {
-        for d in CATALOG.iter() {
-            let mirrors = mirror_fallbacks(&d.id);
-            assert_eq!(mirrors.len(), MIRRORS.len(), "{}: fallbacks", d.id);
+    /// A stand-in base, so the fallback wiring stays tested while `MIRRORS`
+    /// is empty.
+    const EXAMPLE_MIRRORS: &[&str] = &["https://mirror.example/"];
+
+    fn assert_usable(files: &[MirrorFile], what: &str) {
+        assert!(!files.is_empty(), "{what}: no mirror fallbacks");
+        for file in files {
+            assert_eq!(file.sha256.len(), 64, "{what}: mirror entry lacks a sha256");
+            assert!(file.size_bytes > 0, "{what}: mirror entry lacks a size");
+            assert!(
+                file.url.starts_with("https://mirror.example/"),
+                "{what}: bad url {}",
+                file.url
+            );
         }
     }
 
     #[test]
+    fn every_offered_model_has_what_a_mirror_fallback_needs() {
+        // The mirror fallback is the safety net for HF outages and blocked
+        // networks; an offered entry without a hash or a size could not use it.
+        for d in CATALOG.iter() {
+            assert_usable(&model_fallbacks_from(EXAMPLE_MIRRORS, &d.id), &d.id);
+        }
+        assert_usable(
+            &detector_fallbacks_from(EXAMPLE_MIRRORS),
+            "language detector",
+        );
+    }
+
+    #[test]
+    fn the_app_falls_back_to_each_configured_mirror_and_no_other() {
+        for d in CATALOG.iter() {
+            assert_eq!(mirror_fallbacks(&d.id).len(), MIRRORS.len(), "{}", d.id);
+        }
+        assert_eq!(language_detector_mirrors().len(), MIRRORS.len());
+    }
+
+    #[test]
     fn a_mirror_file_is_the_base_plus_repo_revision_and_filename() {
-        // The fallback is the safety net for HF outages and blocked networks.
-        // It only works if the URL matches the key `mirror_models.py` uploads
-        // and the entry carries the hash the download is checked against.
+        // The URL must match the key `mirror_models.py` uploads.
         let sha256 = "a".repeat(64);
         let files = mirror_files(
             &["https://mirror.example/", "https://other.example"],
