@@ -32,8 +32,12 @@ const SCHEMA: u32 = 2;
 /// Base URLs tried in order when the Hugging Face download fails. The full
 /// file URL is `{mirror}/{repo_id}/{revision}/{filename}` — the same three
 /// values that form the HF resolve URL, so a mirror is a plain static host.
-/// `scripts/mirror_models.py` populates it from this catalog.
-const MIRRORS: &[&str] = &["https://blob.handy.computer"];
+/// `scripts/mirror_models.py` populates one from this catalog.
+///
+/// Empty: Cotorra runs no mirror yet, and Handy's is Handy's to pay for, so
+/// Hugging Face is the only source. A base URL added here turns the fallback
+/// back on.
+const MIRRORS: &[&str] = &[];
 
 /// Handy's list order and onboarding set, keyed by catalog id. Kept from the
 /// previous generator until onboarding moves to the package's recommendations.
@@ -399,6 +403,7 @@ pub fn mirror_fallbacks(model_id: &str) -> Vec<MirrorFile> {
         return Vec::new();
     };
     mirror_files(
+        MIRRORS,
         &m.repository,
         &m.revision,
         &file.filename,
@@ -411,6 +416,7 @@ pub fn mirror_fallbacks(model_id: &str) -> Vec<MirrorFile> {
 pub fn language_detector_mirrors() -> Vec<MirrorFile> {
     LANGUAGE_DETECTOR.as_ref().map_or_else(Vec::new, |d| {
         mirror_files(
+            MIRRORS,
             &d.repo_id,
             &d.revision,
             &d.filename,
@@ -421,13 +427,14 @@ pub fn language_detector_mirrors() -> Vec<MirrorFile> {
 }
 
 fn mirror_files(
+    mirrors: &[&str],
     repository: &str,
     revision: &str,
     filename: &str,
     sha256: &str,
     size_bytes: u64,
 ) -> Vec<MirrorFile> {
-    MIRRORS
+    mirrors
         .iter()
         .map(|base| MirrorFile {
             url: format!(
@@ -570,17 +577,38 @@ mod tests {
     }
 
     #[test]
-    fn every_offered_model_has_mirror_fallbacks_with_hashes() {
-        // The mirror fallback is the safety net for HF outages and blocked
-        // networks; an offered entry without one silently loses that net.
+    fn every_offered_model_gets_a_fallback_from_each_mirror() {
         for d in CATALOG.iter() {
             let mirrors = mirror_fallbacks(&d.id);
-            assert!(!mirrors.is_empty(), "{}: no mirror fallbacks", d.id);
-            for m in &mirrors {
-                assert_eq!(m.sha256.len(), 64, "{}: mirror entry lacks a sha256", d.id);
-                assert!(m.size_bytes > 0, "{}: mirror entry lacks a size", d.id);
-                assert!(m.url.starts_with("https://"), "{}: bad url {}", d.id, m.url);
-            }
+            assert_eq!(mirrors.len(), MIRRORS.len(), "{}: fallbacks", d.id);
+        }
+    }
+
+    #[test]
+    fn a_mirror_file_is_the_base_plus_repo_revision_and_filename() {
+        // The fallback is the safety net for HF outages and blocked networks.
+        // It only works if the URL matches the key `mirror_models.py` uploads
+        // and the entry carries the hash the download is checked against.
+        let sha256 = "a".repeat(64);
+        let files = mirror_files(
+            &["https://mirror.example/", "https://other.example"],
+            "org/model-gguf",
+            "0123abcd",
+            "model-Q8_0.gguf",
+            &sha256,
+            42,
+        );
+        let urls: Vec<&str> = files.iter().map(|f| f.url.as_str()).collect();
+        assert_eq!(
+            urls,
+            [
+                "https://mirror.example/org/model-gguf/0123abcd/model-Q8_0.gguf",
+                "https://other.example/org/model-gguf/0123abcd/model-Q8_0.gguf",
+            ]
+        );
+        for file in &files {
+            assert_eq!(file.sha256, sha256);
+            assert_eq!(file.size_bytes, 42);
         }
     }
 
