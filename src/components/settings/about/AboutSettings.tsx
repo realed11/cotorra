@@ -15,6 +15,8 @@ import { LogDirectory } from "../debug";
 const COTORRA_REPO = "https://github.com/realed11/cotorra";
 // Cotorra is a fork of Handy (MIT); this is its one credit in the app.
 const HANDY_REPO = "https://github.com/cjpais/Handy";
+// Each model's source and the text of its licence, in the README.
+const MODEL_CREDITS = `${COTORRA_REPO}#models`;
 
 export const AboutSettings: React.FC = () => {
   const { t } = useTranslation();
@@ -104,6 +106,28 @@ export const AboutSettings: React.FC = () => {
           <div className="text-[12.5px] leading-snug text-ink-3">
             {t("settings.about.acknowledgments.ggml.details")}
           </div>
+        </SettingContainer>
+        {/* Parakeet Ultra's licence (CC BY 4.0) asks for this credit. */}
+        <SettingContainer
+          title={t("settings.about.acknowledgments.models.title")}
+          description={t("settings.about.acknowledgments.models.description")}
+          grouped={true}
+          layout="stacked"
+        >
+          <div className="space-y-1 text-[12.5px] leading-snug text-ink-3">
+            <p>{t("settings.about.acknowledgments.models.parakeet")}</p>
+            <p>{t("settings.about.acknowledgments.models.gemma")}</p>
+            <p>{t("settings.about.acknowledgments.models.spokenly")}</p>
+            <p>{t("settings.about.acknowledgments.models.silero")}</p>
+          </div>
+          <Button
+            variant="secondary"
+            size="md"
+            className="mt-3"
+            onClick={() => open(MODEL_CREDITS)}
+          >
+            {t("settings.about.acknowledgments.models.button")}
+          </Button>
         </SettingContainer>
       </SettingsGroup>
     </div>

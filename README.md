@@ -32,6 +32,19 @@ See [AGENTS.md](AGENTS.md) for the architecture and conventions.
 
 Cotorra is a fork of [Handy](https://github.com/cjpais/Handy) by CJ Pais, which provides the speech engine, recording and text insertion this app builds on. It is not affiliated with or endorsed by Handy.
 
+## Models
+
+Cotorra downloads its speech and cleanup models during setup, or later when you pick another in Settings. Only the small voice detector ships inside the app.
+
+| Model                                                             | Used for                                     | By                                                                                                                                                            | License                                                   |
+| ----------------------------------------------------------------- | -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------- |
+| [Parakeet Ultra](https://huggingface.co/moondream/parakeet-ultra) | Speech recognition (default)                 | Moondream, trained from NVIDIA's Parakeet TDT; [converted to GGUF](https://huggingface.co/handy-computer/parakeet-ultra-gguf) by Handy, weights not retrained | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| [Gemma 4 E2B](https://huggingface.co/google/gemma-4-E2B-it)       | Cleanup (default on Macs with 16 GB or more) | Google; [converted to GGUF](https://huggingface.co/unsloth/gemma-4-E2B-it-GGUF) by Unsloth                                                                    | [Apache 2.0](https://www.apache.org/licenses/LICENSE-2.0) |
+| [Cleanup 1](https://huggingface.co/spokenly/cleanup-1)            | Cleanup (default on Macs with less memory)   | Spokenly, trained from Alibaba's Qwen3                                                                                                                        | [Apache 2.0](https://www.apache.org/licenses/LICENSE-2.0) |
+| [Silero VAD](https://github.com/snakers4/silero-vad)              | Telling speech from silence (bundled)        | Silero Team                                                                                                                                                   | [MIT](src-tauri/resources/models/silero-vad-LICENSE.txt)  |
+
+The app can download other speech models as well; each is published on Hugging Face under its own license.
+
 ## License
 
-[MIT](LICENSE). Speech and language models are downloaded separately and carry their own licenses.
+[MIT](LICENSE). The models above carry their own licenses.
