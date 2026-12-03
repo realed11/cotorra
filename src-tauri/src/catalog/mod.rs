@@ -615,11 +615,21 @@ mod tests {
     }
 
     #[test]
-    fn the_app_falls_back_to_each_configured_mirror_and_no_other() {
-        for d in CATALOG.iter() {
-            assert_eq!(mirror_fallbacks(&d.id).len(), MIRRORS.len(), "{}", d.id);
+    fn the_app_falls_back_to_the_configured_mirrors_and_no_other() {
+        let urls = |files: Vec<MirrorFile>| -> Vec<String> {
+            files.into_iter().map(|file| file.url).collect()
+        };
+        for base in MIRRORS {
+            assert!(base.starts_with("https://"), "bad mirror {base}");
         }
-        assert_eq!(language_detector_mirrors().len(), MIRRORS.len());
+        for d in CATALOG.iter() {
+            let fallbacks = urls(mirror_fallbacks(&d.id));
+            assert_eq!(fallbacks.len(), MIRRORS.len(), "{}", d.id);
+            assert_eq!(fallbacks, urls(model_fallbacks_from(MIRRORS, &d.id)));
+        }
+        let detector = urls(language_detector_mirrors());
+        assert_eq!(detector.len(), MIRRORS.len());
+        assert_eq!(detector, urls(detector_fallbacks_from(MIRRORS)));
     }
 
     #[test]
