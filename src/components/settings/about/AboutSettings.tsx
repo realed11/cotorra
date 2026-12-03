@@ -105,6 +105,20 @@ export const AboutSettings: React.FC = () => {
             {t("settings.about.acknowledgments.ggml.details")}
           </div>
         </SettingContainer>
+        {/* Parakeet Ultra's licence (CC BY 4.0) asks for this credit. */}
+        <SettingContainer
+          title={t("settings.about.acknowledgments.models.title")}
+          description={t("settings.about.acknowledgments.models.description")}
+          grouped={true}
+          layout="stacked"
+        >
+          <div className="space-y-1 text-[12.5px] leading-snug text-ink-3">
+            <p>{t("settings.about.acknowledgments.models.parakeet")}</p>
+            <p>{t("settings.about.acknowledgments.models.gemma")}</p>
+            <p>{t("settings.about.acknowledgments.models.spokenly")}</p>
+            <p>{t("settings.about.acknowledgments.models.silero")}</p>
+          </div>
+        </SettingContainer>
       </SettingsGroup>
     </div>
   );
