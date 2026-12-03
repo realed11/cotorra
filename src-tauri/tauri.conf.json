@@ -46,7 +46,7 @@
   },
   "plugins": {
     "updater": {
-      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEJBQjcyMDk1MjA2NjAxRjkKUldUNUFXWWdsU0MzdXRRZi8zYzhqV2FaNUVDbDd2Rk5VM1IvWWowVXdmRFNKQ1BrMXF5RFFsLy8K",
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEUyQzc4NDFFMjU0RDE1ODkKUldTSkZVMGxIb1RINHNBR2o3WHB2YklGclBUSDJOVitnRlBwVjlvN0lzUlU1ODluNlRRaklUVEIK",
       "endpoints": [
         "https://github.com/realed11/cotorra/releases/latest/download/latest.json"
       ]
