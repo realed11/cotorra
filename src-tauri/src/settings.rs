@@ -1223,7 +1223,11 @@ pub fn get_settings(app: &AppHandle) -> AppSettings {
             match serde_json::from_value::<AppSettings>(settings_value.clone()) {
                 Ok(settings) => (settings, false),
                 Err(e) => {
-                    warn!("Failed to parse stored settings ({e}); salvaging valid fields");
+                    // Only the kind of error: its text quotes the stored value.
+                    warn!(
+                        "Failed to parse stored settings ({:?} error); salvaging valid fields",
+                        e.classify()
+                    );
                     (salvage_settings(&settings_value), true)
                 }
             };
@@ -1292,7 +1296,10 @@ fn salvage_settings(stored: &serde_json::Value) -> AppSettings {
     }
 
     serde_json::from_value(merged).unwrap_or_else(|e| {
-        warn!("Failed to reassemble salvaged settings ({e}); falling back to defaults");
+        warn!(
+            "Failed to reassemble salvaged settings ({:?} error); falling back to defaults",
+            e.classify()
+        );
         get_default_settings()
     })
 }

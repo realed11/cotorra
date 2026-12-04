@@ -22,6 +22,43 @@ pub fn redact_text(text: &str) -> &str {
     }
 }
 
+/// What the log may say about the body of a failed HTTP answer or the output
+/// of a failed command. Such text can repeat what was sent, the dictation
+/// included, so release builds keep only what [`error_body_summary`] gives.
+pub fn redact_error_body(body: &str) -> String {
+    if cfg!(debug_assertions) {
+        body.to_string()
+    } else {
+        error_body_summary(body)
+    }
+}
+
+/// The body's size and, when it is the usual JSON error object
+/// (`{"error": {"type": …, "code": …}}`), the error's type and code. Those two
+/// are kept only when they look like an identifier or a number, never prose.
+fn error_body_summary(body: &str) -> String {
+    let parsed = serde_json::from_str::<serde_json::Value>(body).ok();
+    let error = parsed.as_ref().and_then(|value| value.get("error"));
+    let mut summary = format!("[REDACTED, {} bytes", body.len());
+    for name in ["type", "code"] {
+        let kind = match error.and_then(|error| error.get(name)) {
+            Some(serde_json::Value::Number(number)) => number.to_string(),
+            Some(serde_json::Value::String(text)) if is_identifier(text) => text.clone(),
+            _ => continue,
+        };
+        summary.push_str(&format!(", {name} {kind}"));
+    }
+    summary.push(']');
+    summary
+}
+
+fn is_identifier(text: &str) -> bool {
+    (1..=64).contains(&text.len())
+        && text
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.'))
+}
+
 /// Main window's opening and minimum page size, in logical pixels.
 pub const MAIN_WINDOW_SIZE: (f64, f64) = (1040.0, 720.0);
 
@@ -120,5 +157,50 @@ mod tests {
             assert!(!env_flag_enabled("HANDY_TEST_FLAG_FALSY"), "{value:?}");
         }
         std::env::remove_var("HANDY_TEST_FLAG_FALSY");
+    }
+
+    #[test]
+    fn an_error_body_keeps_its_type_and_code_but_not_its_message() {
+        let cloud = r#"{"error":{"message":"No model for: mañana llamo a Lucía","type":"invalid_request_error","param":null,"code":"model_not_found"}}"#;
+        assert_eq!(
+            error_body_summary(cloud),
+            format!(
+                "[REDACTED, {} bytes, type invalid_request_error, code model_not_found]",
+                cloud.len()
+            )
+        );
+
+        let local = r#"{"error":{"code":400,"message":"mañana llamo a Lucía","type":"exceed_context_size_error"}}"#;
+        assert_eq!(
+            error_body_summary(local),
+            format!(
+                "[REDACTED, {} bytes, type exceed_context_size_error, code 400]",
+                local.len()
+            )
+        );
+    }
+
+    #[test]
+    fn only_debug_builds_keep_the_error_body() {
+        let kept = redact_error_body("mañana llamo a Lucía").contains("Lucía");
+        assert_eq!(kept, cfg!(debug_assertions));
+    }
+
+    #[test]
+    fn an_error_body_that_is_prose_keeps_only_its_size() {
+        for body in [
+            "mañana llamo a Lucía",
+            "",
+            r#"{"error":"mañana llamo a Lucía"}"#,
+            r#"{"error":{"type":"mañana llamo a Lucía","code":"llamo a Lucía"}}"#,
+            r#"{"error":{"type":"","code":null}}"#,
+            r#"[{"error":{"type":"invalid_request_error"}}]"#,
+        ] {
+            assert_eq!(
+                error_body_summary(body),
+                format!("[REDACTED, {} bytes]", body.len()),
+                "{body:?}"
+            );
+        }
     }
 }

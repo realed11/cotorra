@@ -393,13 +393,18 @@ impl LlamaServer {
             let detail = response.text().await.unwrap_or_default();
             bail!(
                 "llama-server answered {path} with HTTP {status}: {}",
-                detail.chars().take(200).collect::<String>()
+                crate::utils::redact_error_body(&detail)
             );
         }
-        let parsed = response
-            .json::<T>()
-            .await
-            .with_context(|| format!("llama-server sent an unreadable reply to {path}"))?;
+        let parsed = response.json::<T>().await.map_err(|e| {
+            let unreadable = format!("llama-server sent an unreadable reply to {path}");
+            if e.is_decode() {
+                // The parse error can quote the reply, which holds the dictation.
+                anyhow!(unreadable)
+            } else {
+                anyhow::Error::new(e).context(unreadable)
+            }
+        })?;
         self.touch();
         Ok(parsed)
     }

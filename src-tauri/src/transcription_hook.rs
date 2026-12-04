@@ -56,7 +56,8 @@ async fn run(hook: &Path, text: &str) -> anyhow::Result<String> {
         output.status.success(),
         "exited with {}: {}",
         output.status,
-        stderr.trim()
+        // The hook was handed the dictation and may have printed it back.
+        crate::utils::redact_error_body(stderr.trim())
     );
 
     // Drop one trailing newline so `echo` output doesn't submit a terminal line.
