@@ -89,6 +89,11 @@ pub async fn copy_history_entry(
         &entry.transcription_text,
         entry.post_processed_text.as_deref(),
     );
+    // The page offers no "Copy" for a dictation without text; neither does
+    // this replace what is on the clipboard with nothing.
+    if text.is_empty() {
+        return Err(format!("dictation {id} has no text"));
+    }
     app.clipboard().write_text(text).map_err(|e| e.to_string())
 }
 
