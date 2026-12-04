@@ -6,6 +6,16 @@ import { Icon } from "./ui/Icon";
 import { commands, type SecureInputStatus } from "@/bindings";
 
 /**
+ * Names the backend reports for a holder of Secure Input the user can do
+ * nothing about: the login window, and its own label for a process whose name
+ * it could not read.
+ */
+const NOT_AN_APP = ["loginwindow", "(process no longer running)"];
+
+/** Terminal holds Secure Input while its "Secure Keyboard Entry" is ticked. */
+const TERMINAL = "Terminal";
+
+/**
  * Compact warning banner shown while macOS Secure Input is stuck on.
  *
  * Secure Input (password fields, Terminal's "Secure Keyboard Entry", a stuck
@@ -68,9 +78,12 @@ const SecureInputWarning: React.FC = () => {
     ...status.degraded_bindings,
   ]).size;
   const countSuffix = affectedCount === 1 ? "one" : "other";
+  // Whether the holder is an app the user can act on.
+  const heldByApp =
+    status.culprit_name !== null && !NOT_AN_APP.includes(status.culprit_name);
   const message =
     affectedCount > 0
-      ? status.culprit_name !== null
+      ? heldByApp
         ? t(`secureInput.blockedWithCulprit_${countSuffix}`, {
             name: status.culprit_name,
             count: affectedCount,
@@ -78,19 +91,27 @@ const SecureInputWarning: React.FC = () => {
         : t(`secureInput.blockedNoCulprit_${countSuffix}`, {
             count: affectedCount,
           })
-      : status.culprit_name !== null
+      : heldByApp
         ? t("secureInput.recorderBlockedWithCulprit", {
             name: status.culprit_name,
           })
         : t("secureInput.recorderBlockedNoCulprit");
 
+  // What to do about it.
+  const fix = !heldByApp
+    ? t("secureInput.fixNoCulprit")
+    : status.culprit_name === TERMINAL
+      ? t("secureInput.fixTerminal")
+      : t("secureInput.fixWithCulprit", { name: status.culprit_name });
+
   return (
     <div className="w-full rounded-[12px] bg-warning-wash px-3.5 py-2.5">
       <div className="flex items-center gap-3">
         <Icon icon={Alert02Icon} size={18} className="shrink-0 text-warning" />
-        <p className="min-w-0 flex-1 text-[13.5px] font-medium leading-5">
-          {message}
-        </p>
+        <div className="min-w-0 flex-1">
+          <p className="text-[13.5px] font-medium leading-5">{message}</p>
+          <p className="mt-0.5 text-[12.5px] leading-snug text-ink-2">{fix}</p>
+        </div>
         <div className="flex shrink-0 items-center gap-1">
           <button
             onClick={() => setDismissed(true)}

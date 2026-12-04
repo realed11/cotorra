@@ -947,6 +947,9 @@
     "blockedNoCulprit_other": "macOS está bloqueando temporalmente {{count}} atajos",
     "recorderBlockedWithCulprit": "{{name}} puede estar bloqueando los cambios de atajos",
     "recorderBlockedNoCulprit": "macOS está bloqueando temporalmente los cambios de atajos",
+    "fixWithCulprit": "Sal de cualquier campo de contraseña de {{name}}, o cierra la app y vuelve a abrirla.",
+    "fixTerminal": "Si «Entrada de teclado segura» está marcada en el menú Terminal, desmárcala para usar los atajos mientras trabajas en Terminal. Si no lo está, cierra Terminal y vuelve a abrirlo.",
+    "fixNoCulprit": "Bloquea el Mac y desbloquéalo. Si el problema continúa, guarda tu trabajo, cierra sesión y vuelve a iniciarla.",
     "recorderBlocked": "Ahora mismo no se pueden grabar atajos: Secure Input de macOS está bloqueando los eventos de teclado. Resuelve primero el aviso de Secure Input.",
     "dismiss": "Descartar"
   },
