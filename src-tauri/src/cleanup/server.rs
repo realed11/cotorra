@@ -674,7 +674,15 @@ mod tests {
             #[allow(dead_code)]
             content: String,
         }
-        let error = reqwest::get(format!("http://{address}"))
+        // No proxy, as the real client: a system proxy would take the request.
+        let client = reqwest::Client::builder()
+            .no_proxy()
+            .timeout(Duration::from_secs(5))
+            .build()
+            .expect("a client");
+        let error = client
+            .get(format!("http://{address}"))
+            .send()
             .await
             .expect("an answer")
             .json::<Reply>()
