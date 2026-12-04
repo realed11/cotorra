@@ -739,7 +739,7 @@ pub fn run(cli_args: CliArgs) {
             commands::set_log_level,
             commands::open_recordings_folder,
             commands::open_log_dir,
-            commands::get_diagnostics,
+            commands::copy_diagnostics,
             commands::open_app_data_dir,
             commands::initialize_enigo,
             commands::initialize_shortcuts,

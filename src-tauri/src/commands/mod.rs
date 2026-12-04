@@ -178,12 +178,21 @@ pub fn open_log_dir(app: AppHandle) -> Result<(), String> {
     Ok(())
 }
 
-/// What "Copy diagnostics" puts on the clipboard (see `diagnostics`). The
-/// window passes the two permissions, which it is the one to check.
+/// "Copy diagnostics": puts the report on the clipboard (see `diagnostics`).
+/// The window passes the two permissions, which it is the one to check. The
+/// clipboard is written here because the window is not allowed to.
 #[specta::specta]
 #[tauri::command]
-pub fn get_diagnostics(app: AppHandle, accessibility: bool, microphone: bool) -> String {
-    crate::diagnostics::collect(&app, accessibility, microphone)
+pub fn copy_diagnostics(
+    app: AppHandle,
+    accessibility: bool,
+    microphone: bool,
+) -> Result<(), String> {
+    use tauri_plugin_clipboard_manager::ClipboardExt;
+    let report = crate::diagnostics::collect(&app, accessibility, microphone);
+    app.clipboard()
+        .write_text(report)
+        .map_err(|error| error.to_string())
 }
 
 #[specta::specta]

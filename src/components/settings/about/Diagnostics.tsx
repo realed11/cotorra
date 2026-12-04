@@ -1,7 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import {
   checkAccessibilityPermission,
   checkMicrophonePermission,
@@ -53,10 +52,10 @@ export const Diagnostics: React.FC<DiagnosticsProps> = ({
         checkAccessibilityPermission(),
         checkMicrophonePermission(),
       ]);
-      const text = await commands.getDiagnostics(accessibility, microphone);
       // Closed meanwhile: a later copy must not be overwritten by this one.
       if (!mounted.current) return;
-      await writeText(text);
+      const copied = await commands.copyDiagnostics(accessibility, microphone);
+      if (copied.status !== "ok") throw new Error(copied.error);
     } catch (error) {
       console.error("Failed to copy diagnostics:", error);
       outcome = "failed";

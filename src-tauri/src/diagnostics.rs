@@ -19,7 +19,19 @@ use tauri_plugin_log::fern;
 /// How many places in the code the report lists, latest first.
 const LOG_SOURCES: usize = 20;
 
-/// The name the report gives a log target that does not read as a module.
+/// The crates whose log targets the report names: this app's, and the ones it
+/// depends on that are worth telling apart. Their targets are module paths the
+/// compiler wrote (or the one fixed name the worker's lines are logged under),
+/// so naming them cannot name anything of the user's.
+const KNOWN_CRATES: &[&str] = &[
+    "cotorra",
+    "cotorra_app_lib",
+    "handy_recorder",
+    "tauri_plugin_updater",
+    "transcribe_worker",
+];
+
+/// What the report calls every other log target.
 const OTHER_SOURCE: &str = "other";
 
 /// The warnings and errors logged since the app started.
@@ -64,15 +76,15 @@ struct Tally {
 
 impl Tally {
     /// Counts one record logged at `when`. Of the record, only its level and
-    /// its target are looked at, and the target only if it reads as a module
-    /// path, which is what the `log` macros set it to.
+    /// its target are looked at, and the target is kept only if it is a
+    /// module of a known crate (see [`is_known_module`]).
     fn note(&mut self, level: log::Level, target: &str, when: DateTime<Utc>) {
         let is_error = match level {
             log::Level::Error => true,
             log::Level::Warn => false,
             _ => return,
         };
-        let module = if is_module_path(target) {
+        let module = if is_known_module(target) {
             target
         } else {
             OTHER_SOURCE
@@ -225,12 +237,15 @@ fn sysctl_string(name: &CStr) -> Option<String> {
     (!text.is_empty()).then(|| text.to_string())
 }
 
-/// Whether `module` reads as a Rust path, `crate::module::item`: identifiers
-/// of ASCII letters, digits and `_`, joined by `::`. Short, so that a line of
-/// someone's text between brackets does not pass for one.
-fn is_module_path(module: &str) -> bool {
-    module.len() <= 80
-        && module.split("::").all(|part| {
+/// Whether `target` is a module of one of [`KNOWN_CRATES`]: the crate's name,
+/// then identifiers of ASCII letters, digits and `_` joined by `::`.
+fn is_known_module(target: &str) -> bool {
+    let mut parts = target.split("::");
+    parts
+        .next()
+        .is_some_and(|name| KNOWN_CRATES.contains(&name))
+        && target.len() <= 80
+        && parts.all(|part| {
             !part.is_empty()
                 && !part.starts_with(|first: char| first.is_ascii_digit())
                 && part
@@ -343,26 +358,44 @@ mod tests {
     }
 
     #[test]
-    fn a_target_that_is_not_a_module_path_is_not_named() {
+    fn only_a_module_of_a_known_crate_is_named() {
         let mut tally = Tally::default();
-        for target in [
+        let targets = [
             "Lucía Ortega",
             "llamo a lucia",
             "lucia:ortega",
+            "LuciaOrtega",
+            "lucia::ortega",
+            "webview::LuciaOrtega",
             "webview:error@http://localhost/src/App.tsx:12:3",
+            "cotorra_app_lib::llamo a lucia",
+            "cotorra_app_lib::",
+            "cotorra_app_lib:lucia",
+            "cotorra_app_library::lucia",
             "/Users/lucia/x.gguf",
             "600123456",
             "::",
             "",
-            &"a".repeat(81),
-        ] {
-            assert!(!is_module_path(target), "{target:?}");
+        ];
+        for target in targets {
+            assert!(!is_known_module(target), "{target:?}");
             tally.note(Level::Error, target, at(51));
         }
-        assert_eq!(tally.latest(10), [source(OTHER_SOURCE, 9, 0, 51)]);
+        let long = format!("cotorra_app_lib::{}", "a".repeat(80));
+        assert!(!is_known_module(&long));
+        assert_eq!(
+            tally.latest(10),
+            [source(OTHER_SOURCE, targets.len(), 0, 51)]
+        );
 
-        for target in ["transcribe_worker", "cotorra_app_lib::secure_input::imp"] {
-            assert!(is_module_path(target), "{target:?}");
+        for target in [
+            "cotorra_app_lib",
+            "cotorra_app_lib::secure_input::imp",
+            "handy_recorder::capture::delivery",
+            "tauri_plugin_updater::updater",
+            "transcribe_worker",
+        ] {
+            assert!(is_known_module(target), "{target:?}");
         }
     }
 
