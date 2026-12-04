@@ -522,7 +522,8 @@ pub async fn send_chat_completion_with_schema(
         });
         info!(
             "Endpoint rejected request with reasoning disabled (status {}): {}. Retrying without reasoning fields",
-            status, error_text
+            status,
+            crate::utils::redact_error_body(&error_text)
         );
 
         request_body.reasoning = ReasoningParams::default();
@@ -554,9 +555,11 @@ pub async fn send_chat_completion_with_schema(
             .text()
             .await
             .unwrap_or_else(|e| report_reqwest_error("Failed to read API error response", &e));
+        // The request held the dictation and the answer can repeat it.
         return Err(format!(
             "API request failed with status {}: {}",
-            status, error_text
+            status,
+            crate::utils::redact_error_body(&error_text)
         ));
     }
 
@@ -625,9 +628,11 @@ async fn send_anthropic_message(
             .text()
             .await
             .unwrap_or_else(|e| report_reqwest_error("Failed to read API error response", &e));
+        // The request held the dictation and the answer can repeat it.
         return Err(format!(
             "API request failed with status {}: {}",
-            status, error_text
+            status,
+            crate::utils::redact_error_body(&error_text)
         ));
     }
 
