@@ -827,7 +827,7 @@
       },
       "diagnostics": {
         "title": "Report a problem",
-        "description": "Copies your version, your Mac, a few settings and which parts of the app logged warnings or errors, to paste into the issue. No dictated text and no log messages.",
+        "description": "Copies your version, your Mac, a few settings and which parts of the app have logged warnings or errors since it started, to paste into the issue. No dictated text and no log messages.",
         "copy": "Copy diagnostics",
         "copied": "Copied",
         "failed": "Could not copy",

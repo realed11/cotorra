@@ -54,8 +54,9 @@ export const Diagnostics: React.FC<DiagnosticsProps> = ({
         checkMicrophonePermission(),
       ]);
       const text = await commands.getDiagnostics(accessibility, microphone);
-      if (text.status !== "ok") throw new Error(text.error);
-      await writeText(text.data);
+      // Closed meanwhile: a later copy must not be overwritten by this one.
+      if (!mounted.current) return;
+      await writeText(text);
     } catch (error) {
       console.error("Failed to copy diagnostics:", error);
       outcome = "failed";

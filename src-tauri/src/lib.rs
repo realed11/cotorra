@@ -898,6 +898,9 @@ pub fn run(cli_args: CliArgs) {
                             && metadata.level()
                                 <= level_filter_from_u8(FILE_LOG_LEVEL.load(Ordering::Relaxed))
                     }),
+                    // Counts warnings and errors by module for "Copy
+                    // diagnostics", whatever the log level in the settings.
+                    Target::new(TargetKind::Dispatch(diagnostics::log_dispatch())),
                 ])
                 .build(),
         );

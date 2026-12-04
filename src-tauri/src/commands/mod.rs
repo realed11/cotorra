@@ -182,17 +182,8 @@ pub fn open_log_dir(app: AppHandle) -> Result<(), String> {
 /// window passes the two permissions, which it is the one to check.
 #[specta::specta]
 #[tauri::command]
-pub async fn get_diagnostics(
-    app: AppHandle,
-    accessibility: bool,
-    microphone: bool,
-) -> Result<String, String> {
-    // It reads the log from disk: off the threads the app answers on.
-    tauri::async_runtime::spawn_blocking(move || {
-        crate::diagnostics::collect(&app, accessibility, microphone)
-    })
-    .await
-    .map_err(|error| error.to_string())
+pub fn get_diagnostics(app: AppHandle, accessibility: bool, microphone: bool) -> String {
+    crate::diagnostics::collect(&app, accessibility, microphone)
 }
 
 #[specta::specta]

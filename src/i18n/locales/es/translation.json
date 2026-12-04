@@ -827,7 +827,7 @@
       },
       "diagnostics": {
         "title": "Informar de un problema",
-        "description": "Copia la versión, tu Mac, algunos ajustes y qué partes de la app han registrado avisos o errores, para pegarlo en la incidencia. Sin texto dictado ni mensajes del registro.",
+        "description": "Copia la versión, tu Mac, algunos ajustes y qué partes de la app han registrado avisos o errores desde que se abrió, para pegarlo en la incidencia. Sin texto dictado ni mensajes del registro.",
         "copy": "Copiar diagnóstico",
         "copied": "Copiado",
         "failed": "No se pudo copiar",

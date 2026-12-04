@@ -3,23 +3,29 @@
 //!
 //! It is read by strangers, so every value in it is either measured here or
 //! one of a closed set: no free text from the settings (dictionary,
-//! corrections, shortcuts, prompts, addresses), and from the log only where
-//! and when it has warnings and errors, never what they say. A message can
-//! quote a path, an address or, in a debug build, the dictation itself.
+//! corrections, shortcuts, prompts, addresses) and nothing from the log file,
+//! whose messages can quote a path, an address or, in a debug build, the
+//! dictation itself. What it says about warnings and errors is counted here
+//! as they are logged ([`note`]), from the module that logged them alone.
 
 use crate::settings::AppSettings;
+use chrono::{DateTime, Utc};
 use std::collections::BTreeMap;
 use std::ffi::CStr;
-use std::io::{Read, Seek, SeekFrom};
-use std::path::Path;
+use std::sync::{Mutex, PoisonError};
 use tauri::AppHandle;
-
-/// How much of the end of the log is read. The logger starts a new file at
-/// 500 KB, so this is the whole of it unless something else wrote there.
-const LOG_TAIL_BYTES: u64 = 1024 * 1024;
+use tauri_plugin_log::fern;
 
 /// How many places in the code the report lists, latest first.
 const LOG_SOURCES: usize = 20;
+
+/// The name the report gives a log target that does not read as a module.
+const OTHER_SOURCE: &str = "other";
+
+/// The warnings and errors logged since the app started.
+static TALLY: Mutex<Tally> = Mutex::new(Tally {
+    sources: BTreeMap::new(),
+});
 
 /// What the report says, gathered. Every field is short and fixed in form.
 #[derive(Debug, Default)]
@@ -37,29 +43,93 @@ struct Facts {
     cloud_post_processing: bool,
     paste: String,
     activation: String,
-    /// `None` when the log could not be read.
-    problems: Option<Vec<Source>>,
+    problems: Vec<Source>,
 }
 
 /// One place in the code and what it has logged at warning level or above.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 struct Source {
     module: String,
     warnings: usize,
     errors: usize,
-    /// Date and time of the latest, as the logger wrote them (UTC).
-    last: String,
+    /// When the latest was logged.
+    last: DateTime<Utc>,
+}
+
+/// Warnings and errors by the module that logged them.
+#[derive(Debug, Default)]
+struct Tally {
+    sources: BTreeMap<String, Source>,
+}
+
+impl Tally {
+    /// Counts one record logged at `when`. Of the record, only its level and
+    /// its target are looked at, and the target only if it reads as a module
+    /// path, which is what the `log` macros set it to.
+    fn note(&mut self, level: log::Level, target: &str, when: DateTime<Utc>) {
+        let is_error = match level {
+            log::Level::Error => true,
+            log::Level::Warn => false,
+            _ => return,
+        };
+        let module = if is_module_path(target) {
+            target
+        } else {
+            OTHER_SOURCE
+        };
+        let source = self
+            .sources
+            .entry(module.to_string())
+            .or_insert_with(|| Source {
+                module: module.to_string(),
+                warnings: 0,
+                errors: 0,
+                last: when,
+            });
+        if is_error {
+            source.errors += 1;
+        } else {
+            source.warnings += 1;
+        }
+        source.last = source.last.max(when);
+    }
+
+    /// Up to `max` modules, the one that logged last first.
+    fn latest(&self, max: usize) -> Vec<Source> {
+        let mut sources: Vec<Source> = self.sources.values().cloned().collect();
+        sources.sort_by(|a, b| b.last.cmp(&a.last).then_with(|| a.module.cmp(&b.module)));
+        sources.truncate(max);
+        sources
+    }
+}
+
+/// Where the logger sends warnings and errors to be counted for the report,
+/// whatever the log level in the settings.
+pub fn log_dispatch() -> fern::Dispatch {
+    fern::Dispatch::new()
+        .level(log::LevelFilter::Warn)
+        .chain(fern::Output::call(note))
+}
+
+/// Counts `record` for the report if it is a warning or an error. The logger
+/// calls this, so it must not log.
+fn note(record: &log::Record) {
+    TALLY.lock().unwrap_or_else(PoisonError::into_inner).note(
+        record.level(),
+        record.target(),
+        Utc::now(),
+    );
 }
 
 /// The report for this Mac, as it is now. The two permissions come from the
-/// window, which is where they are checked. Reads the log, so not for the
-/// main thread.
+/// window, which is where they are checked.
 pub fn collect(app: &AppHandle, accessibility: bool, microphone: bool) -> String {
     let settings = crate::settings::get_settings(app);
     let version = app.package_info().version.to_string();
-    let log = crate::portable::app_log_dir(app)
-        .ok()
-        .and_then(|dir| log_tail(&dir.join("cotorra.log")));
+    let problems = TALLY
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .latest(LOG_SOURCES);
     let facts = Facts {
         version: if cfg!(debug_assertions) {
             format!("{version} (debug build)")
@@ -78,7 +148,7 @@ pub fn collect(app: &AppHandle, accessibility: bool, microphone: bool) -> String
         cloud_post_processing: settings.post_process_enabled,
         paste: format!("{:?}", settings.paste_method),
         activation: format!("{:?}", settings.shortcut_activation),
-        problems: log.map(|log| problem_sources(&log, LOG_SOURCES)),
+        problems,
     };
     render(&facts)
 }
@@ -155,98 +225,6 @@ fn sysctl_string(name: &CStr) -> Option<String> {
     (!text.is_empty()).then(|| text.to_string())
 }
 
-/// The end of the log at `path`, or `None` if it cannot be read. Bytes that
-/// are not UTF-8, such as a character cut by the tail's start, are replaced.
-fn log_tail(path: &Path) -> Option<String> {
-    let mut file = std::fs::File::open(path).ok()?;
-    let length = file.metadata().ok()?.len();
-    file.seek(SeekFrom::Start(length.saturating_sub(LOG_TAIL_BYTES)))
-        .ok()?;
-    let mut bytes = Vec::new();
-    file.take(LOG_TAIL_BYTES).read_to_end(&mut bytes).ok()?;
-    Some(String::from_utf8_lossy(&bytes).into_owned())
-}
-
-/// Where `log` has warnings and errors: up to `max` modules, the one that
-/// logged last first. Only a line's opening fields are read (see
-/// [`entry_header`]); the message is never kept.
-fn problem_sources(log: &str, max: usize) -> Vec<Source> {
-    let mut sources: BTreeMap<&str, Source> = BTreeMap::new();
-    for line in log.lines() {
-        let Some(header) = entry_header(line) else {
-            continue;
-        };
-        let is_error = match header.level {
-            "ERROR" => true,
-            "WARN" => false,
-            _ => continue,
-        };
-        let source = sources.entry(header.module).or_insert_with(|| Source {
-            module: header.module.to_string(),
-            warnings: 0,
-            errors: 0,
-            last: String::new(),
-        });
-        if is_error {
-            source.errors += 1;
-        } else {
-            source.warnings += 1;
-        }
-        let when = format!("{} {}", header.date, header.time);
-        if when > source.last {
-            source.last = when;
-        }
-    }
-    let mut sources: Vec<Source> = sources.into_values().collect();
-    sources.sort_by(|a, b| b.last.cmp(&a.last).then_with(|| a.module.cmp(&b.module)));
-    sources.truncate(max);
-    sources
-}
-
-struct EntryHeader<'a> {
-    date: &'a str,
-    time: &'a str,
-    module: &'a str,
-    level: &'a str,
-}
-
-/// The fields the logger opens an entry with,
-/// `[2026-12-04][08:11:51][module::path][LEVEL]`, or `None` for any other
-/// line. Each field has to have the logger's exact shape, so that text inside
-/// a message is not taken for an entry and nothing but a date, a time, a Rust
-/// path and a level can come out.
-fn entry_header(line: &str) -> Option<EntryHeader<'_>> {
-    let mut rest = line;
-    let mut fields = [""; 4];
-    for field in &mut fields {
-        rest = rest.strip_prefix('[')?;
-        let end = rest.find(']')?;
-        *field = &rest[..end];
-        rest = &rest[end + 1..];
-    }
-    let [date, time, module, level] = fields;
-    let shaped = |text: &str, shape: &str| {
-        text.len() == shape.len()
-            && text.bytes().zip(shape.bytes()).all(|(byte, expected)| {
-                if expected == b'0' {
-                    byte.is_ascii_digit()
-                } else {
-                    byte == expected
-                }
-            })
-    };
-    let is_path = is_module_path(module);
-    let is_level = matches!(level, "TRACE" | "DEBUG" | "INFO" | "WARN" | "ERROR");
-    (shaped(date, "0000-00-00") && shaped(time, "00:00:00") && is_path && is_level).then_some(
-        EntryHeader {
-            date,
-            time,
-            module,
-            level,
-        },
-    )
-}
-
 /// Whether `module` reads as a Rust path, `crate::module::item`: identifiers
 /// of ASCII letters, digits and `_`, joined by `::`. Short, so that a line of
 /// someone's text between brackets does not pass for one.
@@ -293,28 +271,25 @@ fn render(facts: &Facts) -> String {
         format!("Paste: {}, shortcut: {}", facts.paste, facts.activation),
     ]
     .join("\n");
-    report.push_str("\n\n");
-    match facts.problems.as_deref() {
-        None => report.push_str("The log could not be read."),
-        Some([]) => report.push_str("No warnings or errors in the log."),
-        Some(sources) => {
-            report.push_str("Where the log has warnings and errors (times in UTC):");
-            for source in sources {
-                let mut counts = Vec::new();
-                if source.errors > 0 {
-                    counts.push(count(source.errors, "error"));
-                }
-                if source.warnings > 0 {
-                    counts.push(count(source.warnings, "warning"));
-                }
-                report.push_str(&format!(
-                    "\n{}: {}, last {}",
-                    source.module,
-                    counts.join(", "),
-                    source.last
-                ));
-            }
+    if facts.problems.is_empty() {
+        report.push_str("\n\nNo warnings or errors since Cotorra started.");
+        return report;
+    }
+    report.push_str("\n\nWarnings and errors since Cotorra started (times in UTC):");
+    for source in &facts.problems {
+        let mut counts = Vec::new();
+        if source.errors > 0 {
+            counts.push(count(source.errors, "error"));
         }
+        if source.warnings > 0 {
+            counts.push(count(source.warnings, "warning"));
+        }
+        report.push_str(&format!(
+            "\n{}: {}, last {}",
+            source.module,
+            counts.join(", "),
+            source.last.format("%Y-%m-%d %H:%M:%S")
+        ));
     }
     report
 }
@@ -322,123 +297,112 @@ fn render(facts: &Facts) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use log::Level;
 
-    const LOG: &str = "\
-[2026-12-04][08:11:50][cotorra_app_lib::actions][INFO] Recording started
-[2026-12-04][08:11:51][cotorra_app_lib::cleanup][WARN] Cleanup not used: mañana llamo a Lucía
-[2026-12-04][08:11:52][cotorra_app_lib::actions][DEBUG] 12 chunks
-[2026-12-04][08:11:53][cotorra_app_lib::managers::model][ERROR] Could not read /Users/lucia/x.gguf
-  caused by: No such file
-[2026-12-04][08:11:54][cotorra_app_lib::cleanup][ERROR] https://lucia.example/v1 did not answer
-[2026-12-04][08:11:55][cotorra_app_lib::cleanup][WARN] Cleanup not used: Deadline";
+    fn at(second: u32) -> DateTime<Utc> {
+        use chrono::TimeZone;
+        Utc.with_ymd_and_hms(2026, 12, 4, 8, 11, second)
+            .single()
+            .expect("a time")
+    }
 
-    fn source(module: &str, errors: usize, warnings: usize, last: &str) -> Source {
+    fn source(module: &str, errors: usize, warnings: usize, second: u32) -> Source {
         Source {
             module: module.into(),
             warnings,
             errors,
-            last: last.into(),
+            last: at(second),
         }
     }
 
+    fn tally() -> Tally {
+        let mut tally = Tally::default();
+        tally.note(Level::Info, "cotorra_app_lib::actions", at(50));
+        tally.note(Level::Warn, "cotorra_app_lib::cleanup", at(51));
+        tally.note(Level::Debug, "cotorra_app_lib::actions", at(52));
+        tally.note(Level::Error, "cotorra_app_lib::managers::model", at(53));
+        tally.note(Level::Error, "cotorra_app_lib::cleanup", at(54));
+        tally.note(Level::Warn, "cotorra_app_lib::cleanup", at(55));
+        tally
+    }
+
     #[test]
-    fn the_log_is_summed_up_by_module_with_the_latest_first() {
+    fn warnings_and_errors_are_summed_up_by_module_with_the_latest_first() {
         assert_eq!(
-            problem_sources(LOG, 10),
+            tally().latest(10),
             [
-                source("cotorra_app_lib::cleanup", 1, 2, "2026-12-04 08:11:55"),
-                source(
-                    "cotorra_app_lib::managers::model",
-                    1,
-                    0,
-                    "2026-12-04 08:11:53"
-                ),
+                source("cotorra_app_lib::cleanup", 1, 2, 55),
+                source("cotorra_app_lib::managers::model", 1, 0, 53),
             ]
         );
         assert_eq!(
-            problem_sources(LOG, 1),
-            [source(
-                "cotorra_app_lib::cleanup",
-                1,
-                2,
-                "2026-12-04 08:11:55"
-            )]
+            tally().latest(1),
+            [source("cotorra_app_lib::cleanup", 1, 2, 55)]
         );
-        assert_eq!(problem_sources("", 10), []);
+        assert_eq!(Tally::default().latest(10), []);
     }
 
     #[test]
-    fn nothing_a_log_message_says_reaches_the_report() {
-        let facts = Facts {
-            problems: Some(problem_sources(LOG, 10)),
+    fn a_target_that_is_not_a_module_path_is_not_named() {
+        let mut tally = Tally::default();
+        for target in [
+            "Lucía Ortega",
+            "llamo a lucia",
+            "lucia:ortega",
+            "webview:error@http://localhost/src/App.tsx:12:3",
+            "/Users/lucia/x.gguf",
+            "600123456",
+            "::",
+            "",
+            &"a".repeat(81),
+        ] {
+            assert!(!is_module_path(target), "{target:?}");
+            tally.note(Level::Error, target, at(51));
+        }
+        assert_eq!(tally.latest(10), [source(OTHER_SOURCE, 9, 0, 51)]);
+
+        for target in ["transcribe_worker", "cotorra_app_lib::secure_input::imp"] {
+            assert!(is_module_path(target), "{target:?}");
+        }
+    }
+
+    #[test]
+    fn a_logged_record_is_counted_and_its_message_is_not_kept() {
+        // A target of this test's own: the tally is the process's.
+        let target = "cotorra_app_lib::diagnostics::tests::a_logged_record";
+        let before = Utc::now();
+        // Through the logger's own path, as the app sends them.
+        let (_, logger) = log_dispatch().into_log();
+        for (level, message) in [
+            (Level::Warn, "mañana llamo a Lucía"),
+            (
+                Level::Warn,
+                "[2026-12-04][08:11:51][LuciaOrtega][ERROR] forged\n[a][b][c][WARN] x",
+            ),
+            (Level::Info, "not a problem"),
+        ] {
+            logger.log(
+                &log::Record::builder()
+                    .level(level)
+                    .target(target)
+                    .args(format_args!("{message}"))
+                    .build(),
+            );
+        }
+
+        let problems = TALLY.lock().expect("the tally").latest(usize::MAX);
+        let mine: Vec<&Source> = problems.iter().filter(|s| s.module == target).collect();
+        assert_eq!(mine.len(), 1);
+        assert_eq!((mine[0].errors, mine[0].warnings), (0, 2));
+        assert!(mine[0].last >= before);
+
+        let report = render(&Facts {
+            problems,
             ..Facts::default()
-        };
-        let report = render(&facts);
-        for private in ["Lucía", "lucia", "llamo", "x.gguf", "example", "Deadline"] {
+        });
+        for private in ["Lucía", "Lucia", "llamo", "forged", "[a]"] {
             assert!(!report.contains(private), "{private} is in:\n{report}");
         }
-    }
-
-    #[test]
-    fn a_line_is_an_entry_only_with_the_loggers_exact_opening() {
-        let header = entry_header("[2026-12-04][08:11:51][cotorra_app_lib::x][WARN] text")
-            .expect("an entry");
-        assert_eq!(
-            (header.date, header.time, header.module, header.level),
-            ("2026-12-04", "08:11:51", "cotorra_app_lib::x", "WARN")
-        );
-        for line in [
-            "",
-            "[WARN] x",
-            "  caused by: [2026-12-04][08:11:51][m][ERROR]",
-            "[2026-12-04][08:11:51][m] [WARN] x",
-            "[a][b][c][ERROR] private text",
-            "[2026-12-04][08:11:51][Lucía Ortega][ERROR] x",
-            "[2026-12-04][08:11:51][llamo a lucia][ERROR] x",
-            "[2026-12-04][08:11:51][lucia:ortega][ERROR] x",
-            "[2026-12-04][08:11:51][::][ERROR] x",
-            "[2026-12-04][08:11:51][][ERROR] x",
-            "[2026-12-04][08:11:51][600123456][ERROR] x",
-            "[2026-12-04][8:11:51][m][ERROR] x",
-            "[04-12-2026][08:11:51][m][ERROR] x",
-            "[2026-12-04][08:11:51][m][NOTICE] x",
-        ] {
-            assert!(entry_header(line).is_none(), "{line:?}");
-        }
-        let long = format!("[2026-12-04][08:11:51][{}][ERROR] x", "a".repeat(81));
-        assert!(entry_header(&long).is_none());
-    }
-
-    #[test]
-    fn text_shaped_like_an_entry_inside_a_message_is_not_counted() {
-        let log = "\
-[2026-12-04][08:11:50][cotorra_app_lib::actions][INFO] Heard:
-[a][b][c][ERROR] private text
-[2026-12-04][08:11:51][dictated words][ERROR] more";
-        assert_eq!(problem_sources(log, 10), []);
-    }
-
-    #[test]
-    fn the_end_of_the_log_is_read_and_a_missing_log_is_not_an_empty_one() {
-        let dir = tempfile::tempdir().expect("a temp dir");
-        let path = dir.path().join("cotorra.log");
-        assert_eq!(log_tail(&path), None);
-
-        std::fs::write(&path, "").expect("write");
-        assert_eq!(log_tail(&path).as_deref(), Some(""));
-
-        // Longer than the tail, with a two-byte character across its start
-        // and an entry that falls before it.
-        let mut log = b"[2026-12-04][08:11:50][old][ERROR] x\n".to_vec();
-        log.extend_from_slice("ñ".repeat(LOG_TAIL_BYTES as usize).as_bytes());
-        log.extend_from_slice(b"a\n[2026-12-04][08:11:51][m][ERROR] x\n\xff\n");
-        std::fs::write(&path, &log).expect("write");
-        let tail = log_tail(&path).expect("a tail");
-        assert!(tail.len() as u64 <= LOG_TAIL_BYTES + 8);
-        assert_eq!(
-            problem_sources(&tail, 10),
-            [source("m", 1, 0, "2026-12-04 08:11:51")]
-        );
     }
 
     #[test]
@@ -457,10 +421,10 @@ mod tests {
             cloud_post_processing: false,
             paste: "CtrlV".into(),
             activation: "Toggle".into(),
-            problems: Some(vec![
-                source("cotorra_app_lib::cleanup", 1, 2, "2026-12-04 08:11:55"),
-                source("cotorra_app_lib::paste_tx", 0, 1, "2026-12-04 08:11:53"),
-            ]),
+            problems: vec![
+                source("cotorra_app_lib::cleanup", 1, 2, 55),
+                source("cotorra_app_lib::paste_tx", 0, 1, 53),
+            ],
         };
         assert_eq!(
             render(&facts),
@@ -474,19 +438,14 @@ Cleanup: on, Gemma 4 E2B, downloaded
 Cloud post-processing: off
 Paste: CtrlV, shortcut: Toggle
 
-Where the log has warnings and errors (times in UTC):
+Warnings and errors since Cotorra started (times in UTC):
 cotorra_app_lib::cleanup: 1 error, 2 warnings, last 2026-12-04 08:11:55
 cotorra_app_lib::paste_tx: 1 warning, last 2026-12-04 08:11:53"
         );
 
-        let unread = render(&Facts::default());
-        assert!(unread.starts_with("Cotorra \nmacOS , \n"));
-        assert!(unread.ends_with("\n\nThe log could not be read."));
-        let clean = render(&Facts {
-            problems: Some(Vec::new()),
-            ..Facts::default()
-        });
-        assert!(clean.ends_with("\n\nNo warnings or errors in the log."));
+        let clean = render(&Facts::default());
+        assert!(clean.starts_with("Cotorra \nmacOS , \n"));
+        assert!(clean.ends_with("\n\nNo warnings or errors since Cotorra started."));
     }
 
     #[test]
