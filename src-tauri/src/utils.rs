@@ -33,30 +33,54 @@ pub fn redact_error_body(body: &str) -> String {
     }
 }
 
+/// Error types and codes that cloud providers and llama-server are known to
+/// send. Only these are repeated in the log: any other value could be text
+/// the answer copied from the request.
+const KNOWN_ERROR_KINDS: &[&str] = &[
+    "api_error",
+    "authentication_error",
+    "billing_error",
+    "context_length_exceeded",
+    "exceed_context_size_error",
+    "insufficient_quota",
+    "invalid_api_key",
+    "invalid_request_error",
+    "model_not_found",
+    "not_found_error",
+    "not_supported_error",
+    "overloaded_error",
+    "permission_error",
+    "rate_limit_error",
+    "rate_limit_exceeded",
+    "request_too_large",
+    "server_error",
+    "timeout_error",
+    "unavailable_error",
+];
+
+/// Bodies above this are not parsed: an error object is a few hundred bytes.
+const ERROR_BODY_PARSE_LIMIT: usize = 16 * 1024;
+
 /// The body's size and, when it is the usual JSON error object
-/// (`{"error": {"type": …, "code": …}}`), the error's type and code. Those two
-/// are kept only when they look like an identifier or a number, never prose.
+/// (`{"error": {"type": …, "code": …}}`), the error's type and code if they
+/// are among [`KNOWN_ERROR_KINDS`].
 fn error_body_summary(body: &str) -> String {
-    let parsed = serde_json::from_str::<serde_json::Value>(body).ok();
+    let parsed = (body.len() <= ERROR_BODY_PARSE_LIMIT)
+        .then(|| serde_json::from_str::<serde_json::Value>(body).ok())
+        .flatten();
     let error = parsed.as_ref().and_then(|value| value.get("error"));
     let mut summary = format!("[REDACTED, {} bytes", body.len());
     for name in ["type", "code"] {
-        let kind = match error.and_then(|error| error.get(name)) {
-            Some(serde_json::Value::Number(number)) => number.to_string(),
-            Some(serde_json::Value::String(text)) if is_identifier(text) => text.clone(),
-            _ => continue,
-        };
-        summary.push_str(&format!(", {name} {kind}"));
+        let kind = error
+            .and_then(|error| error.get(name))
+            .and_then(serde_json::Value::as_str)
+            .and_then(|kind| KNOWN_ERROR_KINDS.iter().find(|known| **known == kind));
+        if let Some(kind) = kind {
+            summary.push_str(&format!(", {name} {kind}"));
+        }
     }
     summary.push(']');
     summary
-}
-
-fn is_identifier(text: &str) -> bool {
-    (1..=64).contains(&text.len())
-        && text
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.'))
 }
 
 /// Main window's opening and minimum page size, in logical pixels.
@@ -160,7 +184,7 @@ mod tests {
     }
 
     #[test]
-    fn an_error_body_keeps_its_type_and_code_but_not_its_message() {
+    fn an_error_body_keeps_its_known_type_and_code_but_not_its_message() {
         let cloud = r#"{"error":{"message":"No model for: mañana llamo a Lucía","type":"invalid_request_error","param":null,"code":"model_not_found"}}"#;
         assert_eq!(
             error_body_summary(cloud),
@@ -170,13 +194,39 @@ mod tests {
             )
         );
 
+        // llama-server's code is the HTTP status, which the caller logs itself.
         let local = r#"{"error":{"code":400,"message":"mañana llamo a Lucía","type":"exceed_context_size_error"}}"#;
         assert_eq!(
             error_body_summary(local),
             format!(
-                "[REDACTED, {} bytes, type exceed_context_size_error, code 400]",
+                "[REDACTED, {} bytes, type exceed_context_size_error]",
                 local.len()
             )
+        );
+    }
+
+    #[test]
+    fn an_error_body_cannot_pass_a_name_or_a_number_off_as_its_kind() {
+        for body in [
+            r#"{"error":{"type":"Lucia","code":"Lucia.Ortega"}}"#,
+            r#"{"error":{"type":"lucia_ortega","code":4821}}"#,
+            r#"{"error":{"type":4821,"code":"4821"}}"#,
+        ] {
+            assert_eq!(
+                error_body_summary(body),
+                format!("[REDACTED, {} bytes]", body.len()),
+                "{body:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn an_oversized_error_body_is_measured_but_not_parsed() {
+        let padding = "1,".repeat(ERROR_BODY_PARSE_LIMIT);
+        let body = format!(r#"{{"error":{{"type":"server_error"}},"padding":[{padding}1]}}"#);
+        assert_eq!(
+            error_body_summary(&body),
+            format!("[REDACTED, {} bytes]", body.len())
         );
     }
 

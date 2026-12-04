@@ -396,15 +396,10 @@ impl LlamaServer {
                 crate::utils::redact_error_body(&detail)
             );
         }
-        let parsed = response.json::<T>().await.map_err(|e| {
-            let unreadable = format!("llama-server sent an unreadable reply to {path}");
-            if e.is_decode() {
-                // The parse error can quote the reply, which holds the dictation.
-                anyhow!(unreadable)
-            } else {
-                anyhow::Error::new(e).context(unreadable)
-            }
-        })?;
+        let parsed = response
+            .json::<T>()
+            .await
+            .map_err(|e| unreadable_reply(path, e))?;
         self.touch();
         Ok(parsed)
     }
@@ -597,6 +592,27 @@ fn spawn(launch: &Launch, generation: u64) -> Result<Running> {
     })
 }
 
+/// The error for a reply that could not be read. For a reply that did not
+/// parse it says only where and how: the parse error's text can quote the
+/// reply, which holds the dictation.
+fn unreadable_reply(path: &str, error: reqwest::Error) -> anyhow::Error {
+    let unreadable = format!("llama-server sent an unreadable reply to {path}");
+    if !error.is_decode() {
+        return anyhow::Error::new(error).context(unreadable);
+    }
+    let parse_error = std::error::Error::source(&error)
+        .and_then(|source| source.downcast_ref::<serde_json::Error>());
+    match parse_error {
+        Some(json) => anyhow!(
+            "{unreadable} ({:?} error at line {} column {})",
+            json.classify(),
+            json.line(),
+            json.column()
+        ),
+        None => anyhow!(unreadable),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -628,5 +644,46 @@ mod tests {
         assert_eq!(server.loaded_model(), None);
         // Stopping with nothing running is a no-op.
         server.stop();
+    }
+
+    #[tokio::test]
+    async fn an_unparsable_reply_is_reported_without_its_text() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        let reply = r#"{"content":["mañana llamo a Lucía"]}"#;
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("a port");
+        let address = listener.local_addr().expect("an address");
+        tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.expect("a request");
+            let mut request = [0_u8; 2048];
+            let _ = stream.read(&mut request).await;
+            let response = format!(
+                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{reply}",
+                reply.len()
+            );
+            stream
+                .write_all(response.as_bytes())
+                .await
+                .expect("an answer");
+        });
+
+        #[derive(Debug, serde::Deserialize)]
+        struct Reply {
+            #[allow(dead_code)]
+            content: String,
+        }
+        let error = reqwest::get(format!("http://{address}"))
+            .await
+            .expect("an answer")
+            .json::<Reply>()
+            .await
+            .expect_err("a list is not a string");
+
+        assert_eq!(
+            format!("{:#}", unreadable_reply("/completion", error)),
+            "llama-server sent an unreadable reply to /completion (Data error at line 1 column 11)"
+        );
     }
 }
