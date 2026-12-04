@@ -1,5 +1,4 @@
 import { convertFileSrc } from "@tauri-apps/api/core";
-import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { commands, events } from "@/bindings";
@@ -73,7 +72,13 @@ export const useDictations = (pageSize: number) => {
   };
 
   const copy = async (entry: HistoryEntry) => {
-    await writeText(textOf(entry));
+    const result = await commands
+      .copyHistoryEntry(entry.id)
+      .catch((error) => ({ status: "error" as const, error: String(error) }));
+    if (result.status !== "ok") {
+      notify({ title: t("home.history.copyFailed"), detail: result.error });
+      return;
+    }
     setCopied(entry.id);
     clearTimeout(copiedTimer.current);
     copiedTimer.current = setTimeout(() => setCopied(null), 1400);
