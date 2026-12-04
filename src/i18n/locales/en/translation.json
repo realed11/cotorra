@@ -825,6 +825,13 @@
         "description": "View source code and contribute",
         "button": "View on GitHub"
       },
+      "diagnostics": {
+        "title": "Report a problem",
+        "description": "Copies your version, your Mac, a few settings and the log's latest warnings, to paste into the issue. It holds no dictated text; read it before you post it.",
+        "copy": "Copy diagnostics",
+        "copied": "Copied",
+        "report": "Open an issue"
+      },
       "acknowledgments": {
         "title": "Acknowledgments",
         "ggml": {

@@ -825,6 +825,13 @@
         "description": "Ver código fuente y contribuir",
         "button": "Ver en GitHub"
       },
+      "diagnostics": {
+        "title": "Informar de un problema",
+        "description": "Copia la versión, tu Mac, algunos ajustes y los últimos avisos del registro, para pegarlos en la incidencia. No lleva texto dictado; léelo antes de publicarlo.",
+        "copy": "Copiar diagnóstico",
+        "copied": "Copiado",
+        "report": "Abrir una incidencia"
+      },
       "acknowledgments": {
         "title": "Reconocimientos",
         "ggml": {

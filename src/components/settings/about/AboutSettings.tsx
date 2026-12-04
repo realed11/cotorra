@@ -11,6 +11,7 @@ import { ShowWhatsNewOnUpdate } from "../ShowWhatsNewOnUpdate";
 import { findLatestReleaseNote } from "../../whats-new/releaseNotes";
 import { ThemeSelector } from "../ThemeSelector";
 import { LogDirectory } from "../debug";
+import { Diagnostics } from "./Diagnostics";
 
 const COTORRA_REPO = "https://github.com/realed11/cotorra";
 // Cotorra is a fork of Handy (MIT); this is its one credit in the app.
@@ -81,6 +82,7 @@ export const AboutSettings: React.FC = () => {
 
         <AppDataDirectory descriptionMode="tooltip" grouped={true} />
         <LogDirectory grouped={true} />
+        <Diagnostics issuesUrl={`${COTORRA_REPO}/issues/new`} grouped={true} />
       </SettingsGroup>
 
       <SettingsGroup title={t("settings.about.acknowledgments.title")}>

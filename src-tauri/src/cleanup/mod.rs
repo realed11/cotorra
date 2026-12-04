@@ -74,7 +74,7 @@ pub const MAX_DICTATION_CHARS: usize = 6000;
 /// target triple when it bundles an `externalBin`.
 const SIDECAR_NAME: &str = "llama-server";
 
-const MODELS_DIR: &str = "cleanup-models";
+pub(crate) const MODELS_DIR: &str = "cleanup-models";
 
 const SERVER_LOG: &str = "llama-server.log";
 

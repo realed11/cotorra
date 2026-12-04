@@ -178,6 +178,14 @@ pub fn open_log_dir(app: AppHandle) -> Result<(), String> {
     Ok(())
 }
 
+/// What "Copy diagnostics" puts on the clipboard (see `diagnostics`). The
+/// window passes the two permissions, which it is the one to check.
+#[specta::specta]
+#[tauri::command]
+pub fn get_diagnostics(app: AppHandle, accessibility: bool, microphone: bool) -> String {
+    crate::diagnostics::collect(&app, accessibility, microphone)
+}
+
 #[specta::specta]
 #[tauri::command]
 pub fn open_app_data_dir(app: AppHandle) -> Result<(), String> {
