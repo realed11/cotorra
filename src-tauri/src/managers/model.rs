@@ -580,8 +580,25 @@ struct FileTransfer<'a> {
     repo_id: &'a str,
     revision: &'a str,
     filename: &'a str,
+    /// The catalog's hash of the file, checked once hf-hub has fetched it.
+    sha256: Option<&'a str>,
     mirrors: Vec<crate::catalog::MirrorFile>,
     progress: ProgressTarget,
+}
+
+/// Checks a file in the Hugging Face cache against `expected_sha256`. One
+/// that fails is removed, blob and snapshot pointer both, so it is neither
+/// loaded nor taken for a finished download next time.
+fn verify_cached_file(pointer: &Path, expected_sha256: &str, label: &str) -> Result<()> {
+    // Resolved first: the check removes the pointer when it fails.
+    let blob = fs::canonicalize(pointer).ok();
+    let result = ModelManager::verify_sha256(pointer, Some(expected_sha256), label);
+    if result.is_err() {
+        if let Some(blob) = blob {
+            let _ = fs::remove_file(blob);
+        }
+    }
+    result
 }
 
 /// Bridges hf-hub's async download progress to Handy's `model-download-progress`
@@ -1742,6 +1759,7 @@ impl ModelManager {
                 repo_id: &repo_id,
                 revision: &revision,
                 filename: &filename,
+                sha256: crate::catalog::expected_sha256(&model_id),
                 mirrors: crate::catalog::mirror_fallbacks(&model_id),
                 progress: ProgressTarget {
                     model_id: model_id.clone(),
@@ -1827,10 +1845,34 @@ impl ModelManager {
             repo_id: &detector.repo_id,
             revision: &detector.revision,
             filename: &detector.filename,
+            sha256: Some(&detector.sha256),
             mirrors: crate::catalog::language_detector_mirrors(),
             progress,
         };
         self.fetch_hf_file(&transfer, cancel_token).await
+    }
+
+    /// Checks the file hf-hub just fetched against the catalog's hash, which
+    /// hf-hub itself never does, with the UI told the file is being verified.
+    async fn verify_hf_download(
+        &self,
+        transfer: &FileTransfer<'_>,
+        pointer: PathBuf,
+    ) -> Result<()> {
+        let Some(expected) = transfer.sha256 else {
+            return Ok(());
+        };
+        let id = &transfer.progress.model_id;
+        let _ = self.app_handle.emit("model-verification-started", id);
+        let expected = expected.to_string();
+        let label = transfer.label.to_string();
+        let result =
+            tokio::task::spawn_blocking(move || verify_cached_file(&pointer, &expected, &label))
+                .await
+                .map_err(|e| anyhow::anyhow!("SHA256 task panicked: {}", e))
+                .and_then(|checked| checked);
+        let _ = self.app_handle.emit("model-verification-completed", id);
+        result
     }
 
     /// Fetch one file from Hugging Face into the shared cache, retrying, then
@@ -1941,7 +1983,9 @@ impl ModelManager {
             watchdog.abort();
 
             match result {
-                Ok(_) => break None,
+                // A file that fails the check would fail it again from the
+                // same place, so that goes straight to the mirrors.
+                Ok(path) => break self.verify_hf_download(transfer, path).await.err(),
                 Err(hf_hub::api::tokio::ApiError::Cancelled) if cancel_token.is_cancelled() => {
                     // User cancelled. hf-hub leaves the partially downloaded
                     // `.sync.part` in the shared cache, so a later attempt resumes
@@ -2494,6 +2538,79 @@ mod tests {
         fs::write(repo_dir.join("refs").join(revision), revision).unwrap();
         fs::write(&snapshot, b"model").unwrap();
         snapshot
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_cached_download_that_matches_the_catalog_hash_is_kept() {
+        use sha2::{Digest, Sha256};
+        let cache = TempDir::new().unwrap();
+        let pointer = add_cached_blob(cache.path(), "someone/model", "rev", "model.gguf");
+        let blob = fs::canonicalize(&pointer).unwrap();
+        let expected = format!("{:x}", Sha256::digest(b"model"));
+
+        verify_cached_file(&pointer, &expected, "test-model").expect("the hash matches");
+        assert_eq!(fs::read(&pointer).unwrap(), b"model");
+        assert!(blob.is_file());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_cached_download_with_the_wrong_hash_is_removed_blob_and_pointer() {
+        use sha2::{Digest, Sha256};
+        let cache = TempDir::new().unwrap();
+        let pointer = add_cached_blob(cache.path(), "someone/model", "rev", "model.gguf");
+        let blob = fs::canonicalize(&pointer).unwrap();
+        assert_ne!(blob, pointer);
+        let expected = format!("{:x}", Sha256::digest(b"another model"));
+
+        verify_cached_file(&pointer, &expected, "test-model").expect_err("the hash differs");
+        assert!(
+            fs::symlink_metadata(&pointer).is_err(),
+            "pointer left behind"
+        );
+        assert!(!blob.exists(), "blob left behind");
+    }
+
+    /// The real thing, end to end: hf-hub's own layout on disk and the hash
+    /// the catalog gives. `cargo test --lib -- --ignored the_real_language`.
+    #[cfg(unix)]
+    #[tokio::test]
+    #[ignore = "downloads 45 MB from Hugging Face"]
+    async fn the_real_language_detector_matches_its_catalog_hash() {
+        let detector = crate::catalog::LANGUAGE_DETECTOR
+            .as_ref()
+            .expect("a language detector");
+        let cache = TempDir::new().unwrap();
+        let api = ApiBuilder::new()
+            .with_cache_dir(cache.path().to_path_buf())
+            .with_token(None)
+            .with_progress(false)
+            .build()
+            .expect("an API client");
+        let pointer = api
+            .repo(Repo::with_revision(
+                detector.repo_id.clone(),
+                RepoType::Model,
+                detector.revision.clone(),
+            ))
+            .download(&detector.filename)
+            .await
+            .expect("the download");
+        let blob = fs::canonicalize(&pointer).unwrap();
+        assert_ne!(blob, pointer, "hf-hub no longer links snapshots to blobs");
+
+        verify_cached_file(&pointer, &detector.sha256, "the language detector")
+            .expect("the catalog's hash");
+        assert!(blob.is_file());
+
+        verify_cached_file(&pointer, &"0".repeat(64), "the language detector")
+            .expect_err("a wrong hash");
+        assert!(
+            fs::symlink_metadata(&pointer).is_err(),
+            "pointer left behind"
+        );
+        assert!(!blob.exists(), "blob left behind");
     }
 
     #[test]

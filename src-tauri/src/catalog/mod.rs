@@ -353,7 +353,7 @@ pub struct LanguageDetectorFile {
     pub revision: String,
     pub filename: String,
     pub size_bytes: u64,
-    sha256: String,
+    pub sha256: String,
     /// The detector's own codes (`iw`, `jw`, `tl`, `no` included).
     pub labels: Vec<String>,
 }
@@ -394,8 +394,9 @@ pub fn mirror_fallbacks(model_id: &str) -> Vec<MirrorFile> {
     model_fallbacks_from(MIRRORS, model_id)
 }
 
-fn model_fallbacks_from(mirrors: &[&str], model_id: &str) -> Vec<MirrorFile> {
-    let Some((m, file)) = transcription_models()
+/// An offered model's catalog entry and the file `model_id` names, any quant.
+fn offered_file(model_id: &str) -> Option<(&'static CatalogModel, &'static CatalogFile)> {
+    transcription_models()
         .filter(|m| m.is_offered())
         .find_map(|m| {
             m.files
@@ -403,7 +404,17 @@ fn model_fallbacks_from(mirrors: &[&str], model_id: &str) -> Vec<MirrorFile> {
                 .find(|f| format!("{}/{}", m.repository, f.filename) == model_id)
                 .map(|f| (m, f))
         })
-    else {
+}
+
+/// The content hash the catalog gives for an offered model's file. It is
+/// compiled into the app, so a download is checked against it whichever
+/// server the bytes came from. `model_id` as in [`mirror_fallbacks`].
+pub fn expected_sha256(model_id: &str) -> Option<&'static str> {
+    offered_file(model_id).map(|(_, file)| file.sha256.as_str())
+}
+
+fn model_fallbacks_from(mirrors: &[&str], model_id: &str) -> Vec<MirrorFile> {
+    let Some((m, file)) = offered_file(model_id) else {
         return Vec::new();
     };
     mirror_files(
@@ -612,6 +623,28 @@ mod tests {
             &detector_fallbacks_from(EXAMPLE_MIRRORS),
             "language detector",
         );
+    }
+
+    #[test]
+    fn every_offered_file_has_a_hash_to_check_its_download_against() {
+        let is_sha256 = |hash: &str| {
+            hash.len() == 64
+                && hash
+                    .chars()
+                    .all(|c| c.is_ascii_digit() || ('a'..='f').contains(&c))
+        };
+        for d in CATALOG.iter() {
+            let ModelSource::HuggingFace { repo_id, .. } = &d.source else {
+                panic!("{} is not on Hugging Face", d.id);
+            };
+            for file in &d.files {
+                let id = format!("{repo_id}/{}", file.filename);
+                assert!(expected_sha256(&id).is_some_and(is_sha256), "{id}");
+            }
+        }
+        let detector = LANGUAGE_DETECTOR.as_ref().expect("a language detector");
+        assert!(is_sha256(&detector.sha256));
+        assert_eq!(expected_sha256("nobody/unknown.gguf"), None);
     }
 
     #[test]
