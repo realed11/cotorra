@@ -240,6 +240,8 @@ mod imp {
                 (!trimmed.is_empty())
                     .then(|| trimmed.rsplit('/').next().unwrap_or(trimmed).to_string())
             })
+            // The window tells this name apart from an app's (`NOT_AN_APP`
+            // in SecureInputWarning.tsx).
             .unwrap_or_else(|| "(process no longer running)".to_string());
 
         Some(Culprit { pid, name })
