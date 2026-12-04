@@ -10,6 +10,11 @@ import { commands } from "@/bindings";
 import { SettingContainer } from "../../ui/SettingContainer";
 import { Button } from "../../ui/Button";
 
+type CopyState = "idle" | "copying" | "copied" | "failed";
+
+/** How long the button says how the copy went. */
+const RESULT_SHOWN_MS = 1400;
+
 interface DiagnosticsProps {
   /** Where a problem is reported. */
   issuesUrl: string;
@@ -26,24 +31,39 @@ export const Diagnostics: React.FC<DiagnosticsProps> = ({
   grouped = false,
 }) => {
   const { t } = useTranslation();
-  const [copied, setCopied] = useState(false);
-  const copiedTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const [state, setState] = useState<CopyState>("idle");
+  const mounted = useRef(true);
+  const resetTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
 
-  useEffect(() => () => clearTimeout(copiedTimer.current), []);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      clearTimeout(resetTimer.current);
+    };
+  }, []);
 
   const copy = async () => {
+    if (state === "copying") return;
+    clearTimeout(resetTimer.current);
+    setState("copying");
+    let outcome: CopyState = "copied";
     try {
       const [accessibility, microphone] = await Promise.all([
         checkAccessibilityPermission(),
         checkMicrophonePermission(),
       ]);
-      await writeText(await commands.getDiagnostics(accessibility, microphone));
-      setCopied(true);
-      clearTimeout(copiedTimer.current);
-      copiedTimer.current = setTimeout(() => setCopied(false), 1400);
+      const text = await commands.getDiagnostics(accessibility, microphone);
+      if (text.status !== "ok") throw new Error(text.error);
+      await writeText(text.data);
     } catch (error) {
       console.error("Failed to copy diagnostics:", error);
+      outcome = "failed";
     }
+    // The settings may have been closed while this ran.
+    if (!mounted.current) return;
+    setState(outcome);
+    resetTimer.current = setTimeout(() => setState("idle"), RESULT_SHOWN_MS);
   };
 
   const report = () => {
@@ -58,11 +78,21 @@ export const Diagnostics: React.FC<DiagnosticsProps> = ({
       description={t("settings.about.diagnostics.description")}
       grouped={grouped}
     >
-      <div className="flex gap-2">
-        <Button variant="secondary" size="md" onClick={copy}>
-          {copied
-            ? t("settings.about.diagnostics.copied")
-            : t("settings.about.diagnostics.copy")}
+      {/* Capped, so that longer labels stack instead of squeezing the text. */}
+      <div className="flex max-w-[23rem] flex-wrap justify-end gap-2">
+        <Button
+          variant="secondary"
+          size="md"
+          onClick={copy}
+          disabled={state === "copying"}
+        >
+          <span aria-live="polite">
+            {state === "copied"
+              ? t("settings.about.diagnostics.copied")
+              : state === "failed"
+                ? t("settings.about.diagnostics.failed")
+                : t("settings.about.diagnostics.copy")}
+          </span>
         </Button>
         <Button variant="secondary" size="md" onClick={report}>
           {t("settings.about.diagnostics.report")}

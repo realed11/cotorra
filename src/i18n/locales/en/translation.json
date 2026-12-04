@@ -827,9 +827,10 @@
       },
       "diagnostics": {
         "title": "Report a problem",
-        "description": "Copies your version, your Mac, a few settings and the log's latest warnings, to paste into the issue. It holds no dictated text; read it before you post it.",
+        "description": "Copies your version, your Mac, a few settings and which parts of the app logged warnings or errors, to paste into the issue. No dictated text and no log messages.",
         "copy": "Copy diagnostics",
         "copied": "Copied",
+        "failed": "Could not copy",
         "report": "Open an issue"
       },
       "acknowledgments": {
