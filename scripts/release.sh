@@ -8,6 +8,7 @@
 # APPLE_API_ISSUER, APPLE_API_KEY and APPLE_API_KEY_PATH (an App Store Connect
 # key), or APPLE_ID, APPLE_PASSWORD and APPLE_TEAM_ID. Without them, or with
 # an identity that is not a Developer ID, the build only opens on this Mac.
+# The disk image is notarised here, and only with the App Store Connect key.
 #
 # Updates are signed with the key whose public half is in tauri.conf.json.
 # TAURI_SIGNING_PRIVATE_KEY is the path to it (default
@@ -108,12 +109,35 @@ cat > "$bundle/latest.json" <<EOF
 }
 EOF
 
+# `tauri build` notarises the app and leaves the disk image around it
+# unknown to Apple, which Gatekeeper rejects when asked about the image.
+if [ -n "${APPLE_API_KEY_PATH:-}" ]; then
+    if ! xcrun stapler validate "$app" >/dev/null 2>&1; then
+        echo "error: the App Store Connect key is set, but the app has no notarisation ticket" >&2
+        exit 1
+    fi
+    echo "Notarising $dmg (waits for Apple)"
+    if ! answer=$(xcrun notarytool submit "$dmg" --wait --output-format json \
+        --key "$APPLE_API_KEY_PATH" --key-id "${APPLE_API_KEY:-}" --issuer "${APPLE_API_ISSUER:-}"); then
+        echo "error: the disk image could not be submitted to Apple: $answer" >&2
+        exit 1
+    fi
+    status=$(printf %s "$answer" | bun -e 'console.log(JSON.parse(await Bun.stdin.text()).status)') || status=unreadable
+    if [ "$status" != Accepted ]; then
+        echo "error: Apple did not accept the disk image: $answer" >&2
+        exit 1
+    fi
+    xcrun stapler staple "$dmg"
+fi
+
 signed_by=$(codesign -dvv "$app" 2>&1)
 if [[ $signed_by != *"Authority=Developer ID Application"* ]]; then
     echo "warning: not signed with a Developer ID: this build opens only on this Mac" >&2
 fi
 if ! xcrun stapler validate "$app" >/dev/null 2>&1; then
     echo "warning: no notarisation ticket is stapled to the app: other Macs will refuse it unless Apple notarised it and they are online" >&2
+elif ! xcrun stapler validate "$dmg" >/dev/null 2>&1; then
+    echo "warning: the disk image has no notarisation ticket stapled (APPLE_API_ISSUER, APPLE_API_KEY and APPLE_API_KEY_PATH notarise it here)" >&2
 fi
 
 echo "Built Cotorra $version. To publish:"
