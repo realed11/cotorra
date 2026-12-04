@@ -117,8 +117,11 @@ if [ -n "${APPLE_API_KEY_PATH:-}" ]; then
         exit 1
     fi
     echo "Notarising $dmg (waits for Apple)"
-    answer=$(xcrun notarytool submit "$dmg" --wait --output-format json \
-        --key "$APPLE_API_KEY_PATH" --key-id "${APPLE_API_KEY:-}" --issuer "${APPLE_API_ISSUER:-}")
+    if ! answer=$(xcrun notarytool submit "$dmg" --wait --output-format json \
+        --key "$APPLE_API_KEY_PATH" --key-id "${APPLE_API_KEY:-}" --issuer "${APPLE_API_ISSUER:-}"); then
+        echo "error: the disk image could not be submitted to Apple: $answer" >&2
+        exit 1
+    fi
     status=$(printf %s "$answer" | bun -e 'console.log(JSON.parse(await Bun.stdin.text()).status)') || status=unreadable
     if [ "$status" != Accepted ]; then
         echo "error: Apple did not accept the disk image: $answer" >&2
