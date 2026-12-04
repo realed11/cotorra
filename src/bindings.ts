@@ -677,6 +677,19 @@ async openLogDir() : Promise<Result<null, string>> {
     else return { status: "error", error: e  as any };
 }
 },
+/**
+ * "Copy diagnostics": puts the report on the clipboard (see `diagnostics`).
+ * The window passes the two permissions, which it is the one to check. The
+ * clipboard is written here because the window is not allowed to.
+ */
+async copyDiagnostics(accessibility: boolean, microphone: boolean) : Promise<Result<null, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("copy_diagnostics", { accessibility, microphone }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
 async openAppDataDir() : Promise<Result<null, string>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("open_app_data_dir") };
