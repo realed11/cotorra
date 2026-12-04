@@ -111,10 +111,19 @@ EOF
 
 # `tauri build` notarises the app and leaves the disk image around it
 # unknown to Apple, which Gatekeeper rejects when asked about the image.
-if xcrun stapler validate "$app" >/dev/null 2>&1 && [ -n "${APPLE_API_KEY_PATH:-}" ]; then
-    xcrun notarytool submit "$dmg" --wait \
-        --key "$APPLE_API_KEY_PATH" --key-id "${APPLE_API_KEY:-}" --issuer "${APPLE_API_ISSUER:-}"
-    # Fails, and the script with it, unless Apple accepted the image.
+if [ -n "${APPLE_API_KEY_PATH:-}" ]; then
+    if ! xcrun stapler validate "$app" >/dev/null 2>&1; then
+        echo "error: the App Store Connect key is set, but the app has no notarisation ticket" >&2
+        exit 1
+    fi
+    echo "Notarising $dmg (waits for Apple)"
+    answer=$(xcrun notarytool submit "$dmg" --wait --output-format json \
+        --key "$APPLE_API_KEY_PATH" --key-id "${APPLE_API_KEY:-}" --issuer "${APPLE_API_ISSUER:-}")
+    status=$(printf %s "$answer" | bun -e 'console.log(JSON.parse(await Bun.stdin.text()).status)') || status=unreadable
+    if [ "$status" != Accepted ]; then
+        echo "error: Apple did not accept the disk image: $answer" >&2
+        exit 1
+    fi
     xcrun stapler staple "$dmg"
 fi
 
@@ -125,7 +134,7 @@ fi
 if ! xcrun stapler validate "$app" >/dev/null 2>&1; then
     echo "warning: no notarisation ticket is stapled to the app: other Macs will refuse it unless Apple notarised it and they are online" >&2
 elif ! xcrun stapler validate "$dmg" >/dev/null 2>&1; then
-    echo "warning: the disk image is not notarised (set APPLE_API_ISSUER, APPLE_API_KEY and APPLE_API_KEY_PATH)" >&2
+    echo "warning: the disk image has no notarisation ticket stapled (APPLE_API_ISSUER, APPLE_API_KEY and APPLE_API_KEY_PATH notarise it here)" >&2
 fi
 
 echo "Built Cotorra $version. To publish:"
