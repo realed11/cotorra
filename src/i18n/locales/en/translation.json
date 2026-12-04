@@ -947,8 +947,9 @@
     "blockedNoCulprit_other": "macOS is temporarily blocking {{count}} shortcuts",
     "recorderBlockedWithCulprit": "{{name}} may be blocking shortcut changes",
     "recorderBlockedNoCulprit": "macOS is temporarily blocking shortcut changes",
-    "fixWithCulprit": "Click out of any password field in {{name}}, or quit it and open it again. In Terminal, turn off Secure Keyboard Entry in the Terminal menu.",
-    "fixNoCulprit": "Lock the Mac and unlock it. If the shortcuts stay blocked, log out and back in.",
+    "fixWithCulprit": "Click out of any password field in {{name}}, or quit it and open it again.",
+    "fixTerminal": "If Secure Keyboard Entry is ticked in the Terminal menu, untick it to use shortcuts while you work in Terminal.",
+    "fixNoCulprit": "Lock the Mac and unlock it. If the problem persists, save your work, then log out and back in.",
     "recorderBlocked": "Can't record shortcuts right now — macOS Secure Input is blocking key events. Resolve the Secure Input warning first.",
     "dismiss": "Dismiss"
   },

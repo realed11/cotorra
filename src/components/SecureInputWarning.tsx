@@ -5,8 +5,15 @@ import { Alert02Icon, Cancel01Icon } from "@hugeicons/core-free-icons";
 import { Icon } from "./ui/Icon";
 import { commands, type SecureInputStatus } from "@/bindings";
 
-/** Names the backend reports for a holder of Secure Input that is no app. */
+/**
+ * Names the backend reports for a holder of Secure Input the user can do
+ * nothing about: the login window, and its own label for a process whose name
+ * it could not read.
+ */
 const NOT_AN_APP = ["loginwindow", "(process no longer running)"];
+
+/** Terminal holds Secure Input while its "Secure Keyboard Entry" is ticked. */
+const TERMINAL = "Terminal";
 
 /**
  * Compact warning banner shown while macOS Secure Input is stuck on.
@@ -71,8 +78,7 @@ const SecureInputWarning: React.FC = () => {
     ...status.degraded_bindings,
   ]).size;
   const countSuffix = affectedCount === 1 ? "one" : "other";
-  // macOS names the login window, or a process that has already quit, when
-  // no app the user could close is holding Secure Input.
+  // Whether the holder is an app the user can act on.
   const heldByApp =
     status.culprit_name !== null && !NOT_AN_APP.includes(status.culprit_name);
   const message =
@@ -92,9 +98,11 @@ const SecureInputWarning: React.FC = () => {
         : t("secureInput.recorderBlockedNoCulprit");
 
   // What to do about it.
-  const fix = heldByApp
-    ? t("secureInput.fixWithCulprit", { name: status.culprit_name })
-    : t("secureInput.fixNoCulprit");
+  const fix = !heldByApp
+    ? t("secureInput.fixNoCulprit")
+    : status.culprit_name === TERMINAL
+      ? t("secureInput.fixTerminal")
+      : t("secureInput.fixWithCulprit", { name: status.culprit_name });
 
   return (
     <div className="w-full rounded-[12px] bg-warning-wash px-3.5 py-2.5">
