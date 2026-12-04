@@ -1009,6 +1009,7 @@
       "cancelled": "Cancelled. Click to recover",
       "recovering": "Recovering…",
       "recoverFailed": "Couldn't recover the dictation",
+      "copyFailed": "Couldn't copy the dictation",
       "all": "See all"
     },
     "cleanup": {

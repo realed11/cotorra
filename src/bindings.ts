@@ -1067,6 +1067,19 @@ async deleteHistoryEntry(id: number) : Promise<Result<null, string>> {
 }
 },
 /**
+ * Puts a dictation's text on the clipboard: the "Copy" button of the
+ * Dictations page. Done here because the window is not allowed to write the
+ * clipboard, and so the text does not travel to the window and back.
+ */
+async copyHistoryEntry(id: number) : Promise<Result<null, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("copy_history_entry", { id }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
  * Queues the entry to be transcribed again with the current model. Its
  * progress and outcome arrive as `TranscriptionJob` events.
  */
