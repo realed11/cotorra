@@ -1,3 +1,5 @@
+import { useId } from "react";
+
 /** The parrot in one colour, for places that take an icon. It takes the text
  *  colour. Its folds are gaps and its eye is a hole: the mask is drawn back to
  *  front, and the head and the bill each clear a gap in what lies under them.
@@ -15,57 +17,62 @@ const CotorraGlyph = ({
   width?: number | string;
   height?: number | string;
   className?: string;
-}) => (
-  <svg
-    width={width || 24}
-    height={height || 24}
-    className={className}
-    viewBox="45 80 860 860"
-    aria-hidden="true"
-  >
-    <mask
-      id="cotorra-glyph-folds"
-      maskUnits="userSpaceOnUse"
-      x="45"
-      y="80"
-      width="860"
-      height="860"
+}) => {
+  // Each glyph on the page needs its own mask id. useId's colons are dropped:
+  // an id made of letters and digits is safe in url(#…) everywhere.
+  const id = `glyph${useId().replace(/:/g, "")}`;
+  return (
+    <svg
+      width={width || 24}
+      height={height || 24}
+      className={className}
+      viewBox="45 80 860 860"
+      aria-hidden="true"
     >
-      <polygon
-        fill="white"
-        points="181,433 90,507 70,532 70,850 441,850 549,720 589,551 692,483"
+      <mask
+        id={id}
+        maskUnits="userSpaceOnUse"
+        x="45"
+        y="80"
+        width="860"
+        height="860"
+      >
+        <polygon
+          fill="white"
+          points="181,433 90,507 70,532 70,850 441,850 549,720 589,551 692,483"
+        />
+        <line
+          x1="398"
+          y1="572"
+          x2="157"
+          y2="880"
+          stroke="black"
+          strokeWidth="44"
+        />
+        {[HEAD, BILL].map((points) => (
+          <g key={points}>
+            <polygon
+              fill="none"
+              stroke="black"
+              strokeWidth="88"
+              strokeLinejoin="round"
+              points={points}
+            />
+            <polygon fill="white" points={points} />
+          </g>
+        ))}
+        <circle cx="526" cy="344" r="62" fill="black" />
+      </mask>
+      <rect
+        x="45"
+        y="80"
+        width="860"
+        height="860"
+        fill="currentColor"
+        mask={`url(#${id})`}
       />
-      <line
-        x1="398"
-        y1="572"
-        x2="157"
-        y2="880"
-        stroke="black"
-        strokeWidth="44"
-      />
-      {[HEAD, BILL].map((points) => (
-        <g key={points}>
-          <polygon
-            fill="none"
-            stroke="black"
-            strokeWidth="88"
-            strokeLinejoin="round"
-            points={points}
-          />
-          <polygon fill="white" points={points} />
-        </g>
-      ))}
-      <circle cx="526" cy="344" r="62" fill="black" />
-    </mask>
-    <rect
-      x="45"
-      y="80"
-      width="860"
-      height="860"
-      fill="currentColor"
-      mask="url(#cotorra-glyph-folds)"
-    />
-  </svg>
-);
+    </svg>
+  );
+};
 
 export default CotorraGlyph;
