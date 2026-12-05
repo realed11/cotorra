@@ -426,6 +426,12 @@ impl ModelManager {
                     }
                 }
                 if stalls >= STALLS_PER_SOURCE {
+                    // A cancel that came with the last silence is a cancel,
+                    // not a failed download.
+                    if cancel_token.is_cancelled() {
+                        info!("Download cancelled for: {}", label);
+                        return Ok(false);
+                    }
                     break;
                 }
                 if attempt < ATTEMPTS_PER_SOURCE {
