@@ -577,3 +577,295 @@ async fn http_cancel_during_stalled_body_keeps_partial() {
         "bytes received before the cancel must be kept for resume"
     );
 }
+
+// --- A catalog file, from its sources into place --------------------------
+
+/// Serve one scripted response per connection, in order, then stop
+/// listening. Returns the URL and a handle yielding the request heads
+/// (lowercased), one per connection served.
+async fn serve_each(responses: Vec<Vec<u8>>) -> (String, tokio::task::JoinHandle<Vec<String>>) {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let handle = tokio::spawn(async move {
+        let mut heads = Vec::new();
+        for response in responses {
+            let (mut sock, _) = listener.accept().await.unwrap();
+            heads.push(read_request_head(&mut sock).await.to_lowercase());
+            let _ = sock.write_all(&response).await;
+            let _ = sock.shutdown().await;
+        }
+        heads
+    });
+    (format!("http://{}/file", addr), handle)
+}
+
+fn source(url: &str, body: &[u8]) -> RemoteFile {
+    RemoteFile {
+        url: url.to_string(),
+        sha256: sha_hex(body),
+        size_bytes: body.len() as u64,
+    }
+}
+
+async fn run_fetch(sources: &[RemoteFile], dir: &Path, cancel: &CancellationToken) -> Result<bool> {
+    ModelManager::fetch_verified_with_events(
+        "test/model",
+        sources,
+        dir,
+        "m.gguf",
+        &TransferLocks::default(),
+        cancel,
+        Duration::from_millis(1),
+        &|_| {},
+    )
+    .await
+}
+
+fn ok_response(body: &[u8]) -> Vec<u8> {
+    http_response("200 OK", &[format!("Content-Length: {}", body.len())], body)
+}
+
+#[tokio::test]
+async fn fetch_puts_a_verified_file_in_place() {
+    let body = b"the model's bytes";
+    let (url, server) = serve_each(vec![ok_response(body)]).await;
+    let dir = TempDir::new().unwrap();
+
+    let fetched = run_fetch(&[source(&url, body)], dir.path(), &CancellationToken::new())
+        .await
+        .unwrap();
+
+    assert!(fetched);
+    assert_eq!(fs::read(dir.path().join("m.gguf")).unwrap(), body);
+    assert!(!dir.path().join("m.gguf.partial").exists());
+    assert_eq!(server.await.unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn fetch_never_puts_other_bytes_in_place() {
+    // A server that sends bytes of the right size and the wrong content,
+    // every time it is asked: each attempt starts again from nothing, and
+    // the file never appears under the name the app loads.
+    let expected = b"the bytes of the catalog";
+    let tampered = b"bytes someone else wrote";
+    assert_eq!(expected.len(), tampered.len());
+    let (url, server) = serve_each(vec![ok_response(tampered); ATTEMPTS_PER_SOURCE as usize]).await;
+    let dir = TempDir::new().unwrap();
+
+    let err = run_fetch(
+        &[source(&url, expected)],
+        dir.path(),
+        &CancellationToken::new(),
+    )
+    .await
+    .unwrap_err();
+
+    assert!(err.to_string().contains("corrupt"), "{err}");
+    assert!(!dir.path().join("m.gguf").exists());
+    assert!(!dir.path().join("m.gguf.partial").exists());
+    let heads = server.await.unwrap();
+    assert_eq!(heads.len(), ATTEMPTS_PER_SOURCE as usize);
+    assert!(
+        heads.iter().all(|head| !head.contains("range:")),
+        "an attempt after a bad hash must not resume the bad bytes"
+    );
+}
+
+#[tokio::test]
+async fn fetch_resumes_after_a_dropped_connection() {
+    // The first connection dies mid-body; the second attempt asks only for
+    // the rest and the two halves make the verified file.
+    let body = b"first half, second half";
+    let (first, rest) = body.split_at(11);
+    let cut_short = http_response(
+        "200 OK",
+        &[format!("Content-Length: {}", body.len())],
+        first,
+    );
+    let the_rest = http_response(
+        "206 Partial Content",
+        &[
+            format!("Content-Length: {}", rest.len()),
+            format!(
+                "Content-Range: bytes {}-{}/{}",
+                first.len(),
+                body.len() - 1,
+                body.len()
+            ),
+        ],
+        rest,
+    );
+    let (url, server) = serve_each(vec![cut_short, the_rest]).await;
+    let dir = TempDir::new().unwrap();
+
+    let fetched = run_fetch(&[source(&url, body)], dir.path(), &CancellationToken::new())
+        .await
+        .unwrap();
+
+    assert!(fetched);
+    assert_eq!(fs::read(dir.path().join("m.gguf")).unwrap(), body);
+    let heads = server.await.unwrap();
+    assert!(!heads[0].contains("range:"));
+    assert!(heads[1].contains("range: bytes=11-"), "{}", heads[1]);
+}
+
+#[tokio::test]
+async fn fetch_falls_back_to_the_next_source() {
+    let body = b"the model's bytes";
+    let not_found = http_response("404 Not Found", &["Content-Length: 0".to_string()], b"");
+    let (down, down_server) = serve_each(vec![not_found; ATTEMPTS_PER_SOURCE as usize]).await;
+    let (up, _up_server) = serve_each(vec![ok_response(body)]).await;
+    let dir = TempDir::new().unwrap();
+
+    let fetched = run_fetch(
+        &[source(&down, body), source(&up, body)],
+        dir.path(),
+        &CancellationToken::new(),
+    )
+    .await
+    .unwrap();
+
+    assert!(fetched);
+    assert_eq!(fs::read(dir.path().join("m.gguf")).unwrap(), body);
+    assert_eq!(
+        down_server.await.unwrap().len(),
+        ATTEMPTS_PER_SOURCE as usize
+    );
+}
+
+#[tokio::test]
+async fn fetch_cancelled_keeps_the_partial_and_leaves_no_file() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        let (mut sock, _) = listener.accept().await.unwrap();
+        let _ = read_request_head(&mut sock).await;
+        let _ = sock
+            .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\nabc")
+            .await;
+        tokio::time::sleep(Duration::from_secs(600)).await;
+    });
+    let dir = TempDir::new().unwrap();
+    let cancel = CancellationToken::new();
+    let trigger = cancel.clone();
+    tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        trigger.cancel();
+    });
+    let file = RemoteFile {
+        url: format!("http://{}/file", addr),
+        sha256: "00".to_string(),
+        size_bytes: 100,
+    };
+
+    let fetched = run_fetch(&[file], dir.path(), &cancel).await.unwrap();
+
+    assert!(!fetched);
+    assert!(!dir.path().join("m.gguf").exists());
+    assert_eq!(fs::read(dir.path().join("m.gguf.partial")).unwrap(), b"abc");
+}
+
+#[tokio::test]
+async fn fetch_cancelled_between_attempts_stops_asking() {
+    let not_found = http_response("404 Not Found", &["Content-Length: 0".to_string()], b"");
+    let (url, _server) = serve_each(vec![not_found]).await;
+    let dir = TempDir::new().unwrap();
+    let cancel = CancellationToken::new();
+    let trigger = cancel.clone();
+    tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        trigger.cancel();
+    });
+
+    // A long wait between attempts: only the cancel can end it this soon.
+    let started = Instant::now();
+    let fetched = ModelManager::fetch_verified_with_events(
+        "test/model",
+        &[source(&url, b"x")],
+        dir.path(),
+        "m.gguf",
+        &TransferLocks::default(),
+        &cancel,
+        Duration::from_secs(600),
+        &|_| {},
+    )
+    .await
+    .unwrap();
+
+    assert!(!fetched);
+    assert!(started.elapsed() < Duration::from_secs(30));
+}
+
+#[tokio::test]
+async fn two_fetches_of_one_file_download_it_once() {
+    // The server answers one connection and no more: the second fetch must
+    // wait for the first and find the file, not write the same partial.
+    let body = b"the model's bytes";
+    let (url, server) = serve_each(vec![ok_response(body)]).await;
+    let dir = TempDir::new().unwrap();
+    let locks = TransferLocks::default();
+    let sources = [source(&url, body)];
+    let cancel = CancellationToken::new();
+    let fetch = || {
+        ModelManager::fetch_verified_with_events(
+            "test/model",
+            &sources,
+            dir.path(),
+            "m.gguf",
+            &locks,
+            &cancel,
+            Duration::from_millis(1),
+            &|_| {},
+        )
+    };
+
+    let (first, second) = tokio::join!(fetch(), fetch());
+
+    assert!(first.unwrap() && second.unwrap());
+    assert_eq!(fs::read(dir.path().join("m.gguf")).unwrap(), body);
+    assert_eq!(server.await.unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn fetch_without_a_source_fails_closed() {
+    let dir = TempDir::new().unwrap();
+    let err = run_fetch(&[], dir.path(), &CancellationToken::new())
+        .await
+        .unwrap_err();
+    assert!(err.to_string().contains("not in the catalog"), "{err}");
+    assert!(!dir.path().join("m.gguf").exists());
+}
+
+/// The real thing, off by default: download the language detector from
+/// Hugging Face at its pinned revision and check it against the catalog.
+/// `cargo test --lib real_language_detector -- --ignored --nocapture`
+#[tokio::test]
+#[ignore = "downloads about 45 MB from Hugging Face"]
+async fn real_language_detector_downloads_and_matches_the_catalog() {
+    let detector = crate::catalog::LANGUAGE_DETECTOR.as_ref().unwrap();
+    let sources = crate::catalog::language_detector_sources();
+    let dir = TempDir::new().unwrap();
+
+    let fetched = ModelManager::fetch_verified_with_events(
+        "the language detector",
+        &sources,
+        dir.path(),
+        &detector.filename,
+        &TransferLocks::default(),
+        &CancellationToken::new(),
+        Duration::from_secs(2),
+        &|_| {},
+    )
+    .await
+    .unwrap();
+
+    assert!(fetched);
+    let path = dir.path().join(&detector.filename);
+    assert_eq!(path.metadata().unwrap().len(), detector.size_bytes);
+    println!(
+        "{} -> {} bytes, sha256 {}",
+        sources[0].url,
+        detector.size_bytes,
+        ModelManager::compute_sha256(&path).unwrap()
+    );
+}

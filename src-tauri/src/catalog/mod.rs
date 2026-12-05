@@ -29,6 +29,11 @@ use crate::managers::model_capabilities::{CapabilityProbe, Compatibility};
 /// breaking change; additive fields are ignored.
 const SCHEMA: u32 = 2;
 
+/// Where Hugging Face serves a file of a repository at a revision:
+/// `{endpoint}/{repo_id}/resolve/{revision}/{filename}`. `HF_ENDPOINT`, the
+/// variable Hugging Face's own tools read, names another endpoint.
+const HUGGING_FACE: &str = "https://huggingface.co";
+
 /// Base URLs tried in order when the Hugging Face download fails. The full
 /// file URL is `{mirror}/{repo_id}/{revision}/{filename}` — the same three
 /// values that form the HF resolve URL, so a mirror is a plain static host.
@@ -146,7 +151,7 @@ impl CatalogModel {
         self.files.get(&self.quant)
     }
 
-    /// Handy uses a flat models directory for mirror downloads, so only
+    /// Handy downloads into a flat models directory, so only
     /// transcription models with root-level default files can be offered.
     /// Must match `offered_models` in `scripts/mirror_models.py`.
     fn is_offered(&self) -> bool {
@@ -375,26 +380,27 @@ pub static LANGUAGE_DETECTOR: Lazy<Option<LanguageDetectorFile>> = Lazy::new(|| 
     })
 });
 
-/// A mirror copy of a catalog model's file, with the expected content hash for
-/// end-to-end verification. Mirrors are untrusted bit-pipes: the sha256 here
-/// (from the catalog compiled into the binary) is the trust anchor.
-pub struct MirrorFile {
+/// One place a catalog file can be downloaded from, with the size and
+/// content hash its bytes must have. The hash comes from the catalog compiled
+/// into the binary: it is the trust anchor, whichever server sends the bytes.
+pub struct RemoteFile {
     pub url: String,
     pub sha256: String,
     /// Catalog size — drives progress totals and resume sanity checks.
     pub size_bytes: u64,
 }
 
-/// Ordered mirror URLs for an offered catalog model's file — any listed quant,
-/// not just the default — or empty when the model isn't offered from the
-/// catalog. `model_id` is the registry id (`"{repo_id}/{filename}"`). (A
-/// mirror may host only default quants; a miss there just 404s and the caller
-/// reports it, so listing every quant here costs nothing.)
-pub fn mirror_fallbacks(model_id: &str) -> Vec<MirrorFile> {
-    model_fallbacks_from(MIRRORS, model_id)
+/// Where to download an offered catalog model's file from, in order: Hugging
+/// Face, then the mirrors. Any listed quant, not just the default; empty when
+/// the model isn't offered from the catalog. `model_id` is the registry id
+/// (`"{repo_id}/{filename}"`). (A mirror may host only default quants; a miss
+/// there just 404s and the caller reports it, so listing every quant here
+/// costs nothing.)
+pub fn download_sources(model_id: &str) -> Vec<RemoteFile> {
+    model_sources_from(&hugging_face_endpoint(), MIRRORS, model_id)
 }
 
-fn model_fallbacks_from(mirrors: &[&str], model_id: &str) -> Vec<MirrorFile> {
+fn model_sources_from(endpoint: &str, mirrors: &[&str], model_id: &str) -> Vec<RemoteFile> {
     let Some((m, file)) = transcription_models()
         .filter(|m| m.is_offered())
         .find_map(|m| {
@@ -406,7 +412,8 @@ fn model_fallbacks_from(mirrors: &[&str], model_id: &str) -> Vec<MirrorFile> {
     else {
         return Vec::new();
     };
-    mirror_files(
+    remote_files(
+        endpoint,
         mirrors,
         &m.repository,
         &m.revision,
@@ -416,14 +423,15 @@ fn model_fallbacks_from(mirrors: &[&str], model_id: &str) -> Vec<MirrorFile> {
     )
 }
 
-/// Ordered mirror URLs for the language detector's file.
-pub fn language_detector_mirrors() -> Vec<MirrorFile> {
-    detector_fallbacks_from(MIRRORS)
+/// Where to download the language detector's file from, in the same order.
+pub fn language_detector_sources() -> Vec<RemoteFile> {
+    detector_sources_from(&hugging_face_endpoint(), MIRRORS)
 }
 
-fn detector_fallbacks_from(mirrors: &[&str]) -> Vec<MirrorFile> {
+fn detector_sources_from(endpoint: &str, mirrors: &[&str]) -> Vec<RemoteFile> {
     LANGUAGE_DETECTOR.as_ref().map_or_else(Vec::new, |d| {
-        mirror_files(
+        remote_files(
+            endpoint,
             mirrors,
             &d.repo_id,
             &d.revision,
@@ -434,24 +442,42 @@ fn detector_fallbacks_from(mirrors: &[&str]) -> Vec<MirrorFile> {
     })
 }
 
-fn mirror_files(
+fn hugging_face_endpoint() -> String {
+    std::env::var("HF_ENDPOINT")
+        .ok()
+        .filter(|endpoint| !endpoint.trim().is_empty())
+        .unwrap_or_else(|| HUGGING_FACE.to_string())
+}
+
+fn remote_files(
+    endpoint: &str,
     mirrors: &[&str],
     repository: &str,
     revision: &str,
     filename: &str,
     sha256: &str,
     size_bytes: u64,
-) -> Vec<MirrorFile> {
-    mirrors
-        .iter()
-        .map(|base| MirrorFile {
-            url: format!(
-                "{}/{}/{}/{}",
-                base.trim_end_matches('/'),
-                repository,
-                revision,
-                filename
-            ),
+) -> Vec<RemoteFile> {
+    let hugging_face = format!(
+        "{}/{}/resolve/{}/{}",
+        endpoint.trim().trim_end_matches('/'),
+        repository,
+        revision,
+        filename
+    );
+    let mirrored = mirrors.iter().map(|base| {
+        format!(
+            "{}/{}/{}/{}",
+            base.trim_end_matches('/'),
+            repository,
+            revision,
+            filename
+        )
+    });
+    std::iter::once(hugging_face)
+        .chain(mirrored)
+        .map(|url| RemoteFile {
+            url,
             sha256: sha256.to_string(),
             size_bytes,
         })
@@ -584,59 +610,73 @@ mod tests {
         );
     }
 
-    /// A stand-in base, so the fallback wiring stays tested while `MIRRORS`
-    /// is empty.
+    /// Stand-in bases, so the wiring stays tested while `MIRRORS` is empty.
+    const EXAMPLE_HUB: &str = "https://hub.example";
     const EXAMPLE_MIRRORS: &[&str] = &["https://mirror.example/"];
 
-    fn assert_usable(files: &[MirrorFile], what: &str) {
-        assert!(!files.is_empty(), "{what}: no mirror fallbacks");
-        for file in files {
-            assert_eq!(file.sha256.len(), 64, "{what}: mirror entry lacks a sha256");
-            assert!(file.size_bytes > 0, "{what}: mirror entry lacks a size");
+    fn assert_usable(files: &[RemoteFile], what: &str) {
+        assert_eq!(files.len(), 2, "{what}: Hugging Face, then the mirror");
+        for (file, base) in files
+            .iter()
+            .zip(["https://hub.example/", "https://mirror.example/"])
+        {
             assert!(
-                file.url.starts_with("https://mirror.example/"),
-                "{what}: bad url {}",
+                file.sha256.len() == 64 && file.sha256.chars().all(|c| c.is_ascii_hexdigit()),
+                "{what}: {} has no sha256 to check the download against",
                 file.url
             );
+            assert!(file.size_bytes > 0, "{what}: {} lacks a size", file.url);
+            assert!(file.url.starts_with(base), "{what}: bad url {}", file.url);
         }
     }
 
     #[test]
-    fn every_offered_model_has_what_a_mirror_fallback_needs() {
-        // The mirror fallback is the safety net for HF outages and blocked
-        // networks; an offered entry without a hash or a size could not use it.
+    fn every_offered_file_has_what_a_checked_download_needs() {
+        // A download is only left where the app loads models once its bytes
+        // match the catalog; an offered entry without a hash or a size could
+        // not be downloaded at all.
         for d in CATALOG.iter() {
-            assert_usable(&model_fallbacks_from(EXAMPLE_MIRRORS, &d.id), &d.id);
+            assert_usable(
+                &model_sources_from(EXAMPLE_HUB, EXAMPLE_MIRRORS, &d.id),
+                &d.id,
+            );
         }
         assert_usable(
-            &detector_fallbacks_from(EXAMPLE_MIRRORS),
+            &detector_sources_from(EXAMPLE_HUB, EXAMPLE_MIRRORS),
             "language detector",
         );
+        assert!(model_sources_from(EXAMPLE_HUB, EXAMPLE_MIRRORS, "nobody/unknown.gguf").is_empty());
     }
 
     #[test]
-    fn the_app_falls_back_to_the_configured_mirrors_and_no_other() {
-        let urls = |files: Vec<MirrorFile>| -> Vec<String> {
+    fn the_app_downloads_from_hugging_face_then_the_configured_mirrors_and_no_other() {
+        let urls = |files: Vec<RemoteFile>| -> Vec<String> {
             files.into_iter().map(|file| file.url).collect()
         };
         for base in MIRRORS {
             assert!(base.starts_with("https://"), "bad mirror {base}");
         }
         for d in CATALOG.iter() {
-            let fallbacks = urls(mirror_fallbacks(&d.id));
-            assert_eq!(fallbacks.len(), MIRRORS.len(), "{}", d.id);
-            assert_eq!(fallbacks, urls(model_fallbacks_from(MIRRORS, &d.id)));
+            let sources = urls(model_sources_from(HUGGING_FACE, MIRRORS, &d.id));
+            assert_eq!(sources.len(), 1 + MIRRORS.len(), "{}", d.id);
+            assert!(
+                sources[0].starts_with("https://huggingface.co/"),
+                "{}",
+                sources[0]
+            );
         }
-        let detector = urls(language_detector_mirrors());
-        assert_eq!(detector.len(), MIRRORS.len());
-        assert_eq!(detector, urls(detector_fallbacks_from(MIRRORS)));
+        let detector = urls(detector_sources_from(HUGGING_FACE, MIRRORS));
+        assert_eq!(detector.len(), 1 + MIRRORS.len());
+        assert!(detector[0].starts_with("https://huggingface.co/"));
     }
 
     #[test]
-    fn a_mirror_file_is_the_base_plus_repo_revision_and_filename() {
-        // The URL must match the key `mirror_models.py` uploads.
+    fn a_remote_file_is_the_base_plus_repo_revision_and_filename() {
+        // The Hugging Face URL is its `resolve` address at the pinned
+        // revision; a mirror URL must match the key `mirror_models.py` uploads.
         let sha256 = "a".repeat(64);
-        let files = mirror_files(
+        let files = remote_files(
+            "https://hub.example/",
             &["https://mirror.example/", "https://other.example"],
             "org/model-gguf",
             "0123abcd",
@@ -648,6 +688,7 @@ mod tests {
         assert_eq!(
             urls,
             [
+                "https://hub.example/org/model-gguf/resolve/0123abcd/model-Q8_0.gguf",
                 "https://mirror.example/org/model-gguf/0123abcd/model-Q8_0.gguf",
                 "https://other.example/org/model-gguf/0123abcd/model-Q8_0.gguf",
             ]

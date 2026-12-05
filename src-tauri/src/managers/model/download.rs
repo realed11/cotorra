@@ -1,46 +1,58 @@
 //! Shared direct-HTTP model download transport.
 //!
-//! Both legacy URL models and Hugging Face mirror fallbacks use this module;
-//! source-specific orchestration and finalization remain in the parent module.
+//! Catalog files (from Hugging Face or a mirror), legacy URL models and the
+//! cleanup models all use this module. A catalog file is also put in place
+//! here ([`ModelManager::fetch_verified`]); for the others, finalization
+//! remains with the caller.
 
 use super::{DownloadProgress, ModelManager, ProgressTarget};
+use crate::catalog::RemoteFile;
 use anyhow::Result;
 use futures_util::StreamExt;
 use hf_hub::api::tokio::CancellationToken;
 use log::{info, warn};
 use sha2::{Digest, Sha256};
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::fs;
 use std::fs::File;
 use std::io::{Read, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tauri::Emitter;
 
-/// Bound on connection setup for direct HTTP downloads (mirror + URL models).
+/// Bound on connection setup for direct HTTP downloads.
 const HTTP_CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 
-/// No headers, body bytes, or hf-hub progress for this long means the transfer
-/// is wedged, not slow: direct downloads error out (keeping the partial for
-/// resume) and HF attempts are cancelled by a watchdog — either way the retry
-/// loop and mirror fallback take over instead of hanging forever.
-pub(super) const DOWNLOAD_STALL_TIMEOUT: Duration = Duration::from_secs(60);
+/// No headers or body bytes for this long means the transfer is wedged, not
+/// slow: the download errors out, keeping the partial for resume, so the
+/// retries and the next source take over instead of hanging forever.
+const DOWNLOAD_STALL_TIMEOUT: Duration = Duration::from_secs(60);
 
 /// Throttle for progress events while bytes are flowing.
-pub(super) const PROGRESS_THROTTLE: Duration = Duration::from_millis(100);
+const PROGRESS_THROTTLE: Duration = Duration::from_millis(100);
 
 /// Re-emit interval with no bytes arriving, so the rate decays instead of freezing.
-pub(super) const PROGRESS_TICK: Duration = Duration::from_secs(1);
+const PROGRESS_TICK: Duration = Duration::from_secs(1);
 
-/// Rate window: smooths hf-hub's bursty parallel chunks, still shows a slowdown.
+/// Rate window: smooths bursty chunks, still shows a slowdown.
 const RATE_WINDOW: Duration = Duration::from_secs(5);
+
+/// How many times a catalog file is asked of one source before the next one
+/// is tried. A single transient fault (a dropped connection, a 429, a CDN
+/// blip) must not fail the whole download, and each attempt resumes the
+/// partial, so a retry only fetches what the failed attempt had not.
+const ATTEMPTS_PER_SOURCE: u32 = 4;
+
+/// The wait before the second attempt; it doubles before each later one.
+const RETRY_DELAY: Duration = Duration::from_secs(2);
 
 /// No rate until bytes have flowed this long; shorter samples are burst noise.
 const RATE_MIN_SPAN: Duration = Duration::from_secs(1);
 
 /// Transfer rate over a trailing window, excluding resumed bytes and timed from
 /// the first byte received (so connecting doesn't drag it down).
-pub(super) struct RateMeter {
+struct RateMeter {
     start_bytes: u64,
     /// `(when, cumulative bytes)`; the front is the window's anchor. Empty
     /// until the first sample past `start_bytes`.
@@ -48,7 +60,7 @@ pub(super) struct RateMeter {
 }
 
 impl RateMeter {
-    pub(super) fn new(start_bytes: u64) -> Self {
+    fn new(start_bytes: u64) -> Self {
         Self {
             start_bytes,
             samples: VecDeque::new(),
@@ -57,7 +69,7 @@ impl RateMeter {
 
     /// Records the cumulative byte count at `now` and returns the rate in
     /// bytes/sec, or `None` until bytes have flowed for [`RATE_MIN_SPAN`].
-    pub(super) fn sample(&mut self, bytes: u64, now: Instant) -> Option<f64> {
+    fn sample(&mut self, bytes: u64, now: Instant) -> Option<f64> {
         if self.samples.is_empty() && bytes <= self.start_bytes {
             return None;
         }
@@ -74,6 +86,23 @@ impl RateMeter {
             return None;
         }
         Some(bytes.saturating_sub(anchor_bytes) as f64 / span.as_secs_f64())
+    }
+}
+
+/// One lock per file being fetched into place, so that two downloads of the
+/// same file never write the same partial: the second waits for the first,
+/// then finds the file there.
+#[derive(Default)]
+pub(super) struct TransferLocks(Mutex<HashMap<PathBuf, Arc<tokio::sync::Mutex<()>>>>);
+
+impl TransferLocks {
+    fn of(&self, path: &Path) -> Arc<tokio::sync::Mutex<()>> {
+        self.0
+            .lock()
+            .unwrap()
+            .entry(path.to_path_buf())
+            .or_default()
+            .clone()
     }
 }
 
@@ -215,8 +244,31 @@ impl ModelManager {
         Ok(())
     }
 
+    /// The downloader's notifications as the app's events, reported under
+    /// `target`.
+    fn app_events<'a>(
+        &self,
+        target: &'a ProgressTarget,
+    ) -> impl Fn(HttpDownloadEvent<'_>) + Send + Sync + 'a {
+        let app_handle = self.app_handle.clone();
+        move |event| {
+            let _ = match event {
+                HttpDownloadEvent::Progress(progress) => app_handle.emit(
+                    "model-download-progress",
+                    target.progress(progress.downloaded, progress.total, progress.bytes_per_sec),
+                ),
+                HttpDownloadEvent::VerificationStarted => {
+                    app_handle.emit("model-verification-started", &target.model_id)
+                }
+                HttpDownloadEvent::VerificationCompleted => {
+                    app_handle.emit("model-verification-completed", &target.model_id)
+                }
+            };
+        }
+    }
+
     /// [`Self::download_http_resumable_with_events`] wired to the Tauri event
-    /// bus — the production entry point.
+    /// bus — the production entry point for a URL model.
     pub(super) async fn download_http_resumable(
         &self,
         target: &ProgressTarget,
@@ -226,8 +278,6 @@ impl ModelManager {
         expected_sha256: Option<&str>,
         cancel_token: &CancellationToken,
     ) -> Result<HttpDownloadOutcome> {
-        let app_handle = self.app_handle.clone();
-        let id = target.model_id.clone();
         Self::download_http_resumable_with_events(
             &target.model_id,
             url,
@@ -235,30 +285,135 @@ impl ModelManager {
             expected_size,
             expected_sha256,
             cancel_token,
-            &move |event| {
-                let _ = match event {
-                    HttpDownloadEvent::Progress(progress) => app_handle.emit(
-                        "model-download-progress",
-                        target.progress(
-                            progress.downloaded,
-                            progress.total,
-                            progress.bytes_per_sec,
-                        ),
-                    ),
-                    HttpDownloadEvent::VerificationStarted => {
-                        app_handle.emit("model-verification-started", &id)
-                    }
-                    HttpDownloadEvent::VerificationCompleted => {
-                        app_handle.emit("model-verification-completed", &id)
-                    }
-                };
-            },
+            &self.app_events(target),
         )
         .await
     }
 
-    /// The one resumable HTTP downloader, shared by the mirror fallback and
-    /// URL-sourced models: fetch `url` into `partial_path`, resuming what's
+    /// [`Self::fetch_verified_with_events`] into the models dir, wired to the
+    /// Tauri event bus — the production entry point for a catalog file.
+    pub(super) async fn fetch_verified(
+        &self,
+        target: &ProgressTarget,
+        label: &str,
+        sources: &[RemoteFile],
+        filename: &str,
+        cancel_token: &CancellationToken,
+    ) -> Result<bool> {
+        Self::fetch_verified_with_events(
+            label,
+            sources,
+            &self.models_dir,
+            filename,
+            &self.transfers,
+            cancel_token,
+            RETRY_DELAY,
+            &self.app_events(target),
+        )
+        .await
+    }
+
+    /// Download a catalog file into `dir` as `filename`, from the first of
+    /// `sources` that delivers it. The bytes gather in `<filename>.partial`
+    /// and take the file's name only once their size and sha256 match the
+    /// catalog's: a file under that name is always a checked one, whichever
+    /// server sent it and whenever the download is interrupted.
+    ///
+    /// Each source gets [`ATTEMPTS_PER_SOURCE`] attempts, `retry_delay` apart
+    /// and doubling. A failed attempt keeps the partial for the next one to
+    /// resume, except where the downloader found it wrong (bad hash, bad
+    /// size, a misbehaving server) and deleted it, so that the next attempt
+    /// starts from nothing. `label` is what the logs call the file.
+    ///
+    /// One transfer of a file at a time, by `locks`: a second caller waits,
+    /// then finds the file there.
+    ///
+    /// `Ok(true)` once the file is in place, `Ok(false)` if cancelled (partial
+    /// kept).
+    #[allow(clippy::too_many_arguments)]
+    async fn fetch_verified_with_events(
+        label: &str,
+        sources: &[RemoteFile],
+        dir: &Path,
+        filename: &str,
+        locks: &TransferLocks,
+        cancel_token: &CancellationToken,
+        retry_delay: Duration,
+        emit: &(dyn Fn(HttpDownloadEvent<'_>) + Send + Sync),
+    ) -> Result<bool> {
+        fs::create_dir_all(dir)?;
+        let path = dir.join(filename);
+        let partial_path = dir.join(format!("{}.partial", filename));
+        let lock = locks.of(&path);
+        let _single = tokio::select! {
+            guard = lock.lock() => guard,
+            _ = cancel_token.cancelled() => return Ok(false),
+        };
+        if path.exists() {
+            return Ok(true);
+        }
+
+        let mut last_error = None;
+        for source in sources {
+            for attempt in 1..=ATTEMPTS_PER_SOURCE {
+                let outcome = Self::download_http_resumable_with_events(
+                    label,
+                    &source.url,
+                    &partial_path,
+                    Some(source.size_bytes),
+                    Some(&source.sha256),
+                    cancel_token,
+                    emit,
+                )
+                .await;
+                match outcome {
+                    Ok(HttpDownloadOutcome::Completed) => {
+                        fs::rename(&partial_path, &path)?;
+                        info!("Download of {} completed and verified ({:?})", label, path);
+                        return Ok(true);
+                    }
+                    Ok(HttpDownloadOutcome::Cancelled) => {
+                        info!("Download cancelled for: {}", label);
+                        return Ok(false);
+                    }
+                    Err(e) => {
+                        // {:?} keeps the error source chain (reset vs TLS vs
+                        // timeout); Display cuts it to "error sending request".
+                        warn!(
+                            "Download attempt {}/{} failed for {} from {}: {:?}",
+                            attempt, ATTEMPTS_PER_SOURCE, label, source.url, e
+                        );
+                        last_error = Some(e);
+                    }
+                }
+                if attempt < ATTEMPTS_PER_SOURCE {
+                    tokio::select! {
+                        _ = tokio::time::sleep(retry_delay * 2u32.pow(attempt - 1)) => {}
+                        _ = cancel_token.cancelled() => {
+                            info!("Download cancelled for: {}", label);
+                            return Ok(false);
+                        }
+                    }
+                }
+            }
+        }
+
+        Err(match last_error {
+            Some(e) => anyhow::anyhow!(
+                "Download of {} failed from {} source(s); the last error: {:?}",
+                label,
+                sources.len(),
+                e
+            ),
+            None => anyhow::anyhow!(
+                "{} is not in the catalog, so there is nothing to check its download against",
+                label
+            ),
+        })
+    }
+
+    /// The one resumable HTTP downloader, shared by catalog files, URL-sourced
+    /// models and the cleanup models: fetch `url` into `partial_path`, resuming what's
     /// already there, and leave verified bytes in `partial_path` on success —
     /// finalizing (rename / extract) is the caller's job. Takes progress and
     /// verification notifications as a callback instead of touching Tauri, so
@@ -492,8 +647,8 @@ impl ModelManager {
             }
         }
 
-        // The catalog hash is the trust anchor: for a mirror (an untrusted
-        // host) this verification is what makes the fallback safe at all.
+        // The catalog hash is the trust anchor: this verification is what
+        // makes any host, Hugging Face or a mirror, safe to download from.
         Self::verify_file_with_events(model_id, partial_path, expected_sha256, emit).await?;
         Ok(HttpDownloadOutcome::Completed)
     }
