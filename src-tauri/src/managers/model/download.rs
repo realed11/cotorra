@@ -27,7 +27,13 @@ const HTTP_CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 /// No headers or body bytes for this long means the transfer is wedged, not
 /// slow: the download errors out, keeping the partial for resume, so the
 /// retries and the next source take over instead of hanging forever.
-const DOWNLOAD_STALL_TIMEOUT: Duration = Duration::from_secs(60);
+const DOWNLOAD_STALL_TIMEOUT: Duration = if cfg!(test) {
+    // Short enough for a test to wait it out, long enough for the tests
+    // that cancel a silent transfer after a fraction of a second.
+    Duration::from_secs(2)
+} else {
+    Duration::from_secs(60)
+};
 
 /// Throttle for progress events while bytes are flowing.
 const PROGRESS_THROTTLE: Duration = Duration::from_millis(100);
@@ -46,6 +52,24 @@ const ATTEMPTS_PER_SOURCE: u32 = 4;
 
 /// The wait before the second attempt; it doubles before each later one.
 const RETRY_DELAY: Duration = Duration::from_secs(2);
+
+/// How many times one source may go silent for [`DOWNLOAD_STALL_TIMEOUT`]
+/// before the next one is tried: a second silence means the source is wedged,
+/// not slow, and each one costs the whole timeout.
+const STALLS_PER_SOURCE: u32 = 2;
+
+/// The error of a transfer that went silent for [`DOWNLOAD_STALL_TIMEOUT`],
+/// told apart from the faults worth all of [`ATTEMPTS_PER_SOURCE`].
+#[derive(Debug)]
+struct Stalled(String);
+
+impl std::fmt::Display for Stalled {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for Stalled {}
 
 /// No rate until bytes have flowed this long; shorter samples are burst noise.
 const RATE_MIN_SPAN: Duration = Duration::from_secs(1);
@@ -224,7 +248,9 @@ impl ModelManager {
         Ok(format!("{:x}", hasher.finalize()))
     }
 
-    /// Emit verification events around a blocking sha256 check of `path`.
+    /// Emit verification events around a blocking sha256 check of `path`:
+    /// the second one whenever the check ends, pass or fail, so that whoever
+    /// shows "checking" stops showing it.
     /// On mismatch `verify_sha256` deletes the file, so the next attempt (or
     /// next source) starts clean. A `None` hash skips checking (custom models).
     async fn verify_file_with_events(
@@ -237,11 +263,12 @@ impl ModelManager {
         let path = path.to_path_buf();
         let expected = expected_sha256.map(str::to_string);
         let id = model_id.to_string();
-        tokio::task::spawn_blocking(move || Self::verify_sha256(&path, expected.as_deref(), &id))
-            .await
-            .map_err(|e| anyhow::anyhow!("SHA256 task panicked: {}", e))??;
+        let checked = tokio::task::spawn_blocking(move || {
+            Self::verify_sha256(&path, expected.as_deref(), &id)
+        })
+        .await;
         emit(HttpDownloadEvent::VerificationCompleted);
-        Ok(())
+        checked.map_err(|e| anyhow::anyhow!("SHA256 task panicked: {}", e))?
     }
 
     /// The downloader's notifications as the app's events, reported under
@@ -320,7 +347,8 @@ impl ModelManager {
     /// server sent it and whenever the download is interrupted.
     ///
     /// Each source gets [`ATTEMPTS_PER_SOURCE`] attempts, `retry_delay` apart
-    /// and doubling. A failed attempt keeps the partial for the next one to
+    /// and doubling, or fewer if it goes silent [`STALLS_PER_SOURCE`] times.
+    /// A failed attempt keeps the partial for the next one to
     /// resume, except where the downloader found it wrong (bad hash, bad
     /// size, a misbehaving server) and deleted it, so that the next attempt
     /// starts from nothing. `label` is what the logs call the file.
@@ -355,6 +383,7 @@ impl ModelManager {
 
         let mut last_error = None;
         for source in sources {
+            let mut stalls = 0;
             for attempt in 1..=ATTEMPTS_PER_SOURCE {
                 let outcome = Self::download_http_resumable_with_events(
                     label,
@@ -368,6 +397,13 @@ impl ModelManager {
                 .await;
                 match outcome {
                     Ok(HttpDownloadOutcome::Completed) => {
+                        // A cancel that came while the bytes were being
+                        // hashed wins: the checked partial stays, for the
+                        // next download to check again and put in place.
+                        if cancel_token.is_cancelled() {
+                            info!("Download cancelled for: {}", label);
+                            return Ok(false);
+                        }
                         fs::rename(&partial_path, &path)?;
                         info!("Download of {} completed and verified ({:?})", label, path);
                         return Ok(true);
@@ -383,8 +419,14 @@ impl ModelManager {
                             "Download attempt {}/{} failed for {} from {}: {:?}",
                             attempt, ATTEMPTS_PER_SOURCE, label, source.url, e
                         );
+                        if e.is::<Stalled>() {
+                            stalls += 1;
+                        }
                         last_error = Some(e);
                     }
+                }
+                if stalls >= STALLS_PER_SOURCE {
+                    break;
                 }
                 if attempt < ATTEMPTS_PER_SOURCE {
                     tokio::select! {
@@ -446,6 +488,14 @@ impl ModelManager {
         cancel_token: &CancellationToken,
         emit: &(dyn Fn(HttpDownloadEvent<'_>) + Send + Sync),
     ) -> Result<HttpDownloadOutcome> {
+        // Bytes are only ever gathered in a plain file of this name: anything
+        // else found there (a link to another path, above all) is not a
+        // download to resume, and writing through it would put unchecked
+        // bytes somewhere else.
+        if fs::symlink_metadata(partial_path).is_ok_and(|m| !m.is_file()) {
+            warn!("{:?} is not a regular file; removing it", partial_path);
+            fs::remove_file(partial_path)?;
+        }
         let mut resume_from = partial_path.metadata().map(|m| m.len()).unwrap_or(0);
 
         if let Some(expected) = expected_size {
@@ -481,10 +531,10 @@ impl ModelManager {
         }
         let response = tokio::select! {
             r = tokio::time::timeout(DOWNLOAD_STALL_TIMEOUT, request.send()) => r
-                .map_err(|_| anyhow::anyhow!(
+                .map_err(|_| Stalled(format!(
                     "no response within {}s from {}",
                     DOWNLOAD_STALL_TIMEOUT.as_secs(), url
-                ))??,
+                )))??,
             _ = cancel_token.cancelled() => return Ok(HttpDownloadOutcome::Cancelled),
         };
 
@@ -588,10 +638,10 @@ impl ModelManager {
             let chunk = tokio::select! {
                 c = tokio::time::timeout_at(stall_deadline, stream.next()) => match c {
                     // Stalled mid-body: keep the partial for resume.
-                    Err(_) => return Err(anyhow::anyhow!(
+                    Err(_) => return Err(Stalled(format!(
                         "transfer stalled: no data for {}s",
                         DOWNLOAD_STALL_TIMEOUT.as_secs()
-                    )),
+                    )).into()),
                     Ok(None) => break,
                     Ok(Some(chunk)) => chunk?,
                 },

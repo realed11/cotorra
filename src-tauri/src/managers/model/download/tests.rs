@@ -4,6 +4,7 @@ use std::fs;
 use std::fs::File;
 use std::io::Write;
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 use tempfile::TempDir;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -608,6 +609,16 @@ fn source(url: &str, body: &[u8]) -> RemoteFile {
 }
 
 async fn run_fetch(sources: &[RemoteFile], dir: &Path, cancel: &CancellationToken) -> Result<bool> {
+    run_fetch_watched(sources, dir, cancel, &|_| {}).await
+}
+
+/// [`run_fetch`], with `on_event` told what the downloader reports.
+async fn run_fetch_watched(
+    sources: &[RemoteFile],
+    dir: &Path,
+    cancel: &CancellationToken,
+    on_event: &(dyn Fn(HttpDownloadEvent<'_>) + Send + Sync),
+) -> Result<bool> {
     ModelManager::fetch_verified_with_events(
         "test/model",
         sources,
@@ -616,7 +627,7 @@ async fn run_fetch(sources: &[RemoteFile], dir: &Path, cancel: &CancellationToke
         &TransferLocks::default(),
         cancel,
         Duration::from_millis(1),
-        &|_| {},
+        on_event,
     )
     .await
 }
@@ -645,30 +656,147 @@ async fn fetch_puts_a_verified_file_in_place() {
 async fn fetch_never_puts_other_bytes_in_place() {
     // A server that sends bytes of the right size and the wrong content,
     // every time it is asked: each attempt starts again from nothing, and
-    // the file never appears under the name the app loads.
+    // the file is never under the name the app loads, not even while its
+    // bytes are being checked.
     let expected = b"the bytes of the catalog";
     let tampered = b"bytes someone else wrote";
     assert_eq!(expected.len(), tampered.len());
     let (url, server) = serve_each(vec![ok_response(tampered); ATTEMPTS_PER_SOURCE as usize]).await;
     let dir = TempDir::new().unwrap();
+    let path = dir.path().join("m.gguf");
+    let started = AtomicUsize::new(0);
+    let ended = AtomicUsize::new(0);
+    let in_place = AtomicBool::new(false);
 
-    let err = run_fetch(
+    let err = run_fetch_watched(
         &[source(&url, expected)],
         dir.path(),
         &CancellationToken::new(),
+        &|event| match event {
+            HttpDownloadEvent::VerificationStarted => {
+                started.fetch_add(1, Ordering::SeqCst);
+                in_place.fetch_or(path.exists(), Ordering::SeqCst);
+            }
+            HttpDownloadEvent::VerificationCompleted => {
+                ended.fetch_add(1, Ordering::SeqCst);
+            }
+            HttpDownloadEvent::Progress(_) => {}
+        },
     )
     .await
     .unwrap_err();
 
     assert!(err.to_string().contains("corrupt"), "{err}");
-    assert!(!dir.path().join("m.gguf").exists());
+    assert!(!in_place.load(Ordering::SeqCst));
+    assert!(!path.exists());
     assert!(!dir.path().join("m.gguf.partial").exists());
+    // Every check that starts is reported as ended, though it failed: the
+    // window stops saying "checking" while the next attempt downloads.
+    assert_eq!(started.load(Ordering::SeqCst), ATTEMPTS_PER_SOURCE as usize);
+    assert_eq!(ended.load(Ordering::SeqCst), ATTEMPTS_PER_SOURCE as usize);
     let heads = server.await.unwrap();
     assert_eq!(heads.len(), ATTEMPTS_PER_SOURCE as usize);
     assert!(
         heads.iter().all(|head| !head.contains("range:")),
         "an attempt after a bad hash must not resume the bad bytes"
     );
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn fetch_does_not_write_through_a_link_left_as_the_partial() {
+    // A link under the partial's name, pointing at the file's own name:
+    // writing through it would put the bytes in place before any check.
+    let expected = b"the bytes of the catalog";
+    let tampered = b"bytes someone else wrote";
+    let (url, _server) =
+        serve_each(vec![ok_response(tampered); ATTEMPTS_PER_SOURCE as usize]).await;
+    let dir = TempDir::new().unwrap();
+    let path = dir.path().join("m.gguf");
+    std::os::unix::fs::symlink(&path, dir.path().join("m.gguf.partial")).unwrap();
+    let in_place = AtomicBool::new(false);
+
+    let fetched = run_fetch_watched(
+        &[source(&url, expected)],
+        dir.path(),
+        &CancellationToken::new(),
+        &|event| {
+            if matches!(event, HttpDownloadEvent::VerificationStarted) {
+                in_place.fetch_or(path.exists(), Ordering::SeqCst);
+            }
+        },
+    )
+    .await;
+
+    assert!(fetched.is_err());
+    assert!(!in_place.load(Ordering::SeqCst));
+    assert!(!path.exists());
+}
+
+#[tokio::test]
+async fn fetch_cancelled_while_checking_leaves_the_checked_partial() {
+    // The cancel arrives when the bytes are all here and being hashed: the
+    // file does not appear, and the next download finds the partial
+    // complete, checks it and puts it in place without asking the server.
+    let body = b"the model's bytes";
+    let (url, server) = serve_each(vec![ok_response(body)]).await;
+    let dir = TempDir::new().unwrap();
+    let path = dir.path().join("m.gguf");
+    let cancel = CancellationToken::new();
+
+    let fetched = run_fetch_watched(&[source(&url, body)], dir.path(), &cancel, &|event| {
+        if matches!(event, HttpDownloadEvent::VerificationStarted) {
+            cancel.cancel();
+        }
+    })
+    .await
+    .unwrap();
+
+    assert!(!fetched);
+    assert!(!path.exists());
+    assert_eq!(fs::read(dir.path().join("m.gguf.partial")).unwrap(), body);
+
+    let again = run_fetch(&[source(&url, body)], dir.path(), &CancellationToken::new())
+        .await
+        .unwrap();
+    assert!(again);
+    assert_eq!(fs::read(&path).unwrap(), body);
+    assert_eq!(server.await.unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn fetch_gives_up_on_a_source_that_goes_silent_twice() {
+    // A server that takes every connection and never answers: each attempt
+    // costs the whole stall timeout, so the source gets two, not four.
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let asked = Arc::new(AtomicUsize::new(0));
+    tokio::spawn({
+        let asked = asked.clone();
+        async move {
+            let mut held = Vec::new();
+            loop {
+                let (sock, _) = listener.accept().await.unwrap();
+                asked.fetch_add(1, Ordering::SeqCst);
+                held.push(sock);
+            }
+        }
+    });
+    let dir = TempDir::new().unwrap();
+
+    let started = Instant::now();
+    let err = run_fetch(
+        &[source(&format!("http://{}/file", addr), b"x")],
+        dir.path(),
+        &CancellationToken::new(),
+    )
+    .await
+    .unwrap_err();
+
+    assert!(err.to_string().contains("no response within"), "{err}");
+    assert_eq!(asked.load(Ordering::SeqCst), STALLS_PER_SOURCE as usize);
+    assert!(started.elapsed() >= DOWNLOAD_STALL_TIMEOUT * STALLS_PER_SOURCE);
+    assert!(!dir.path().join("m.gguf").exists());
 }
 
 #[tokio::test]
