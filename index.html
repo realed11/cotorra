@@ -24,6 +24,9 @@
         window.addEventListener("unhandledrejection", (event) =>
           report(`Unhandled rejection: ${event.reason?.stack ?? event.reason}`),
         );
+        // `src/lib/contentPolicy.ts` checks this: the content policy only
+        // lets this script run while its hash is in the policy.
+        window.__errorsAreReported = true;
       })();
     </script>
     <div id="root"></div>

@@ -8,7 +8,10 @@ import {
   syncThemeFromSettings,
 } from "@/lib/utils/theme";
 import type { Theme } from "@/bindings";
+import { watchContentPolicy } from "@/lib/contentPolicy";
 import "@/i18n";
+
+watchContentPolicy({ inlineReporter: false });
 
 // A separate webview from the settings window, so the overlay has to set
 // `data-theme` on its own document: last-known theme before render (shared
