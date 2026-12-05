@@ -148,8 +148,10 @@ fn split_language(language: Option<LanguageDecision>) -> (Option<String>, Option
 }
 
 /// Lets the window load the recordings, to play a dictation back: the files
-/// right in `recordings_dir`, and no other file on the disk. The asset
-/// protocol's scope is empty in `tauri.conf.json`, so this is all it serves.
+/// right in `recordings_dir`, not its subfolders. The asset protocol's scope
+/// is empty in `tauri.conf.json`, so this is all the app opens to the window.
+/// Tauri itself adds the files a person picks in a dialog or drops on the
+/// window, for as long as the app runs.
 fn allow_playback<R: tauri::Runtime>(
     app: &impl Manager<R>,
     recordings_dir: &std::path::Path,
@@ -893,18 +895,23 @@ mod tests {
         assert!(!scope.is_allowed(recordings.join("..").join("history.db")));
     }
 
-    /// The two settings that keep a script injected into the window from
-    /// running or reading files: see `app.security` in `tauri.conf.json`.
+    /// The settings that keep a script injected into the window from running
+    /// or reading files: see `app.security` in `tauri.conf.json`.
     #[test]
-    fn the_window_runs_only_its_own_scripts_and_the_config_serves_no_file() {
+    fn the_config_allows_only_the_apps_scripts_and_serves_no_file() {
         let config: serde_json::Value =
             serde_json::from_str(include_str!("../../tauri.conf.json")).expect("parse config");
         let security = &config["app"]["security"];
 
-        let scripts = security["csp"]["script-src"].as_str().expect("script-src");
-        assert_eq!(scripts, "'self'");
+        assert_eq!(security["csp"]["script-src"], "'self'");
         assert_eq!(security["csp"]["default-src"], "'self'");
         assert_eq!(security["csp"]["object-src"], "'none'");
+        // Tauri must stay free to add the hash of `index.html`'s inline script
+        // to `script-src`, or the policy blocks that script.
+        assert_eq!(
+            security["dangerousDisableAssetCspModification"],
+            serde_json::json!(["style-src"])
+        );
         assert_eq!(security["assetProtocol"]["scope"], serde_json::json!([]));
     }
 
