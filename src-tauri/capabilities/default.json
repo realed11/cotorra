@@ -4,19 +4,26 @@
   "description": "What the main window may ask of the app: only what the interface uses. `src-tauri/src/window_permissions.rs` checks it.",
   "windows": ["main"],
   "permissions": [
-    "core:default",
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
+    "core:app:allow-version",
     "core:window:allow-start-dragging",
+    "core:window:allow-internal-toggle-maximize",
     "os:allow-locale",
     "dialog:allow-open",
-    "updater:default",
+    "updater:allow-check",
+    "updater:allow-download-and-install",
     "process:allow-restart",
-    "macos-permissions:default",
+    "macos-permissions:allow-check-accessibility-permission",
+    "macos-permissions:allow-request-accessibility-permission",
+    "macos-permissions:allow-check-microphone-permission",
+    "macos-permissions:allow-request-microphone-permission",
     {
       "identifier": "opener:allow-open-url",
       "allow": [
         { "url": "https://github.com/realed11/cotorra" },
-        { "url": "https://github.com/realed11/cotorra/*" },
-        { "url": "https://github.com/realed11/cotorra#*" },
+        { "url": "https://github.com/realed11/cotorra#models" },
+        { "url": "https://github.com/realed11/cotorra/issues/new" },
         { "url": "https://github.com/cjpais/Handy" }
       ]
     }
