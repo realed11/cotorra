@@ -1652,9 +1652,9 @@ export type ModelSource =
  */
 sha256: string | null } } | 
 /**
- * A file inside a Hugging Face Hub repo, fetched via hf-hub into the shared
- * HF cache (so other tools reuse it). The file within the repo is
- * [`ModelInfo::filename`].
+ * A file inside a Hugging Face Hub repo, downloaded into the models dir
+ * once its bytes match the catalog; a copy in the shared HF cache is used
+ * too. The file within the repo is [`ModelInfo::filename`].
  */
 { HuggingFace: { repo_id: string; revision: string } } | 
 /**
