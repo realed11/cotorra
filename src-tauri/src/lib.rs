@@ -39,6 +39,8 @@ mod transcription_hook;
 mod tray;
 mod tray_i18n;
 mod utils;
+#[cfg(test)]
+mod window_permissions;
 
 pub use cli::CliArgs;
 #[cfg(debug_assertions)]

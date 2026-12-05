@@ -1,0 +1,11 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "overlay",
+  "description": "What the recording overlay may ask of the app: events, its own language, and being dragged.",
+  "windows": ["recording_overlay"],
+  "permissions": [
+    "core:default",
+    "core:window:allow-start-dragging",
+    "os:allow-locale"
+  ]
+}

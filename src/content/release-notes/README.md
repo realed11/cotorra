@@ -17,6 +17,10 @@ paragraphs, headings, lists, links, code, quotes, separators, hard line breaks,
 and local images under `/release-notes/...`. Raw HTML is ignored before
 rendering.
 
+Links open in the browser only if they point to the Cotorra repository
+(`https://github.com/realed11/cotorra/...`). To link anywhere else, add the
+address to `opener:allow-open-url` in `src-tauri/capabilities/default.json`.
+
 Place image assets in `public/release-notes/{version}/` and reference them from
 Markdown with absolute paths:
 

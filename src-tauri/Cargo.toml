@@ -146,6 +146,8 @@ tao = { git = "https://github.com/cjpais/tao", rev = "c3bee28c1d446d95f08c95c3b6
 tao-macros = { git = "https://github.com/cjpais/tao", rev = "c3bee28c1d446d95f08c95c3b6f8d4bde052b876" }
 
 [dev-dependencies]
+# The opener plugin compares addresses with it; a test does the same.
+glob = "0.3"
 tempfile = "3"
 # `tauri::test::mock_app`, to check which files the window may load.
 tauri = { version = "2.11.5", features = ["test"] }

@@ -1031,6 +1031,7 @@ dependencies = [
  "env_filter",
  "ferrous-opencc",
  "futures-util",
+ "glob",
  "handy-keys",
  "handy-recorder",
  "hf-hub",

@@ -1,26 +1,24 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Capabilities for the app",
-  "windows": ["main", "recording_overlay"],
+  "description": "What the main window may ask of the app: only what the interface uses. `src-tauri/src/window_permissions.rs` checks it.",
+  "windows": ["main"],
   "permissions": [
     "core:default",
     "core:window:allow-start-dragging",
-    "opener:default",
-    "store:default",
+    "os:allow-locale",
+    "dialog:allow-open",
     "updater:default",
-    "process:default",
-    "dialog:default",
-    "global-shortcut:allow-is-registered",
-    "global-shortcut:allow-register",
-    "global-shortcut:allow-unregister",
-    "global-shortcut:allow-unregister-all",
+    "process:allow-restart",
     "macos-permissions:default",
-    "fs:read-files",
-    "fs:allow-resource-read-recursive",
     {
-      "identifier": "fs:scope",
-      "allow": [{ "path": "$APPDATA" }, { "path": "$APPDATA/**/*" }]
+      "identifier": "opener:allow-open-url",
+      "allow": [
+        { "url": "https://github.com/realed11/cotorra" },
+        { "url": "https://github.com/realed11/cotorra/*" },
+        { "url": "https://github.com/realed11/cotorra#*" },
+        { "url": "https://github.com/cjpais/Handy" }
+      ]
     }
   ]
 }
