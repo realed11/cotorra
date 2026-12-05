@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use specta::Type;
 use std::fs;
 use std::path::PathBuf;
-use tauri::AppHandle;
+use tauri::{AppHandle, Manager};
 use tauri_specta::Event;
 
 use crate::language_detection::{LanguageDecision, LanguageSource};
@@ -147,6 +147,20 @@ fn split_language(language: Option<LanguageDecision>) -> (Option<String>, Option
     }
 }
 
+/// Lets the window load the recordings, to play a dictation back: the files
+/// right in `recordings_dir`, not its subfolders. The asset protocol's scope
+/// is empty in `tauri.conf.json`, so this is all the app opens to the window.
+/// Tauri itself adds the files a person picks in a dialog or drops on the
+/// window, for as long as the app runs.
+fn allow_playback<R: tauri::Runtime>(
+    app: &impl Manager<R>,
+    recordings_dir: &std::path::Path,
+) -> Result<()> {
+    app.asset_protocol_scope()
+        .allow_directory(recordings_dir, false)?;
+    Ok(())
+}
+
 impl HistoryManager {
     pub fn new(app_handle: &AppHandle) -> Result<Self> {
         // Create recordings directory in app data dir
@@ -159,6 +173,7 @@ impl HistoryManager {
             fs::create_dir_all(&recordings_dir)?;
             debug!("Created recordings directory: {:?}", recordings_dir);
         }
+        allow_playback(app_handle, &recordings_dir)?;
 
         let manager = Self {
             app_handle: app_handle.clone(),
@@ -848,6 +863,58 @@ impl HistoryManager {
 
 #[cfg(test)]
 mod tests {
+    use tauri::Manager;
+
+    #[test]
+    fn the_window_can_load_a_recording_and_no_other_file() {
+        let app = tauri::test::mock_app();
+        let data = tempfile::tempdir().expect("temp dir");
+        let recordings = data.path().join("recordings");
+        std::fs::create_dir_all(recordings.join("inner")).expect("create dirs");
+        let file = |path: std::path::PathBuf| {
+            std::fs::write(&path, b"x").expect("write file");
+            path
+        };
+        let recording = file(recordings.join("cotorra-1.wav"));
+        let nested = file(recordings.join("inner").join("cotorra-2.wav"));
+        let database = file(data.path().join("history.db"));
+        let settings = file(data.path().join("settings_store.json"));
+
+        let scope = app.asset_protocol_scope();
+        assert!(
+            !scope.is_allowed(&recording),
+            "nothing is served before the recordings are allowed"
+        );
+
+        super::allow_playback(&app, &recordings).expect("allow playback");
+
+        assert!(scope.is_allowed(&recording));
+        assert!(!scope.is_allowed(&nested));
+        assert!(!scope.is_allowed(&database));
+        assert!(!scope.is_allowed(&settings));
+        assert!(!scope.is_allowed(recordings.join("..").join("history.db")));
+    }
+
+    /// The settings that keep a script injected into the window from running
+    /// or reading files: see `app.security` in `tauri.conf.json`.
+    #[test]
+    fn the_config_allows_only_the_apps_scripts_and_serves_no_file() {
+        let config: serde_json::Value =
+            serde_json::from_str(include_str!("../../tauri.conf.json")).expect("parse config");
+        let security = &config["app"]["security"];
+
+        assert_eq!(security["csp"]["script-src"], "'self'");
+        assert_eq!(security["csp"]["default-src"], "'self'");
+        assert_eq!(security["csp"]["object-src"], "'none'");
+        // Tauri must stay free to add the hash of `index.html`'s inline script
+        // to `script-src`, or the policy blocks that script.
+        assert_eq!(
+            security["dangerousDisableAssetCspModification"],
+            serde_json::json!(["style-src"])
+        );
+        assert_eq!(security["assetProtocol"]["scope"], serde_json::json!([]));
+    }
+
     #[test]
     fn streak_counts_back_from_today_or_yesterday() {
         let day = |d: u32| NaiveDate::from_ymd_opt(2026, 11, d).unwrap();

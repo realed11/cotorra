@@ -2,12 +2,14 @@ import React from "react";
 import ReactDOM from "react-dom/client";
 import App from "./App";
 import { installCompatShims } from "./lib/compat";
+import { watchContentPolicy } from "./lib/contentPolicy";
 import {
   applyTheme,
   getStoredTheme,
   syncThemeFromSettings,
 } from "./lib/utils/theme";
 
+watchContentPolicy({ inlineReporter: true });
 installCompatShims();
 
 // Apply the last-known theme synchronously before render to avoid a flash of
