@@ -1,53 +1,74 @@
-/** The app's mark: a parrot in profile on its green tile. The colours are the
- *  brand's own and do not follow the theme. */
+import { useId } from "react";
+
+/** The app's mark: a parrot folded out of paper, head and shoulders, on its
+ *  ivory tile. The colours are the brand's own and do not follow the theme.
+ *  The drawing is the one in src-tauri/icons/src/app-icon.svg. */
 const CotorraMark = ({
   size = 32,
   className,
 }: {
   size?: number | string;
   className?: string;
-}) => (
-  <svg
-    width={size}
-    height={size}
-    className={className}
-    viewBox="0 0 128 128"
-    aria-hidden="true"
-  >
-    <defs>
-      <linearGradient id="cotorra-tile" x1="0.2" y1="0" x2="0.8" y2="1">
-        <stop offset="0" stopColor="#3ad193" />
-        <stop offset="0.55" stopColor="#17a068" />
-        <stop offset="1" stopColor="#0e7a4e" />
-      </linearGradient>
-      <clipPath id="cotorra-clip">
-        <rect width="128" height="128" rx="29" />
-      </clipPath>
-    </defs>
-    <g clipPath="url(#cotorra-clip)">
-      <rect width="128" height="128" fill="url(#cotorra-tile)" />
-      <g transform="translate(14 14)">
-        <path
-          d="M15 114V58C15 34 31 17 52 17c17 0 30 12 30 28 0 15-10 27-24 31v38z"
-          fill="#f6fff9"
+}) => {
+  // Each mark on the page needs its own ids. useId's colons are dropped: an
+  // id made of letters and digits is safe in url(#…) everywhere.
+  const id = `mark${useId().replace(/:/g, "")}`;
+  return (
+    <svg
+      width={size}
+      height={size}
+      className={className}
+      viewBox="0 0 1024 1024"
+      aria-hidden="true"
+    >
+      <defs>
+        <linearGradient id={`${id}-tile`} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#FFFCEF" />
+          <stop offset="1" stopColor="#FBF3DA" />
+        </linearGradient>
+        <clipPath id={`${id}-clip`}>
+          <rect width="1024" height="1024" rx="229" />
+        </clipPath>
+      </defs>
+      <g clipPath={`url(#${id}-clip)`}>
+        <rect width="1024" height="1024" fill={`url(#${id}-tile)`} />
+        <polygon
+          fill="#16885D"
+          points="-221,1015 -23,750 -4,626 90,507 181,433 188,321 288,203 479,174 619,237 689,345 692,483 589,551 549,720 441,855 293,905 214,1070 -260,1070"
         />
-        <path
-          d="M70 34c14-1 24 9 23 22-1 6-4 11-8 14-1-9-7-16-17-18z"
-          fill="#ffd23f"
+        <polygon
+          fill="#51BB67"
+          points="-221,1015 -23,750 -4,626 90,507 181,433 332,489 398,572 -40,1068 -260,1070"
         />
-        <path d="M68 55c7 1 13 6 15 13-7 2-14-1-18-7z" fill="#f0b400" />
-        <circle cx="56" cy="39" r="6.5" fill="#0b3d2a" />
-        <circle cx="58" cy="37" r="2" fill="#fff" />
-        <path
-          d="M15 66c11-3 21 3 25 14M15 82c7-2 13 1 16 7"
+        <polygon
+          fill="#8FB5A1"
+          points="181,433 188,321 288,203 479,174 619,237 689,345 692,483 579,556 398,572 332,489"
+        />
+        <polygon
+          fill="#B7D2C0"
+          points="188,321 288,203 479,174 619,237 689,345 437,422"
+        />
+        <polygon
+          fill="#E57E45"
+          points="689,345 796,366 865,440 874,516 823,597 775,629 778,547 734,511 688,541 639,510 608,441"
+        />
+        <polygon fill="#C4572B" points="874,516 823,597 775,629 778,547" />
+        <circle cx="532" cy="338" r="53" fill="#123F34" />
+        {/* A hairline, so the pale tile keeps its edge on a pale page. Half of
+          it falls outside the clip. */}
+        <rect
+          width="1024"
+          height="1024"
+          rx="229"
           fill="none"
-          stroke="#17a068"
-          strokeWidth="5"
-          strokeLinecap="round"
+          stroke="#000"
+          strokeOpacity="0.1"
+          strokeWidth="2"
+          vectorEffect="non-scaling-stroke"
         />
       </g>
-    </g>
-  </svg>
-);
+    </svg>
+  );
+};
 
 export default CotorraMark;

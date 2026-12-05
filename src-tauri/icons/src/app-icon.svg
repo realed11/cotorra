@@ -1,23 +1,38 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <!-- The app icon: a parrot folded out of paper, head and shoulders, on an ivory tile.
+       The tile is the macOS one: 824 px in the 1024 px canvas, with its shadow.
+       The bird is drawn in a 1024 px square of its own; tray-glyph.svg and the
+       components in src/components/icons use the same coordinates.
+       scripts/generate-icons.py turns this file into the PNGs and the .icns. -->
   <defs>
-    <linearGradient id="g" x1="0.2" y1="0" x2="0.8" y2="1">
-      <stop offset="0" stop-color="#3ad193"/>
-      <stop offset="0.55" stop-color="#17a068"/>
-      <stop offset="1" stop-color="#0e7a4e"/>
+    <linearGradient id="paper" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFCEF"/>
+      <stop offset="1" stop-color="#FBF3DA"/>
     </linearGradient>
-    <clipPath id="c"><rect x="100" y="100" width="824" height="824" rx="186"/></clipPath>
+    <clipPath id="tile"><rect x="100" y="100" width="824" height="824" rx="186"/></clipPath>
+    <filter id="lift" x="-10%" y="-10%" width="120%" height="125%">
+      <feDropShadow dx="0" dy="10" stdDeviation="10" flood-color="#000" flood-opacity="0.3"/>
+    </filter>
+    <filter id="cast" x="-30%" y="-30%" width="160%" height="170%">
+      <feDropShadow dx="0" dy="10" stdDeviation="11" flood-color="#7A6A3A" flood-opacity="0.2"/>
+    </filter>
   </defs>
-  <rect x="100" y="112" width="824" height="824" rx="186" fill="#000" opacity="0.18"/>
-  <g clip-path="url(#c)">
-    <rect x="100" y="100" width="824" height="824" fill="url(#g)"/>
-    <rect x="100" y="100" width="824" height="6" fill="#fff" opacity="0.22"/>
-    <g transform="translate(190 190) scale(6.44)">
-      <path d="M15 114V58C15 34 31 17 52 17c17 0 30 12 30 28 0 15-10 27-24 31v38z" fill="#f6fff9"/>
-      <path d="M70 34c14-1 24 9 23 22-1 6-4 11-8 14-1-9-7-16-17-18z" fill="#ffd23f"/>
-      <path d="M68 55c7 1 13 6 15 13-7 2-14-1-18-7z" fill="#f0b400"/>
-      <circle cx="56" cy="39" r="6.5" fill="#0b3d2a"/>
-      <circle cx="58" cy="37" r="2" fill="#fff"/>
-      <path d="M15 66c11-3 21 3 25 14M15 82c7-2 13 1 16 7" fill="none" stroke="#17a068" stroke-width="5" stroke-linecap="round"/>
+  <rect x="100" y="100" width="824" height="824" rx="186" fill="#FBF3DA" filter="url(#lift)"/>
+  <g clip-path="url(#tile)">
+    <rect x="100" y="100" width="824" height="824" fill="url(#paper)"/>
+    <g transform="translate(100 100) scale(0.8046875)">
+      <g filter="url(#cast)">
+        <!-- body, then the wing folded over it; both leave through the lower left corner -->
+        <polygon fill="#16885D" points="-221,1015 -23,750 -4,626 90,507 181,433 188,321 288,203 479,174 619,237 689,345 692,483 589,551 549,720 441,855 293,905 214,1070 -260,1070"/>
+        <polygon fill="#51BB67" points="-221,1015 -23,750 -4,626 90,507 181,433 332,489 398,572 -40,1068 -260,1070"/>
+        <!-- head, with the crown catching the light -->
+        <polygon fill="#8FB5A1" points="181,433 188,321 288,203 479,174 619,237 689,345 692,483 579,556 398,572 332,489"/>
+        <polygon fill="#B7D2C0" points="188,321 288,203 479,174 619,237 689,345 437,422"/>
+        <!-- bill, with its tip turned away from the light -->
+        <polygon fill="#E57E45" points="689,345 796,366 865,440 874,516 823,597 775,629 778,547 734,511 688,541 639,510 608,441"/>
+        <polygon fill="#C4572B" points="874,516 823,597 775,629 778,547"/>
+        <circle cx="532" cy="338" r="53" fill="#123F34"/>
+      </g>
     </g>
   </g>
 </svg>
