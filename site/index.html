@@ -1,0 +1,261 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Cotorra: voice dictation that stays on your Mac</title>
+    <meta
+      name="description"
+      content="Hold a key, speak, and clean text appears in whatever app you are using. Speech recognition and cleanup run on your Mac. Free and open source."
+    />
+    <link rel="icon" href="mark.svg" type="image/svg+xml" />
+    <link rel="alternate" hreflang="es" href="es/" />
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <header class="wrap top">
+      <a class="brand" href="./">
+        <img src="mark.svg" alt="" width="30" height="30" />
+        Cotorra
+      </a>
+      <nav aria-label="Site">
+        <a class="wide" href="#how">How it works</a>
+        <a class="wide" href="privacy/">Privacy</a>
+        <a class="wide" href="https://github.com/realed11/cotorra">GitHub</a>
+        <a href="es/" lang="es" hreflang="es">Español</a>
+        <a
+          class="button small"
+          href="https://github.com/realed11/cotorra/releases/latest"
+          >Download</a
+        >
+      </nav>
+    </header>
+
+    <main>
+      <section class="wrap hero">
+        <div>
+          <h1>Dictation that never leaves your Mac</h1>
+          <p class="lede">
+            Hold a key, speak, and clean text appears in whatever app you are
+            using. The speech recognition and the cleanup both run on your Mac:
+            no account, no cloud, no subscription.
+          </p>
+          <a
+            class="button"
+            href="https://github.com/realed11/cotorra/releases/latest"
+          >
+            <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path
+                d="M12 5.75C12 3.75 13.5 1.75 15.5 1.75C15.5 3.75 14 5.75 12 5.75Z"
+                stroke="currentColor"
+                stroke-linejoin="round"
+                stroke-width="1.5"
+              />
+              <path
+                d="M12.5 8.09001C11.9851 8.09001 11.5867 7.92646 11.1414 7.74368C10.5776 7.51225 9.93875 7.25 8.89334 7.25C7.02235 7.25 4 8.74945 4 12.7495C4 17.4016 7.10471 22.25 9.10471 22.25C9.77426 22.25 10.3775 21.9871 10.954 21.7359C11.4815 21.5059 11.9868 21.2857 12.5 21.2857C13.0132 21.2857 13.5185 21.5059 14.046 21.7359C14.6225 21.9871 15.2257 22.25 15.8953 22.25C17.2879 22.25 18.9573 19.8992 20 16.9008C18.3793 16.2202 17.338 14.618 17.338 12.75C17.338 11.121 18.2036 10.0398 19.5 9.25C18.5 7.75 17.0134 7.25 15.9447 7.25C14.8993 7.25 14.2604 7.51225 13.6966 7.74368C13.2514 7.92646 13.0149 8.09001 12.5 8.09001Z"
+                stroke="currentColor"
+                stroke-linejoin="round"
+                stroke-width="1.5"
+              />
+            </svg>
+            Download for Mac
+          </a>
+          <p class="fine">
+            Free and open source. macOS 14 or later, Apple Silicon.
+          </p>
+        </div>
+
+        <figure class="demo" data-demo data-state="typed">
+          <div class="demo-window">
+            <div class="demo-bar"><i></i><i></i><i></i><b>Notes</b></div>
+            <p class="demo-text">
+              <span data-typed>Let’s meet on Wednesday at six.</span
+              ><span class="caret"></span>
+            </p>
+            <div class="demo-pill" aria-hidden="true">
+              <img src="mark.svg" alt="" width="24" height="24" />
+              <span class="dots"
+                ><i></i><i></i><i></i><i></i><i></i><i></i><i></i
+              ></span>
+            </div>
+          </div>
+          <figcaption>
+            <dl>
+              <dt>You say</dt>
+              <dd data-said>
+                um, so let’s meet on Tuesday, no wait, Wednesday at six
+              </dd>
+              <dt>Cotorra</dt>
+              <dd data-change>keeps your correction, drops the rest</dd>
+            </dl>
+          </figcaption>
+        </figure>
+      </section>
+
+      <section class="wrap section" id="how">
+        <h2>Hold, speak, let go</h2>
+        <div class="body">
+          <ol class="steps">
+            <li>
+              <h3>Hold <kbd>Fn</kbd> and talk</h3>
+              <p>
+                In any app, wherever the cursor is. A small pill shows that
+                Cotorra is listening, and goes away when you stop.
+              </p>
+            </li>
+            <li>
+              <h3>Say it the way it comes out</h3>
+              <p>
+                With the ums, the repeats and the “no, wait”. Cotorra removes
+                them, adds the punctuation and spells the names in your
+                vocabulary the way you wrote them.
+              </p>
+            </li>
+            <li>
+              <h3>Let go</h3>
+              <p>
+                The text is typed where your cursor was. Tap
+                <kbd>Fn</kbd> twice to dictate hands-free, and
+                <kbd>Esc</kbd> cancels.
+              </p>
+            </li>
+          </ol>
+        </div>
+      </section>
+
+      <section class="wrap section">
+        <h2>Your voice stays on your Mac</h2>
+        <div class="body">
+          <p>
+            Most dictation apps send your audio to a server.
+            <strong>Cotorra does the work on your Mac</strong>, with open models
+            that it downloads once. There is no account to create and nothing is
+            measured or reported.
+          </p>
+          <p>Cotorra goes online only for this:</p>
+          <dl class="facts">
+            <div>
+              <dt>Models</dt>
+              <dd>
+                It downloads the speech and cleanup models you choose, during
+                setup or later.
+              </dd>
+            </div>
+            <div>
+              <dt>Updates</dt>
+              <dd>
+                It asks GitHub whether there is a new version. You can turn this
+                off.
+              </dd>
+            </div>
+            <div>
+              <dt>If you ask it to</dt>
+              <dd>
+                You can point the cleanup at a cloud provider with your own key.
+                It is off unless you set it up.
+              </dd>
+            </div>
+          </dl>
+          <p class="fine"><a href="privacy/">Read the privacy policy</a></p>
+        </div>
+      </section>
+
+      <section class="wrap section">
+        <h2>What you need</h2>
+        <div class="body">
+          <dl class="facts">
+            <div>
+              <dt>Mac</dt>
+              <dd>Apple Silicon (M1 or later), with macOS 14 or later.</dd>
+            </div>
+            <div>
+              <dt>Disk</dt>
+              <dd>
+                1.4 GB for the models on a Mac with 8 GB of memory, 3.9 GB on
+                one with 16 GB or more, which gets a larger cleanup model.
+              </dd>
+            </div>
+            <div>
+              <dt>Permissions</dt>
+              <dd>
+                Microphone, to hear you. Accessibility, to type the text and
+                read the names near your cursor.
+              </dd>
+            </div>
+            <div>
+              <dt>Languages</dt>
+              <dd>
+                The default speech model understands 25 European languages.
+                Cotorra is built and tested in Spanish and English.
+              </dd>
+            </div>
+          </dl>
+        </div>
+      </section>
+
+      <section class="wrap section">
+        <h2>Open, down to the models</h2>
+        <div class="body">
+          <p>
+            Cotorra is free software under the MIT license. You can
+            <a href="https://github.com/realed11/cotorra">read the code</a>,
+            build it yourself and check every claim on this page.
+          </p>
+          <p>
+            It is a fork of
+            <a href="https://github.com/cjpais/Handy">Handy</a> by CJ Pais, and
+            it runs open models: Parakeet for speech, Gemma or Spokenly Cleanup
+            for the cleanup, Silero to tell speech from silence.
+            <a href="https://github.com/realed11/cotorra#models"
+              >Their authors and licenses</a
+            >.
+          </p>
+        </div>
+      </section>
+
+      <section class="wrap closing">
+        <h2>Write at the speed you talk</h2>
+        <a
+          class="button"
+          href="https://github.com/realed11/cotorra/releases/latest"
+          >Download for Mac</a
+        >
+        <p class="fine">
+          Free and open source. macOS 14 or later, Apple Silicon.
+        </p>
+      </section>
+    </main>
+
+    <footer class="wrap foot">
+      <span>Cotorra is open source under the MIT license.</span>
+      <nav aria-label="Footer">
+        <a href="privacy/">Privacy</a>
+        <a href="https://github.com/realed11/cotorra">GitHub</a>
+        <a href="https://github.com/realed11/cotorra/issues/new"
+          >Report a problem</a
+        >
+      </nav>
+    </footer>
+
+    <script type="application/json" id="demo-examples">
+      [
+        {
+          "said": "um, so let’s meet on Tuesday, no wait, Wednesday at six",
+          "typed": "Let’s meet on Wednesday at six.",
+          "change": "keeps your correction, drops the rest"
+        },
+        {
+          "said": "can you send me the the report when you get a chance",
+          "typed": "Can you send me the report when you get a chance?",
+          "change": "removes the repeat, adds the punctuation"
+        },
+        {
+          "said": "ask katia from nordlis if the contract is signed",
+          "typed": "Ask Katja from Nordlys if the contract is signed.",
+          "change": "spells the names in your vocabulary your way"
+        }
+      ]
+    </script>
+    <script src="demo.js" defer></script>
+  </body>
+</html>

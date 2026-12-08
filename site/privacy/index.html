@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Privacy: Cotorra</title>
+    <meta
+      name="description"
+      content="What Cotorra keeps on your Mac, the only times it goes online, and what this website records."
+    />
+    <link rel="icon" href="../mark.svg" type="image/svg+xml" />
+    <link rel="alternate" hreflang="es" href="../es/privacidad/" />
+    <link rel="stylesheet" href="../styles.css" />
+  </head>
+  <body>
+    <header class="wrap top">
+      <a class="brand" href="../">
+        <img src="../mark.svg" alt="" width="30" height="30" />
+        Cotorra
+      </a>
+      <nav aria-label="Site">
+        <a class="wide" href="https://github.com/realed11/cotorra">GitHub</a>
+        <a href="../es/privacidad/" lang="es" hreflang="es">Español</a>
+        <a
+          class="button small"
+          href="https://github.com/realed11/cotorra/releases/latest"
+          >Download</a
+        >
+      </nav>
+    </header>
+
+    <main class="wrap prose">
+      <h1>Privacy</h1>
+      <p class="lede">
+        Cotorra has no account, no analytics and no server of its own. What you
+        dictate stays on your Mac.
+      </p>
+
+      <h2>What stays on your Mac</h2>
+      <ul>
+        <li>
+          <strong>Your audio and your text.</strong> Speech recognition and
+          cleanup run on your Mac. The history of your dictations and their
+          recordings is stored in
+          <code>~/Library/Application Support/dev.cotorra.app</code>. You can
+          delete any entry from the app and choose how long entries are kept.
+        </li>
+        <li>
+          <strong>Your vocabulary, shortcuts and settings</strong>, in the same
+          folder.
+        </li>
+        <li>
+          <strong>The app’s log</strong>, in
+          <code>~/Library/Logs/dev.cotorra.app</code>. Nothing sends it
+          anywhere. If you report a problem, you choose what to copy.
+        </li>
+      </ul>
+
+      <h2>What Cotorra reads while you dictate</h2>
+      <p>
+        With the Accessibility permission, Cotorra looks at which app you are
+        dictating into, the text around the cursor and the names there and on
+        the clipboard. It uses them, on your Mac, to fit the spacing and to
+        spell names the way they are already written.
+      </p>
+      <ul>
+        <li>Password fields and password managers are never read.</li>
+        <li>
+          You can list other apps that Cotorra must not read, in Settings.
+        </li>
+        <li>You can turn this reading off altogether.</li>
+        <li>
+          If you fix a word right after dictating, Cotorra can add it to your
+          vocabulary. That is a setting too, and it stays on your Mac.
+        </li>
+      </ul>
+
+      <h2>When Cotorra goes online</h2>
+      <ul>
+        <li>
+          <strong>To download models.</strong> The speech and cleanup models you
+          choose come from Hugging Face; some older Whisper models come from
+          Handy’s file server. Those servers see a download from your IP
+          address, as any website does, and nothing about what you dictate.
+        </li>
+        <li>
+          <strong>To check for updates.</strong> The app asks GitHub whether a
+          newer version exists, and downloads it from there if you accept. You
+          can turn the check off in Settings.
+        </li>
+        <li>
+          <strong>If you set up a cloud provider.</strong> You can choose to
+          send the cleanup to a provider such as OpenAI or Anthropic, with your
+          own key. Then the text of each dictation goes to that provider, under
+          its terms. This is off unless you set it up.
+        </li>
+      </ul>
+      <p>
+        Nothing else. Cotorra sends no usage data, no crash reports and no
+        identifiers.
+      </p>
+
+      <h2>This website</h2>
+      <p>
+        This site sets no cookies, runs no analytics and loads nothing from
+        other servers. The company that hosts it may keep ordinary access logs:
+        IP address, time and page requested.
+      </p>
+
+      <h2>Checking this yourself</h2>
+      <p>
+        Cotorra is open source. Everything above can be checked in
+        <a href="https://github.com/realed11/cotorra">the code</a>. If something
+        here is wrong or unclear,
+        <a href="https://github.com/realed11/cotorra/issues/new"
+          >open an issue</a
+        >.
+      </p>
+    </main>
+
+    <footer class="wrap foot">
+      <span>Cotorra is open source under the MIT license.</span>
+      <nav aria-label="Footer">
+        <a href="../">Home</a>
+        <a href="https://github.com/realed11/cotorra">GitHub</a>
+      </nav>
+    </footer>
+  </body>
+</html>
