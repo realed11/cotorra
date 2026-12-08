@@ -29,14 +29,19 @@ impl SavedClipboard {
         // The text and its marks are two reads. A copy made between them would
         // pair one copy's text with the other's marks, so read again if the
         // clipboard changed meanwhile.
-        let mut tries = 0;
-        loop {
+        for _ in 0..3 {
             let change_count = pasteboard.changeCount();
             let saved = Self::read(app, &pasteboard);
-            tries += 1;
-            if pasteboard.changeCount() == change_count || tries == 3 {
+            if pasteboard.changeCount() == change_count {
                 return saved;
             }
+        }
+        // It kept changing: no read can be trusted to be one copy, so nothing
+        // is saved and the restore only takes the dictation away.
+        Self {
+            text: None,
+            image: None,
+            private_marks: Vec::new(),
         }
     }
 
@@ -137,7 +142,8 @@ mod tests {
     fn copy(pasteboard: &NSPasteboard, text: &str) {
         pasteboard.clearContents();
         // SAFETY: NSPasteboardTypeString is a read-only framework static.
-        pasteboard.setString_forType(&NSString::from_str(text), unsafe { NSPasteboardTypeString });
+        let text_type = unsafe { NSPasteboardTypeString };
+        assert!(pasteboard.setString_forType(&NSString::from_str(text), text_type));
     }
 
     fn text_on(pasteboard: &NSPasteboard) -> String {
