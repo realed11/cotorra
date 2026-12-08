@@ -618,6 +618,29 @@ async changeVoicePressEnterSetting(enabled: boolean) : Promise<Result<null, stri
 async reportFrontendError(message: string) : Promise<void> {
     await TAURI_INVOKE("report_frontend_error", { message });
 },
+/**
+ * Whether a newer version is published.
+ */
+async updateAvailable() : Promise<Result<boolean, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("update_available") };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Downloads the newest version and puts it in place of this one, which keeps
+ * running until the app restarts. False when nothing newer was found.
+ */
+async installUpdate() : Promise<Result<boolean, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("install_update") };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
 async isUpdateChecksLocked() : Promise<boolean> {
     return await TAURI_INVOKE("is_update_checks_locked");
 },

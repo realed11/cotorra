@@ -1,8 +1,8 @@
 import React, { useState, useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
-import { check } from "@tauri-apps/plugin-updater";
 import { relaunch } from "@tauri-apps/plugin-process";
 import { listen } from "@tauri-apps/api/event";
+import { commands } from "@/bindings";
 import { ProgressBar } from "../shared";
 import { useSettings } from "../../hooks/useSettings";
 
@@ -38,8 +38,6 @@ const UpdateChecker: React.FC<UpdateCheckerProps> = ({
 
   const upToDateTimeoutRef = useRef<ReturnType<typeof setTimeout>>();
   const isManualCheckRef = useRef(false);
-  const downloadedBytesRef = useRef(0);
-  const contentLengthRef = useRef(0);
 
   useEffect(() => {
     // Wait for settings to load before doing anything
@@ -76,9 +74,10 @@ const UpdateChecker: React.FC<UpdateCheckerProps> = ({
 
     try {
       setIsChecking(true);
-      const update = await check();
+      const update = await commands.updateAvailable();
+      if (update.status === "error") throw update.error;
 
-      if (update) {
+      if (update.data) {
         setUpdateAvailable(true);
         setShowUpToDate(false);
       } else {
@@ -111,45 +110,27 @@ const UpdateChecker: React.FC<UpdateCheckerProps> = ({
   const installUpdate = async () => {
     if (!updateChecksEnabled) return;
 
+    setIsInstalling(true);
+    setDownloadProgress(0);
+    const progressUnlisten = listen<number>(
+      "update-download-progress",
+      (event) => setDownloadProgress(event.payload),
+    );
     try {
-      setIsInstalling(true);
-      setDownloadProgress(0);
-      downloadedBytesRef.current = 0;
-      contentLengthRef.current = 0;
-      const update = await check();
+      const installed = await commands.installUpdate();
+      if (installed.status === "error") throw installed.error;
 
-      if (!update) {
+      if (!installed.data) {
         console.log("No update available during install attempt");
         return;
       }
-
-      await update.downloadAndInstall((event) => {
-        switch (event.event) {
-          case "Started":
-            downloadedBytesRef.current = 0;
-            contentLengthRef.current = event.data.contentLength ?? 0;
-            break;
-          case "Progress":
-            downloadedBytesRef.current += event.data.chunkLength;
-            const progress =
-              contentLengthRef.current > 0
-                ? Math.round(
-                    (downloadedBytesRef.current / contentLengthRef.current) *
-                      100,
-                  )
-                : 0;
-            setDownloadProgress(Math.min(progress, 100));
-            break;
-        }
-      });
       await relaunch();
     } catch (error) {
       console.error("Failed to install update:", error);
     } finally {
+      progressUnlisten.then((fn) => fn());
       setIsInstalling(false);
       setDownloadProgress(0);
-      downloadedBytesRef.current = 0;
-      contentLengthRef.current = 0;
     }
   };
 
