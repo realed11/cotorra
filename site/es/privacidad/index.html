@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Privacidad: Cotorra</title>
+    <meta
+      name="description"
+      content="Qué guarda Cotorra en tu Mac, las únicas veces que se conecta a internet y qué registra esta web."
+    />
+    <link rel="icon" href="../../mark.svg" type="image/svg+xml" />
+    <link rel="alternate" hreflang="en" href="../../privacy/" />
+    <link rel="stylesheet" href="../../styles.css" />
+  </head>
+  <body>
+    <header class="wrap top">
+      <a class="brand" href="../">
+        <img src="../../mark.svg" alt="" width="30" height="30" />
+        Cotorra
+      </a>
+      <nav aria-label="Sitio">
+        <a class="wide" href="https://github.com/realed11/cotorra">GitHub</a>
+        <a href="../../privacy/" lang="en" hreflang="en">English</a>
+        <a
+          class="button small"
+          href="https://github.com/realed11/cotorra/releases/latest"
+          >Descargar</a
+        >
+      </nav>
+    </header>
+
+    <main class="wrap prose">
+      <h1>Privacidad</h1>
+      <p class="lede">
+        Cotorra no tiene cuenta, ni analíticas, ni servidor propio. Tu audio
+        nunca sale de tu Mac. Tu texto solo sale si configuras una de las dos
+        funciones opcionales que se explican más abajo.
+      </p>
+
+      <h2>Qué se queda en tu Mac</h2>
+      <ul>
+        <li>
+          <strong>Tu audio y tu texto.</strong> El reconocimiento de voz y la
+          limpieza corren en tu Mac. El historial de tus dictados y sus
+          grabaciones se guarda en
+          <code>~/Library/Application Support/dev.cotorra.app</code>. Puedes
+          borrar cualquier entrada desde la app, y elegir cuántos dictados se
+          conservan o durante cuánto tiempo. Los dictados que hayas guardado y
+          las transcripciones de archivos se quedan hasta que los borres.
+        </li>
+        <li>
+          <strong>Tu vocabulario, tus atajos y tus ajustes</strong>, en la misma
+          carpeta.
+        </li>
+        <li>
+          <strong>El registro de la app</strong>, en
+          <code>~/Library/Logs/dev.cotorra.app</code>. Nada lo envía a ningún
+          sitio. Si avisas de un problema, tú eliges qué copiar.
+        </li>
+      </ul>
+
+      <h2>Qué lee Cotorra mientras dictas</h2>
+      <p>
+        Con el permiso de Accesibilidad, Cotorra mira en qué app estás dictando,
+        el texto que rodea al cursor y los nombres que hay ahí y en el
+        portapapeles. Los usa, en tu Mac, para ajustar los espacios y escribir
+        los nombres como ya están escritos.
+      </p>
+      <ul>
+        <li>
+          En un campo que macOS marca como campo de contraseña, esta lectura se
+          salta el campo y el portapapeles. Sí ve qué app está delante y el
+          título de su ventana.
+        </li>
+        <li>
+          En los gestores de contraseñas que conoce, como 1Password, Bitwarden,
+          KeePassXC, Contraseñas de Apple y Acceso a Llaveros, y en cualquier
+          app que añadas a la lista en Ajustes, esta lectura no toma nada más
+          que qué app es.
+        </li>
+        <li>Puedes desactivar esta lectura en Ajustes.</li>
+        <li>
+          Si corriges una palabra justo después de dictar, Cotorra puede
+          añadirla a tu vocabulario. También es un ajuste, y se queda en tu Mac.
+        </li>
+      </ul>
+      <p>
+        El pegado va aparte de esa lectura, y esos ajustes y listas no lo
+        cambian. Por defecto Cotorra escribe tu texto pegándolo: lee el texto o
+        la imagen que hay en el portapapeles para guardarlos, pone ahí tu
+        dictado, lo pega en la app que está delante y después intenta devolver
+        lo que tenías. Si Cotorra detecta que no hay dónde pegar, deja tu
+        dictado en el portapapeles. Todo eso ocurre en tu Mac.
+      </p>
+
+      <h2>Cuándo se conecta Cotorra a internet</h2>
+      <ul>
+        <li>
+          <strong>Para descargar modelos.</strong> Los modelos de voz y de
+          limpieza, y un pequeño detector de idioma, vienen por defecto de
+          Hugging Face; algunos modelos de voz antiguos vienen del servidor de
+          archivos de Handy. Esos servidores ven una descarga desde tu dirección
+          IP, como cualquier web, y nada de lo que dictas.
+        </li>
+        <li>
+          <strong>Para buscar actualizaciones.</strong> Mientras la búsqueda
+          está activa, la app pregunta a GitHub si hay una versión más nueva: al
+          abrirse, cuando activas la búsqueda y cuando tú se lo pides. Si
+          aceptas una actualización, lo comprueba una vez más y la descarga de
+          ahí. Puedes desactivar la búsqueda en Ajustes.
+        </li>
+      </ul>
+
+      <h2>Dos funciones opcionales que envían texto</h2>
+      <p>Las dos están apagadas hasta que tú las configures.</p>
+      <ul>
+        <li>
+          <strong>Posprocesado con un proveedor.</strong> Puedes añadir un
+          proveedor como OpenAI o Anthropic, con tu propia clave si la necesita,
+          y una instrucción. Cuando dictas con el atajo de posprocesado, el
+          texto de ese dictado y tu instrucción van a ese proveedor, según sus
+          condiciones. Cotorra también puede pedirle al proveedor su lista de
+          modelos cuando lo eliges en Ajustes o actualizas la lista. Tu audio no
+          se envía.
+        </li>
+        <li>
+          <strong>Un programa tuyo.</strong> Si pones un programa en
+          <code
+            >~/Library/Application
+            Support/dev.cotorra.app/hooks/transcription</code
+          >, Cotorra le pasa, en tu Mac, el texto de cada dictado antes de
+          escribirlo, y otra vez cuando pegas el último dictado o uno
+          recuperado. Ese programa puede hacer cualquier cosa con el texto,
+          también enviarlo a otro sitio.
+        </li>
+      </ul>
+      <p>
+        Nada más. Cotorra no envía datos de uso, ni identificadores de
+        analítica, ni informes de fallos automáticos.
+      </p>
+
+      <h2>Esta web</h2>
+      <p>
+        Esta web no pone cookies, no usa analíticas y no carga nada de otros
+        servidores. La empresa que la aloja puede guardar los registros de
+        acceso habituales: dirección IP, hora y página pedida.
+      </p>
+
+      <h2>Compruébalo tú</h2>
+      <p>
+        Cotorra es de código abierto. Todo lo anterior se puede comprobar en
+        <a href="https://github.com/realed11/cotorra">el código</a>. Si algo de
+        esta página está mal o no se entiende,
+        <a href="https://github.com/realed11/cotorra/issues/new"
+          >abre una incidencia</a
+        >.
+      </p>
+    </main>
+
+    <footer class="wrap foot">
+      <span>Cotorra es de código abierto, con licencia MIT.</span>
+      <nav aria-label="Pie">
+        <a href="../">Inicio</a>
+        <a href="https://github.com/realed11/cotorra">GitHub</a>
+      </nav>
+    </footer>
+  </body>
+</html>
