@@ -209,12 +209,35 @@ pub fn create_recording_overlay(app_handle: &AppHandle) {
             .build()
         {
             Ok(panel) => {
+                leave_the_keyboard_alone(panel.as_panel());
                 panel.hide();
             }
             Err(e) => {
                 log::error!("Failed to create recording overlay panel: {}", e);
             }
         }
+    }
+}
+
+/// Tells the window server that a click on the panel moves no keyboard focus.
+///
+/// AppKit only passes that on when a panel is created non-activating, and this
+/// one starts as a Tauri window and gets the style afterwards. Left as it
+/// was, a click on the card kept the app in front active but took the
+/// keyboard from it: typing went nowhere, and Undo on a cancelled dictation
+/// pasted into nothing.
+///
+/// The method is AppKit's own and private, so it is only called if it is there.
+fn leave_the_keyboard_alone(panel: &objc2_app_kit::NSPanel) {
+    use objc2::{msg_send, sel};
+    use objc2_foundation::NSObjectProtocol;
+
+    let prevents_activation = sel!(_setPreventsActivation:);
+    if panel.respondsToSelector(prevents_activation) {
+        // SAFETY: the selector exists on this object and takes one BOOL.
+        let _: () = unsafe { msg_send![panel, _setPreventsActivation: true] };
+    } else {
+        log::warn!("The indicator's panel may take keyboard focus when clicked");
     }
 }
 
