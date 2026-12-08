@@ -1,4 +1,5 @@
 mod actions;
+mod app_update;
 mod audio_feedback;
 pub mod audio_toolkit;
 mod autostart;
@@ -733,6 +734,8 @@ pub fn run(cli_args: CliArgs) {
             commands::change_dictionary_corrections_setting,
             commands::change_voice_press_enter_setting,
             commands::report_frontend_error,
+            app_update::update_available,
+            app_update::install_update,
             commands::is_update_checks_locked,
             commands::get_app_dir_path,
             commands::get_app_settings,

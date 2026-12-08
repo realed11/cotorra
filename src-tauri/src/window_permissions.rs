@@ -49,8 +49,6 @@ fn the_main_window_has_what_the_interface_calls_and_no_more() {
             "os:allow-locale",
             // Picking files to transcribe.
             "dialog:allow-open",
-            "updater:allow-check",
-            "updater:allow-download-and-install",
             // Restart after an update, or after granting a permission.
             "process:allow-restart",
             "macos-permissions:allow-check-accessibility-permission",

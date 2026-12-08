@@ -11,8 +11,6 @@
     "core:window:allow-internal-toggle-maximize",
     "os:allow-locale",
     "dialog:allow-open",
-    "updater:allow-check",
-    "updater:allow-download-and-install",
     "process:allow-restart",
     "macos-permissions:allow-check-accessibility-permission",
     "macos-permissions:allow-request-accessibility-permission",
