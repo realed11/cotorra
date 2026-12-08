@@ -1,5 +1,6 @@
 use crate::input::{self, EnigoState};
 use crate::output_rules::OutputKey;
+use crate::saved_clipboard::SavedClipboard;
 use crate::settings::{get_settings, AppSettings, AutoSubmitKey, ClipboardHandling, PasteMethod};
 use enigo::{Direction, Enigo, Key, Keyboard};
 use log::info;
@@ -73,16 +74,7 @@ fn paste_via_clipboard(
     paste_delay_after_ms: u64,
     on_sent: &mut dyn FnMut(),
 ) -> Result<(), String> {
-    let clipboard = app_handle.clipboard();
-    let saved_text = clipboard.read_text().ok().filter(|t| !t.is_empty());
-    // Only probe for an image when there is no text to restore. Text is by far the
-    // common case, and reading an image decodes the full bitmap, so this keeps the
-    // text path exactly as cheap as it was before.
-    let saved_image = if saved_text.is_none() {
-        clipboard.read_image().ok().map(|image| image.to_owned())
-    } else {
-        None
-    };
+    let saved = SavedClipboard::take(app_handle);
 
     // Write text to clipboard first
     write_text_to_clipboard(app_handle, text)?;
@@ -101,20 +93,9 @@ fn paste_via_clipboard(
     }
     let paste_result = pressed.and(with_enigo(app_handle, input::release_paste_chord));
 
+    // Restore the original clipboard even when key injection failed.
     finish_clipboard_paste(paste_result, paste_delay_after_ms, || {
-        // Restore original clipboard content even when key injection failed.
-        // Text takes priority so this path stays identical to the previous behavior;
-        // an image is only restored when the clipboard held no text at all, which is
-        // the case that used to silently wipe screenshots.
-        if let Some(clipboard_content) = saved_text {
-            let _ = write_text_to_clipboard(app_handle, &clipboard_content);
-        } else if let Some(image) = saved_image {
-            info!("Restoring image to clipboard");
-            let _ = clipboard.write_image(&image);
-        } else {
-            // Nothing was there to begin with — don't leave the transcription behind.
-            let _ = clipboard.clear();
-        }
+        saved.restore(app_handle)
     })
 }
 
