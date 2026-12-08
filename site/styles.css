@@ -55,13 +55,18 @@ body {
 
 a {
   color: inherit;
-  text-decoration-color: var(--line);
   text-decoration-thickness: 1px;
   text-underline-offset: 0.2em;
 }
 
-a:hover {
-  text-decoration-color: currentColor;
+/* Read by screen readers, not shown. */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 :focus-visible {
@@ -97,7 +102,8 @@ p {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 24px;
+  flex-wrap: wrap;
+  gap: 12px 24px;
   padding-top: 22px;
   padding-bottom: 22px;
 }
@@ -342,31 +348,50 @@ p {
 }
 
 .demo figcaption {
-  display: grid;
-  grid-template-columns: max-content minmax(0, 1fr);
-  gap: 4px 16px;
   margin-top: 18px;
   font-size: 15px;
   line-height: 1.5;
   color: var(--ink-2);
 }
 
-.demo figcaption dt {
+.demo-lines {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 4px 16px;
+  margin: 0;
+}
+
+.demo-lines dt {
   color: var(--ink);
   font-weight: 600;
 }
 
-.demo figcaption dl {
-  display: contents;
-}
-
-.demo figcaption dd {
+.demo-lines dd {
   margin: 0;
   min-height: 3em;
 }
 
-.demo figcaption dd + dt + dd {
+.demo-lines dd:last-child {
   min-height: 1.5em;
+}
+
+.demo-toggle {
+  margin-top: 10px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 14px;
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.2em;
+  cursor: pointer;
+}
+
+.demo[data-paused] .caret,
+.demo[data-paused] .dots i {
+  animation-play-state: paused;
 }
 
 /* Sections: a heading on the left, the matter on the right, a hairline

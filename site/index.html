@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Cotorra: voice dictation that stays on your Mac</title>
+    <title>Cotorra: voice dictation that runs on your Mac</title>
     <meta
       name="description"
       content="Hold a key, speak, and clean text appears in whatever app you are using. Speech recognition and cleanup run on your Mac. Free and open source."
@@ -34,11 +34,11 @@
     <main>
       <section class="wrap hero">
         <div>
-          <h1>Dictation that never leaves your Mac</h1>
+          <h1>Dictation that runs on your Mac</h1>
           <p class="lede">
             Hold a key, speak, and clean text appears in whatever app you are
-            using. The speech recognition and the cleanup both run on your Mac:
-            no account, no cloud, no subscription.
+            using. The speech recognition and the cleanup both run on your Mac.
+            No account, no subscription, and your audio never leaves it.
           </p>
           <a
             class="button"
@@ -66,13 +66,13 @@
         </div>
 
         <figure class="demo" data-demo data-state="typed">
-          <div class="demo-window">
+          <div class="demo-window" aria-hidden="true">
             <div class="demo-bar"><i></i><i></i><i></i><b>Notes</b></div>
             <p class="demo-text">
               <span data-typed>Let’s meet on Wednesday at six.</span
               ><span class="caret"></span>
             </p>
-            <div class="demo-pill" aria-hidden="true">
+            <div class="demo-pill">
               <img src="mark.svg" alt="" width="24" height="24" />
               <span class="dots"
                 ><i></i><i></i><i></i><i></i><i></i><i></i><i></i
@@ -80,7 +80,7 @@
             </div>
           </div>
           <figcaption>
-            <dl>
+            <dl class="demo-lines" aria-hidden="true">
               <dt>You say</dt>
               <dd data-said>
                 um, so let’s meet on Tuesday, no wait, Wednesday at six
@@ -88,6 +88,20 @@
               <dt>Cotorra</dt>
               <dd data-change>keeps your correction, drops the rest</dd>
             </dl>
+            <p class="sr-only">
+              Example: you say “um, so let’s meet on Tuesday, no wait, Wednesday
+              at six”, and Cotorra types “Let’s meet on Wednesday at six.”
+            </p>
+            <button
+              type="button"
+              class="demo-toggle"
+              data-toggle
+              data-pause="Pause the example"
+              data-play="Play the example"
+              hidden
+            >
+              Pause the example
+            </button>
           </figcaption>
         </figure>
       </section>
@@ -100,7 +114,7 @@
               <h3>Hold <kbd>Fn</kbd> and talk</h3>
               <p>
                 In any app, wherever the cursor is. A small pill shows that
-                Cotorra is listening, and goes away when you stop.
+                Cotorra is listening, and goes away once the text is in.
               </p>
             </li>
             <li>
@@ -129,30 +143,31 @@
           <p>
             Most dictation apps send your audio to a server.
             <strong>Cotorra does the work on your Mac</strong>, with open models
-            that it downloads once. There is no account to create and nothing is
-            measured or reported.
+            that it downloads once. There is no account to create, and Cotorra
+            collects no usage data.
           </p>
           <p>Cotorra goes online only for this:</p>
           <dl class="facts">
             <div>
               <dt>Models</dt>
               <dd>
-                It downloads the speech and cleanup models you choose, during
-                setup or later.
+                It downloads the speech and cleanup models, during setup or when
+                you pick another.
               </dd>
             </div>
             <div>
               <dt>Updates</dt>
               <dd>
-                It asks GitHub whether there is a new version. You can turn this
-                off.
+                While update checks are on, it asks GitHub at startup whether
+                there is a new version. You can turn them off.
               </dd>
             </div>
             <div>
-              <dt>If you ask it to</dt>
+              <dt>If you set it up</dt>
               <dd>
-                You can point the cleanup at a cloud provider with your own key.
-                It is off unless you set it up.
+                An optional extra step can send the text of a dictation, never
+                the audio, to a provider you choose, with your own key. It is
+                off by default.
               </dd>
             </div>
           </dl>
@@ -171,8 +186,10 @@
             <div>
               <dt>Disk</dt>
               <dd>
-                1.4 GB for the models on a Mac with 8 GB of memory, 3.9 GB on
-                one with 16 GB or more, which gets a larger cleanup model.
+                About 1.4 GB for the usual models on a Mac with less than 16 GB
+                of memory, and about 3.9 GB from 16 GB, where the default
+                cleanup model is larger. Setup may pick another speech model for
+                your languages.
               </dd>
             </div>
             <div>
@@ -185,7 +202,8 @@
             <div>
               <dt>Languages</dt>
               <dd>
-                The default speech model understands 25 European languages.
+                Parakeet Ultra, the usual speech model, understands 25 European
+                languages, and setup picks a model for the languages you choose.
                 Cotorra is built and tested in Spanish and English.
               </dd>
             </div>

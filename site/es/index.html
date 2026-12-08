@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Cotorra: dictado por voz que se queda en tu Mac</title>
+    <title>Cotorra: dictado por voz que se hace en tu Mac</title>
     <meta
       name="description"
       content="Mantén una tecla, habla y el texto limpio aparece en la app que estés usando. El reconocimiento de voz y la limpieza corren en tu Mac. Gratis y de código abierto."
@@ -34,11 +34,11 @@
     <main>
       <section class="wrap hero">
         <div>
-          <h1>Dictado que nunca sale de tu Mac</h1>
+          <h1>Dictado que se hace en tu Mac</h1>
           <p class="lede">
             Mantén una tecla, habla y el texto limpio aparece en la app que
             estés usando. El reconocimiento de voz y la limpieza corren en tu
-            Mac: sin cuenta, sin nube y sin suscripción.
+            Mac. Sin cuenta, sin suscripción, y tu audio nunca sale de él.
           </p>
           <a
             class="button"
@@ -66,13 +66,13 @@
         </div>
 
         <figure class="demo" data-demo data-state="typed">
-          <div class="demo-window">
+          <div class="demo-window" aria-hidden="true">
             <div class="demo-bar"><i></i><i></i><i></i><b>Notas</b></div>
             <p class="demo-text">
               <span data-typed>Quedamos el miércoles a las seis.</span
               ><span class="caret"></span>
             </p>
-            <div class="demo-pill" aria-hidden="true">
+            <div class="demo-pill">
               <img src="../mark.svg" alt="" width="24" height="24" />
               <span class="dots"
                 ><i></i><i></i><i></i><i></i><i></i><i></i><i></i
@@ -80,7 +80,7 @@
             </div>
           </div>
           <figcaption>
-            <dl>
+            <dl class="demo-lines" aria-hidden="true">
               <dt>Tú dices</dt>
               <dd data-said>
                 eh, pues quedamos el martes, no, perdón, el miércoles a las seis
@@ -88,6 +88,21 @@
               <dt>Cotorra</dt>
               <dd data-change>se queda con tu corrección y quita el resto</dd>
             </dl>
+            <p class="sr-only">
+              Ejemplo: tú dices «eh, pues quedamos el martes, no, perdón, el
+              miércoles a las seis» y Cotorra escribe «Quedamos el miércoles a
+              las seis.»
+            </p>
+            <button
+              type="button"
+              class="demo-toggle"
+              data-toggle
+              data-pause="Pausar el ejemplo"
+              data-play="Reanudar el ejemplo"
+              hidden
+            >
+              Pausar el ejemplo
+            </button>
           </figcaption>
         </figure>
       </section>
@@ -100,7 +115,8 @@
               <h3>Mantén <kbd>Fn</kbd> y habla</h3>
               <p>
                 En cualquier app, donde esté el cursor. Una pastilla pequeña
-                indica que Cotorra escucha, y desaparece cuando paras.
+                indica que Cotorra escucha, y desaparece cuando el texto ya está
+                escrito.
               </p>
             </li>
             <li>
@@ -129,29 +145,31 @@
           <p>
             La mayoría de las apps de dictado envían tu audio a un servidor.
             <strong>Cotorra hace el trabajo en tu Mac</strong>, con modelos
-            abiertos que descarga una vez. No hay cuenta que crear, y no se mide
-            ni se envía nada.
+            abiertos que descarga una vez. No hay cuenta que crear, y Cotorra no
+            recoge ni envía datos de uso.
           </p>
           <p>Cotorra solo se conecta a internet para esto:</p>
           <dl class="facts">
             <div>
               <dt>Modelos</dt>
               <dd>
-                Descarga los modelos de voz y de limpieza que elijas, al
-                configurarla o más adelante.
+                Descarga los modelos de voz y de limpieza, al configurarla o
+                cuando eliges otro.
               </dd>
             </div>
             <div>
               <dt>Actualizaciones</dt>
               <dd>
-                Pregunta a GitHub si hay una versión nueva. Puedes desactivarlo.
+                Mientras la búsqueda de actualizaciones está activa, pregunta a
+                GitHub al abrirse si hay una versión nueva. Puedes desactivarla.
               </dd>
             </div>
             <div>
-              <dt>Si tú se lo pides</dt>
+              <dt>Si tú lo configuras</dt>
               <dd>
-                Puedes hacer la limpieza con un proveedor en la nube y tu propia
-                clave. Está apagado mientras no lo configures.
+                Un paso adicional y opcional puede enviar el texto de un
+                dictado, nunca el audio, a un proveedor que tú elijas, con tu
+                propia clave. Viene apagado.
               </dd>
             </div>
           </dl>
@@ -172,8 +190,10 @@
             <div>
               <dt>Disco</dt>
               <dd>
-                1,4 GB para los modelos en un Mac con 8 GB de memoria, y 3,9 GB
-                en uno con 16 GB o más, que usa un modelo de limpieza mayor.
+                Unos 1,4 GB para los modelos habituales en un Mac con menos de
+                16 GB de memoria, y unos 3,9 GB a partir de 16 GB, donde el
+                modelo de limpieza por defecto es mayor. La configuración puede
+                elegir otro modelo de voz según tus idiomas.
               </dd>
             </div>
             <div>
@@ -186,8 +206,9 @@
             <div>
               <dt>Idiomas</dt>
               <dd>
-                El modelo de voz por defecto entiende 25 idiomas europeos.
-                Cotorra está hecha y probada en español e inglés.
+                Parakeet Ultra, el modelo de voz habitual, entiende 25 idiomas
+                europeos, y la configuración elige un modelo para los idiomas
+                que indiques. Cotorra está hecha y probada en español e inglés.
               </dd>
             </div>
           </dl>

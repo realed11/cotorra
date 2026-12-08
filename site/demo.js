@@ -1,6 +1,7 @@
 // Plays the examples in the hero: the words as they were said, then the text
 // Cotorra typed. Without this script, or with reduced motion, the page shows
-// the first example as plain text.
+// the first example as plain text. Screen readers always get that example as
+// one sentence, and the button stops the movement for everyone else.
 (() => {
   const demo = document.querySelector("[data-demo]");
   const source = document.getElementById("demo-examples");
@@ -11,7 +12,21 @@
   const said = demo.querySelector("[data-said]");
   const typed = demo.querySelector("[data-typed]");
   const change = demo.querySelector("[data-change]");
-  const wait = (ms) => new Promise((done) => setTimeout(done, ms));
+  const toggle = demo.querySelector("[data-toggle]");
+  const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
+
+  let paused = false;
+  const wait = async (ms) => {
+    await sleep(ms);
+    while (paused) await sleep(150);
+  };
+
+  toggle.hidden = false;
+  toggle.addEventListener("click", () => {
+    paused = !paused;
+    toggle.textContent = paused ? toggle.dataset.play : toggle.dataset.pause;
+    demo.toggleAttribute("data-paused", paused);
+  });
 
   // One word or one letter at a time, so it reads as speech or as typing.
   const write = async (target, text, piece, pause) => {

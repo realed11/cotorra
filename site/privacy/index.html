@@ -32,8 +32,9 @@
     <main class="wrap prose">
       <h1>Privacy</h1>
       <p class="lede">
-        Cotorra has no account, no analytics and no server of its own. What you
-        dictate stays on your Mac.
+        Cotorra has no account, no analytics and no server of its own. Your
+        audio never leaves your Mac. Your text leaves it only if you set up one
+        of the two optional features described below.
       </p>
 
       <h2>What stays on your Mac</h2>
@@ -43,7 +44,8 @@
           cleanup run on your Mac. The history of your dictations and their
           recordings is stored in
           <code>~/Library/Application Support/dev.cotorra.app</code>. You can
-          delete any entry from the app and choose how long entries are kept.
+          delete any entry from the app, and set how many dictations are kept or
+          for how long. Transcriptions of files stay until you delete them.
         </li>
         <li>
           <strong>Your vocabulary, shortcuts and settings</strong>, in the same
@@ -64,40 +66,68 @@
         spell names the way they are already written.
       </p>
       <ul>
-        <li>Password fields and password managers are never read.</li>
         <li>
-          You can list other apps that Cotorra must not read, in Settings.
+          In a field that macOS marks as a password field, it reads nothing but
+          the name of the app.
         </li>
-        <li>You can turn this reading off altogether.</li>
+        <li>
+          The same goes for the password managers it knows, such as 1Password,
+          Bitwarden, KeePassXC, Apple’s Passwords and Keychain Access, and for
+          any app you add to the list in Settings.
+        </li>
+        <li>You can turn this reading off in Settings.</li>
         <li>
           If you fix a word right after dictating, Cotorra can add it to your
           vocabulary. That is a setting too, and it stays on your Mac.
         </li>
       </ul>
+      <p>
+        Whatever those settings say, Cotorra by default types your text by
+        pasting it. It puts the text on the clipboard, pastes it into the app in
+        front, and then puts back what you had copied. All of it happens on your
+        Mac.
+      </p>
 
       <h2>When Cotorra goes online</h2>
       <ul>
         <li>
-          <strong>To download models.</strong> The speech and cleanup models you
-          choose come from Hugging Face; some older Whisper models come from
-          Handy’s file server. Those servers see a download from your IP
-          address, as any website does, and nothing about what you dictate.
+          <strong>To download models.</strong> The speech and cleanup models,
+          and a small language detector, come from Hugging Face by default; a
+          few older speech models come from Handy’s file server. Those servers
+          see a download from your IP address, as any website does, and nothing
+          about what you dictate.
         </li>
         <li>
-          <strong>To check for updates.</strong> The app asks GitHub whether a
-          newer version exists, and downloads it from there if you accept. You
-          can turn the check off in Settings.
+          <strong>To check for updates.</strong> While update checks are on, the
+          app asks GitHub at startup whether a newer version exists, and
+          downloads it from there if you accept. You can turn the checks off in
+          Settings.
+        </li>
+      </ul>
+
+      <h2>Two optional features that send text</h2>
+      <p>Both are off until you set them up yourself.</p>
+      <ul>
+        <li>
+          <strong>Post-processing with a provider.</strong> You can add a
+          provider such as OpenAI or Anthropic, with your own key, and a prompt.
+          When you dictate with the post-processing shortcut, the text of that
+          dictation and your prompt go to that provider, under its terms.
+          Cotorra also asks the provider for its list of models when you pick it
+          in Settings. Your audio is not sent.
         </li>
         <li>
-          <strong>If you set up a cloud provider.</strong> You can choose to
-          send the cleanup to a provider such as OpenAI or Anthropic, with your
-          own key. Then the text of each dictation goes to that provider, under
-          its terms. This is off unless you set it up.
+          <strong>A hook of your own.</strong> If you put a program at
+          <code
+            >~/Library/Application
+            Support/dev.cotorra.app/hooks/transcription</code
+          >, Cotorra hands it the text of each dictation before typing it. What
+          that program does with the text is up to it.
         </li>
       </ul>
       <p>
-        Nothing else. Cotorra sends no usage data, no crash reports and no
-        identifiers.
+        Nothing else. Cotorra sends no usage data, no analytics identifiers and
+        no automatic crash reports.
       </p>
 
       <h2>This website</h2>
