@@ -68,14 +68,15 @@
       </p>
       <ul>
         <li>
-          En un campo que macOS marca como campo de contraseña, Cotorra no lee
-          ni el campo ni el portapapeles. Sí ve qué app está delante y el título
-          de su ventana.
+          En un campo que macOS marca como campo de contraseña, esta lectura se
+          salta el campo y el portapapeles. Sí ve qué app está delante y el
+          título de su ventana.
         </li>
         <li>
           En los gestores de contraseñas que conoce, como 1Password, Bitwarden,
           KeePassXC, Contraseñas de Apple y Acceso a Llaveros, y en cualquier
-          app que añadas a la lista en Ajustes, no lee nada más que qué app es.
+          app que añadas a la lista en Ajustes, esta lectura no toma nada más
+          que qué app es.
         </li>
         <li>Puedes desactivar esta lectura en Ajustes.</li>
         <li>
@@ -84,10 +85,11 @@
         </li>
       </ul>
       <p>
-        Digan lo que digan esos ajustes, Cotorra por defecto escribe tu texto
-        pegándolo. Pone el texto en el portapapeles, lo pega en la app que está
-        delante y después intenta devolver al portapapeles el texto o la imagen
-        que tenías copiados. Si no hay un campo de texto donde pegar, deja tu
+        El pegado va aparte de esa lectura, y esos ajustes y listas no lo
+        cambian. Por defecto Cotorra escribe tu texto pegándolo: lee el texto o
+        la imagen que hay en el portapapeles para guardarlos, pone ahí tu
+        dictado, lo pega en la app que está delante y después intenta devolver
+        lo que tenías. Si Cotorra detecta que no hay dónde pegar, deja tu
         dictado en el portapapeles. Todo eso ocurre en tu Mac.
       </p>
 
@@ -102,9 +104,10 @@
         </li>
         <li>
           <strong>Para buscar actualizaciones.</strong> Mientras la búsqueda
-          está activa, la app pregunta a GitHub si hay una versión más nueva, al
-          abrirse y cuando tú se lo pides, y la descarga de ahí si aceptas.
-          Puedes desactivar la búsqueda en Ajustes.
+          está activa, la app pregunta a GitHub si hay una versión más nueva: al
+          abrirse, cuando activas la búsqueda y cuando tú se lo pides. Si
+          aceptas una actualización, lo comprueba una vez más y la descarga de
+          ahí. Puedes desactivar la búsqueda en Ajustes.
         </li>
       </ul>
 
@@ -126,9 +129,9 @@
             >~/Library/Application
             Support/dev.cotorra.app/hooks/transcription</code
           >, Cotorra le pasa, en tu Mac, el texto de cada dictado antes de
-          escribirlo, y otra vez cuando pegas el último dictado. Ese programa
-          puede hacer cualquier cosa con el texto, también enviarlo a otro
-          sitio.
+          escribirlo, y otra vez cuando pegas el último dictado o uno
+          recuperado. Ese programa puede hacer cualquier cosa con el texto,
+          también enviarlo a otro sitio.
         </li>
       </ul>
       <p>

@@ -68,14 +68,15 @@
       </p>
       <ul>
         <li>
-          In a field that macOS marks as a password field, Cotorra reads neither
-          the field nor the clipboard. It still sees which app is in front and
+          In a field that macOS marks as a password field, this reading skips
+          the field and the clipboard. It still sees which app is in front and
           the title of its window.
         </li>
         <li>
           In the password managers it knows, such as 1Password, Bitwarden,
           KeePassXC, Apple’s Passwords and Keychain Access, and in any app you
-          add to the list in Settings, it reads nothing but which app it is.
+          add to the list in Settings, this reading takes nothing but which app
+          it is.
         </li>
         <li>You can turn this reading off in Settings.</li>
         <li>
@@ -84,11 +85,12 @@
         </li>
       </ul>
       <p>
-        Whatever those settings say, Cotorra by default types your text by
-        pasting it. It puts the text on the clipboard, pastes it into the app in
-        front, and then tries to put back the text or image you had copied. If
-        there is no text field to paste into, it leaves your dictation on the
-        clipboard. All of it happens on your Mac.
+        Pasting is separate from that reading, and those settings and lists do
+        not change it. By default Cotorra types your text by pasting it: it
+        reads the text or image on the clipboard to keep it, puts your dictation
+        there, pastes it into the app in front, and then tries to put back what
+        you had. If Cotorra detects that there is nothing to paste into, it
+        leaves your dictation on the clipboard. All of it happens on your Mac.
       </p>
 
       <h2>When Cotorra goes online</h2>
@@ -102,9 +104,10 @@
         </li>
         <li>
           <strong>To check for updates.</strong> While update checks are on, the
-          app asks GitHub whether a newer version exists, at startup and when
-          you ask, and downloads it from there if you accept. You can turn the
-          checks off in Settings.
+          app asks GitHub whether a newer version exists: at startup, when you
+          turn the checks on and when you ask. If you accept an update, it
+          checks once more and downloads it from there. You can turn the checks
+          off in Settings.
         </li>
       </ul>
 
@@ -126,8 +129,9 @@
             >~/Library/Application
             Support/dev.cotorra.app/hooks/transcription</code
           >, Cotorra hands it, on your Mac, the text of each dictation before
-          typing it, and again when you paste the last dictation. That program
-          can do anything with the text, including sending it somewhere else.
+          typing it, and again when you paste the last dictation or a recovered
+          one. That program can do anything with the text, including sending it
+          somewhere else.
         </li>
       </ul>
       <p>
