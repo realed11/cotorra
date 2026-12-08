@@ -13,6 +13,8 @@ import { ThemeSelector } from "../ThemeSelector";
 import { LogDirectory } from "../debug";
 import { Diagnostics } from "./Diagnostics";
 
+// The window may open only the addresses listed under `opener:allow-open-url`
+// in `src-tauri/capabilities/default.json`: a new one has to be added there.
 const COTORRA_REPO = "https://github.com/realed11/cotorra";
 // Cotorra is a fork of Handy (MIT); this is its one credit in the app.
 const HANDY_REPO = "https://github.com/cjpais/Handy";

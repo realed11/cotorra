@@ -17,6 +17,11 @@ paragraphs, headings, lists, links, code, quotes, separators, hard line breaks,
 and local images under `/release-notes/...`. Raw HTML is ignored before
 rendering.
 
+A link opens in the browser only if its exact address is listed under
+`opener:allow-open-url` in `src-tauri/capabilities/default.json` (and in the
+test in `src-tauri/src/window_permissions.rs`). Add each address a note links
+to.
+
 Place image assets in `public/release-notes/{version}/` and reference them from
 Markdown with absolute paths:
 
