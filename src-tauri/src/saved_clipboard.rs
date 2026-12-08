@@ -25,6 +25,22 @@ pub struct SavedClipboard {
 impl SavedClipboard {
     /// Reads the clipboard as it is now.
     pub fn take(app: &AppHandle) -> Self {
+        let pasteboard = NSPasteboard::generalPasteboard();
+        // The text and its marks are two reads. A copy made between them would
+        // pair one copy's text with the other's marks, so read again if the
+        // clipboard changed meanwhile.
+        let mut tries = 0;
+        loop {
+            let change_count = pasteboard.changeCount();
+            let saved = Self::read(app, &pasteboard);
+            tries += 1;
+            if pasteboard.changeCount() == change_count || tries == 3 {
+                return saved;
+            }
+        }
+    }
+
+    fn read(app: &AppHandle, pasteboard: &NSPasteboard) -> Self {
         let clipboard = app.clipboard();
         let text = clipboard.read_text().ok().filter(|text| !text.is_empty());
         // Only probe for an image when there is no text to restore. Text is by
@@ -37,7 +53,7 @@ impl SavedClipboard {
         Self {
             text,
             image,
-            private_marks: private_marks(&NSPasteboard::generalPasteboard()),
+            private_marks: private_marks(pasteboard),
         }
     }
 
@@ -46,16 +62,17 @@ impl SavedClipboard {
     pub fn restore(&self, app: &AppHandle) {
         let clipboard = app.clipboard();
         match (&self.text, &self.image) {
+            (Some(text), _) if !self.private_marks.is_empty() => {
+                // Never as plain text. The pasteboard only refuses the write
+                // when a newer copy has taken it, and that copy stays.
+                write_private_text(
+                    &NSPasteboard::generalPasteboard(),
+                    text,
+                    &self.private_marks,
+                );
+            }
             (Some(text), _) => {
-                let marked = !self.private_marks.is_empty()
-                    && write_private_text(
-                        &NSPasteboard::generalPasteboard(),
-                        text,
-                        &self.private_marks,
-                    );
-                if !marked {
-                    let _ = clipboard.write_text(text);
-                }
+                let _ = clipboard.write_text(text);
             }
             (None, Some(image)) => {
                 info!("Restoring image to clipboard");
@@ -116,6 +133,19 @@ mod tests {
         let _: () = unsafe { objc2::msg_send![pasteboard, releaseGlobally] };
     }
 
+    /// An ordinary copy, as an app or a dictation's paste makes it.
+    fn copy(pasteboard: &NSPasteboard, text: &str) {
+        pasteboard.clearContents();
+        // SAFETY: NSPasteboardTypeString is a read-only framework static.
+        pasteboard.setString_forType(&NSString::from_str(text), unsafe { NSPasteboardTypeString });
+    }
+
+    fn text_on(pasteboard: &NSPasteboard) -> String {
+        // SAFETY: NSPasteboardTypeString is a read-only framework static.
+        let text = pasteboard.stringForType(unsafe { NSPasteboardTypeString });
+        text.unwrap().to_string()
+    }
+
     #[test]
     fn a_private_copy_goes_back_with_its_marks() {
         let pasteboard = scratch_pasteboard();
@@ -123,16 +153,24 @@ mod tests {
             "org.nspasteboard.ConcealedType".to_string(),
             "org.nspasteboard.TransientType".to_string(),
         ];
-
         assert!(write_private_text(
             &pasteboard,
             "an invented secret",
             &marks
         ));
 
-        // SAFETY: NSPasteboardTypeString is a read-only framework static.
-        let text = pasteboard.stringForType(unsafe { NSPasteboardTypeString });
-        assert_eq!(text.unwrap().to_string(), "an invented secret");
+        // What a paste does: note the marks, borrow the pasteboard for the
+        // dictation, then put the copy back.
+        let saved_marks = private_marks(&pasteboard);
+        copy(&pasteboard, "a dictation");
+        assert!(private_marks(&pasteboard).is_empty());
+        assert!(write_private_text(
+            &pasteboard,
+            "an invented secret",
+            &saved_marks
+        ));
+
+        assert_eq!(text_on(&pasteboard), "an invented secret");
         assert_eq!(private_marks(&pasteboard), marks);
         discard(&pasteboard);
     }
@@ -140,11 +178,7 @@ mod tests {
     #[test]
     fn an_ordinary_copy_has_no_marks() {
         let pasteboard = scratch_pasteboard();
-        pasteboard.clearContents();
-        // SAFETY: NSPasteboardTypeString is a read-only framework static.
-        pasteboard.setString_forType(&NSString::from_str("an ordinary copy"), unsafe {
-            NSPasteboardTypeString
-        });
+        copy(&pasteboard, "an ordinary copy");
 
         assert!(private_marks(&pasteboard).is_empty());
         discard(&pasteboard);
