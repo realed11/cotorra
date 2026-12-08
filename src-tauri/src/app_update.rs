@@ -4,6 +4,7 @@
 //! updater plugin's own commands (`window_permissions.rs`).
 
 use crate::settings::{get_settings, update_checks_effectively_enabled};
+use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::{AppHandle, Emitter};
 use tauri_plugin_updater::{Update, UpdaterExt};
 
@@ -17,12 +18,41 @@ pub async fn update_available(app: AppHandle) -> Result<bool, String> {
     Ok(newest(&app).await?.is_some())
 }
 
+/// Lets one install run at a time, and none once one has replaced the app:
+/// two at once would both move the app's bundle.
+struct OneInstall(AtomicBool);
+
+impl OneInstall {
+    /// False while an install runs, and after one has replaced the app.
+    fn begin(&self) -> bool {
+        !self.0.swap(true, Ordering::SeqCst)
+    }
+
+    /// An install that failed or found nothing newer may be tried again.
+    fn end(&self, replaced_the_app: bool) {
+        if !replaced_the_app {
+            self.0.store(false, Ordering::SeqCst);
+        }
+    }
+}
+
+static INSTALL: OneInstall = OneInstall(AtomicBool::new(false));
+
 /// Downloads the newest version and puts it in place of this one, which keeps
 /// running until the app restarts. False when nothing newer was found.
 #[tauri::command]
 #[specta::specta]
 pub async fn install_update(app: AppHandle) -> Result<bool, String> {
-    let Some(update) = newest(&app).await? else {
+    if !INSTALL.begin() {
+        return Err("An update is already being installed".into());
+    }
+    let installed = install(&app).await;
+    INSTALL.end(matches!(installed, Ok(true)));
+    installed
+}
+
+async fn install(app: &AppHandle) -> Result<bool, String> {
+    let Some(update) = newest(app).await? else {
         return Ok(false);
     };
     let mut received = 0;
@@ -62,7 +92,28 @@ fn percent(received: u64, total: Option<u64>) -> u8 {
 
 #[cfg(test)]
 mod tests {
-    use super::percent;
+    use super::{percent, OneInstall};
+    use std::sync::atomic::AtomicBool;
+
+    #[test]
+    fn a_second_install_is_refused_while_one_runs_and_after_it_replaced_the_app() {
+        let install = OneInstall(AtomicBool::new(false));
+        assert!(install.begin());
+        assert!(!install.begin(), "two installs ran at once");
+        install.end(true);
+        assert!(
+            !install.begin(),
+            "an install ran over the one waiting for the restart"
+        );
+    }
+
+    #[test]
+    fn an_install_that_failed_or_found_nothing_can_be_tried_again() {
+        let install = OneInstall(AtomicBool::new(false));
+        assert!(install.begin());
+        install.end(false);
+        assert!(install.begin());
+    }
 
     #[test]
     fn progress_is_the_share_downloaded_and_reaches_100_only_at_the_end() {

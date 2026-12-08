@@ -112,23 +112,25 @@ const UpdateChecker: React.FC<UpdateCheckerProps> = ({
 
     setIsInstalling(true);
     setDownloadProgress(0);
-    const progressUnlisten = listen<number>(
-      "update-download-progress",
-      (event) => setDownloadProgress(event.payload),
-    );
+    let progressUnlisten: (() => void) | undefined;
     try {
+      progressUnlisten = await listen<number>(
+        "update-download-progress",
+        (event) => setDownloadProgress(event.payload),
+      );
       const installed = await commands.installUpdate();
       if (installed.status === "error") throw installed.error;
 
       if (!installed.data) {
         console.log("No update available during install attempt");
+        setUpdateAvailable(false);
         return;
       }
       await relaunch();
     } catch (error) {
       console.error("Failed to install update:", error);
     } finally {
-      progressUnlisten.then((fn) => fn());
+      progressUnlisten?.();
       setIsInstalling(false);
       setDownloadProgress(0);
     }
