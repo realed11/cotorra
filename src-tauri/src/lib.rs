@@ -29,6 +29,7 @@ mod overlay;
 mod paste_tx;
 pub mod portable;
 mod recovery;
+mod saved_clipboard;
 mod secure_input;
 mod settings;
 mod shortcut;
