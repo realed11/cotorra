@@ -219,7 +219,9 @@ pub fn create_recording_overlay(app_handle: &AppHandle) {
     }
 }
 
-/// Tells the window server that a click on the panel moves no keyboard focus.
+/// Tells the window server that a click on the panel does not activate
+/// Cotorra. Together with the panel never becoming the key window (see
+/// `RecordingOverlayPanel`), that leaves the keyboard with the app in front.
 ///
 /// AppKit only passes that on when a panel is created non-activating, and this
 /// one starts as a Tauri window and gets the style afterwards. Left as it
@@ -227,14 +229,16 @@ pub fn create_recording_overlay(app_handle: &AppHandle) {
 /// keyboard from it: typing went nowhere, and Undo on a cancelled dictation
 /// pasted into nothing.
 ///
-/// The method is AppKit's own and private, so it is only called if it is there.
+/// The method is AppKit's own and private, so it is only called if it is
+/// there. Main thread only, like everything that changes a window.
 fn leave_the_keyboard_alone(panel: &objc2_app_kit::NSPanel) {
     use objc2::{msg_send, sel};
     use objc2_foundation::NSObjectProtocol;
 
     let prevents_activation = sel!(_setPreventsActivation:);
     if panel.respondsToSelector(prevents_activation) {
-        // SAFETY: the selector exists on this object and takes one BOOL.
+        // SAFETY: the selector exists on this object, takes one BOOL and
+        // returns nothing; the panel is built on the main thread, in setup.
         let _: () = unsafe { msg_send![panel, _setPreventsActivation: true] };
     } else {
         log::warn!("The indicator's panel may take keyboard focus when clicked");
