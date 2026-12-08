@@ -45,7 +45,8 @@
           recordings is stored in
           <code>~/Library/Application Support/dev.cotorra.app</code>. You can
           delete any entry from the app, and set how many dictations are kept or
-          for how long. Transcriptions of files stay until you delete them.
+          for how long. Dictations you have saved and transcriptions of files
+          stay until you delete them.
         </li>
         <li>
           <strong>Your vocabulary, shortcuts and settings</strong>, in the same
@@ -67,13 +68,14 @@
       </p>
       <ul>
         <li>
-          In a field that macOS marks as a password field, it reads nothing but
-          the name of the app.
+          In a field that macOS marks as a password field, Cotorra reads neither
+          the field nor the clipboard. It still sees which app is in front and
+          the title of its window.
         </li>
         <li>
-          The same goes for the password managers it knows, such as 1Password,
-          Bitwarden, KeePassXC, Apple’s Passwords and Keychain Access, and for
-          any app you add to the list in Settings.
+          In the password managers it knows, such as 1Password, Bitwarden,
+          KeePassXC, Apple’s Passwords and Keychain Access, and in any app you
+          add to the list in Settings, it reads nothing but which app it is.
         </li>
         <li>You can turn this reading off in Settings.</li>
         <li>
@@ -84,8 +86,9 @@
       <p>
         Whatever those settings say, Cotorra by default types your text by
         pasting it. It puts the text on the clipboard, pastes it into the app in
-        front, and then puts back what you had copied. All of it happens on your
-        Mac.
+        front, and then tries to put back the text or image you had copied. If
+        there is no text field to paste into, it leaves your dictation on the
+        clipboard. All of it happens on your Mac.
       </p>
 
       <h2>When Cotorra goes online</h2>
@@ -99,9 +102,9 @@
         </li>
         <li>
           <strong>To check for updates.</strong> While update checks are on, the
-          app asks GitHub at startup whether a newer version exists, and
-          downloads it from there if you accept. You can turn the checks off in
-          Settings.
+          app asks GitHub whether a newer version exists, at startup and when
+          you ask, and downloads it from there if you accept. You can turn the
+          checks off in Settings.
         </li>
       </ul>
 
@@ -110,19 +113,21 @@
       <ul>
         <li>
           <strong>Post-processing with a provider.</strong> You can add a
-          provider such as OpenAI or Anthropic, with your own key, and a prompt.
-          When you dictate with the post-processing shortcut, the text of that
-          dictation and your prompt go to that provider, under its terms.
-          Cotorra also asks the provider for its list of models when you pick it
-          in Settings. Your audio is not sent.
+          provider such as OpenAI or Anthropic, with your own key if it needs
+          one, and a prompt. When you dictate with the post-processing shortcut,
+          the text of that dictation and your prompt go to that provider, under
+          its terms. Cotorra can also ask the provider for its list of models
+          when you pick it in Settings or refresh the list. Your audio is not
+          sent.
         </li>
         <li>
           <strong>A hook of your own.</strong> If you put a program at
           <code
             >~/Library/Application
             Support/dev.cotorra.app/hooks/transcription</code
-          >, Cotorra hands it the text of each dictation before typing it. What
-          that program does with the text is up to it.
+          >, Cotorra hands it, on your Mac, the text of each dictation before
+          typing it, and again when you paste the last dictation. That program
+          can do anything with the text, including sending it somewhere else.
         </li>
       </ul>
       <p>

@@ -40,6 +40,8 @@
   const play = async () => {
     for (let i = 0; ; i = (i + 1) % examples.length) {
       const example = examples[i];
+      // Paused before it began: leave the first example as it is written.
+      await wait(0);
       demo.dataset.state = "listening";
       typed.textContent = "";
       change.textContent = "";

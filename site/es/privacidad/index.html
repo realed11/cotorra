@@ -45,8 +45,8 @@
           grabaciones se guarda en
           <code>~/Library/Application Support/dev.cotorra.app</code>. Puedes
           borrar cualquier entrada desde la app, y elegir cuántos dictados se
-          conservan o durante cuánto tiempo. Las transcripciones de archivos se
-          quedan hasta que las borres.
+          conservan o durante cuánto tiempo. Los dictados que hayas guardado y
+          las transcripciones de archivos se quedan hasta que los borres.
         </li>
         <li>
           <strong>Tu vocabulario, tus atajos y tus ajustes</strong>, en la misma
@@ -68,13 +68,14 @@
       </p>
       <ul>
         <li>
-          En un campo que macOS marca como campo de contraseña no lee nada más
-          que el nombre de la app.
+          En un campo que macOS marca como campo de contraseña, Cotorra no lee
+          ni el campo ni el portapapeles. Sí ve qué app está delante y el título
+          de su ventana.
         </li>
         <li>
-          Lo mismo pasa con los gestores de contraseñas que conoce, como
-          1Password, Bitwarden, KeePassXC, Contraseñas de Apple y Acceso a
-          Llaveros, y con cualquier app que añadas a la lista en Ajustes.
+          En los gestores de contraseñas que conoce, como 1Password, Bitwarden,
+          KeePassXC, Contraseñas de Apple y Acceso a Llaveros, y en cualquier
+          app que añadas a la lista en Ajustes, no lee nada más que qué app es.
         </li>
         <li>Puedes desactivar esta lectura en Ajustes.</li>
         <li>
@@ -85,8 +86,9 @@
       <p>
         Digan lo que digan esos ajustes, Cotorra por defecto escribe tu texto
         pegándolo. Pone el texto en el portapapeles, lo pega en la app que está
-        delante y después devuelve al portapapeles lo que tenías copiado. Todo
-        eso ocurre en tu Mac.
+        delante y después intenta devolver al portapapeles el texto o la imagen
+        que tenías copiados. Si no hay un campo de texto donde pegar, deja tu
+        dictado en el portapapeles. Todo eso ocurre en tu Mac.
       </p>
 
       <h2>Cuándo se conecta Cotorra a internet</h2>
@@ -100,9 +102,9 @@
         </li>
         <li>
           <strong>Para buscar actualizaciones.</strong> Mientras la búsqueda
-          está activa, la app pregunta a GitHub al abrirse si hay una versión
-          más nueva, y la descarga de ahí si aceptas. Puedes desactivar la
-          búsqueda en Ajustes.
+          está activa, la app pregunta a GitHub si hay una versión más nueva, al
+          abrirse y cuando tú se lo pides, y la descarga de ahí si aceptas.
+          Puedes desactivar la búsqueda en Ajustes.
         </li>
       </ul>
 
@@ -111,19 +113,22 @@
       <ul>
         <li>
           <strong>Posprocesado con un proveedor.</strong> Puedes añadir un
-          proveedor como OpenAI o Anthropic, con tu propia clave, y una
-          instrucción. Cuando dictas con el atajo de posprocesado, el texto de
-          ese dictado y tu instrucción van a ese proveedor, según sus
-          condiciones. Cotorra también le pide al proveedor su lista de modelos
-          cuando lo eliges en Ajustes. Tu audio no se envía.
+          proveedor como OpenAI o Anthropic, con tu propia clave si la necesita,
+          y una instrucción. Cuando dictas con el atajo de posprocesado, el
+          texto de ese dictado y tu instrucción van a ese proveedor, según sus
+          condiciones. Cotorra también puede pedirle al proveedor su lista de
+          modelos cuando lo eliges en Ajustes o actualizas la lista. Tu audio no
+          se envía.
         </li>
         <li>
           <strong>Un programa tuyo.</strong> Si pones un programa en
           <code
             >~/Library/Application
             Support/dev.cotorra.app/hooks/transcription</code
-          >, Cotorra le pasa el texto de cada dictado antes de escribirlo. Lo
-          que ese programa haga con el texto depende de él.
+          >, Cotorra le pasa, en tu Mac, el texto de cada dictado antes de
+          escribirlo, y otra vez cuando pegas el último dictado. Ese programa
+          puede hacer cualquier cosa con el texto, también enviarlo a otro
+          sitio.
         </li>
       </ul>
       <p>
