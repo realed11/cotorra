@@ -1,0 +1,82 @@
+---
+import "@fontsource-variable/inter/index.css";
+import "../styles/base.css";
+import Analytics from "@vercel/analytics/astro";
+import { Globe02Icon } from "@hugeicons/core-free-icons";
+import Icon from "./Icon.astro";
+
+interface Props {
+  lang: "es" | "en";
+  title: string;
+  description: string;
+  policy?: boolean;
+}
+const { lang, title, description, policy = false } = Astro.props;
+const es = lang === "es";
+const home = es ? "/es/" : "/";
+const privacy = es ? "/es/privacidad/" : "/privacy/";
+const enPath = policy ? "/privacy/" : "/";
+const esPath = policy ? "/es/privacidad/" : "/es/";
+const other = es ? "en" : "es";
+---
+
+<!doctype html>
+<html lang={lang}>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{title}</title>
+    <meta name="description" content={description} />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    <meta property="og:type" content="website" />
+    <link rel="icon" href="/mark.svg" type="image/svg+xml" />
+    <link rel="alternate" hreflang="en" href={enPath} />
+    <link rel="alternate" hreflang="es" href={esPath} />
+  </head>
+  <body>
+    <header class="top wrap">
+      <a class="brand" href={home}>
+        <img src="/mark.svg" alt="" width="34" height="34" />
+        Cotorra
+      </a>
+      <nav aria-label={es ? "Principal" : "Main"}>
+        <a href={home + "#demo"}>{es ? "Cómo funciona" : "How it works"}</a>
+        <a href={home + "#open-source"}>
+          {es ? "Código abierto" : "Open source"}
+        </a>
+        <a href={home + "#mac"}>{es ? "Requisitos" : "Requirements"}</a>
+        <a href={privacy} aria-current={policy ? "page" : undefined}>
+          {es ? "Privacidad" : "Privacy"}
+        </a>
+      </nav>
+      <a
+        class="locale"
+        lang={other}
+        hreflang={other}
+        href={es ? enPath : esPath}
+      >
+        <Icon icon={Globe02Icon} size={17} />
+        {es ? "English" : "Español"}
+      </a>
+    </header>
+    <main>
+      <slot />
+    </main>
+    <footer class="wrap">
+      <a class="brand" href={home}>
+        <img src="/mark.svg" alt="" width="27" height="27" />
+        Cotorra
+      </a>
+      <span>
+        {es ? "Hecha por" : "Made by"}{" "}
+        <a href="https://github.com/realed11">realed11</a>
+      </span>
+      <a href={home + "#open-source"}>{es ? "Licencia MIT" : "MIT license"}</a>
+      <a href={policy ? home : privacy}>
+        {policy ? (es ? "Inicio" : "Home") : es ? "Privacidad" : "Privacy"}
+      </a>
+    </footer>
+    {process.env.VERCEL_ENV === "production" && <Analytics />}
+  </body>
+</html>

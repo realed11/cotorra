@@ -48,3 +48,8 @@ __pycache__/
 
 # Local research notes (third-party material, never committed)
 .research/
+
+# Local site output and deployment settings
+site/.astro/
+site/.vercel/
+site/.env*

@@ -1,0 +1,355 @@
+---
+import {
+  Attachment01Icon,
+  Image01Icon,
+  PauseIcon,
+  PlayIcon,
+  SentIcon,
+  TextFontIcon,
+} from "@hugeicons/core-free-icons";
+import Icon from "./Icon.astro";
+interface Props {
+  es: boolean;
+}
+const { es } = Astro.props;
+const spoken = es
+  ? "Eh, podemos vernos el martes, no, perdón, el miércoles a las diez y media."
+  : "Um, let's meet on Tuesday, no, sorry, Wednesday at ten thirty.";
+const written = es
+  ? "Podemos vernos el miércoles a las 10:30."
+  : "Let’s meet on Wednesday at 10:30.";
+---
+
+<figure id="demo" data-state="done" data-spoken={spoken} data-written={written}>
+  <figcaption class="sr">
+    {es ? "Ejemplo de dictado. Dices" : "Dictation example. You say"} «{spoken}»{" "}
+    {es ? "Cotorra escribe" : "Cotorra writes"} «{written}»
+  </figcaption>
+  <div class="mail" aria-hidden="true">
+    <div class="toolbar">
+      <i></i>
+      <i></i>
+      <i></i>
+      <b>{es ? "Nuevo mensaje" : "New Message"}</b>
+      <Icon icon={TextFontIcon} size={17} />
+      <Icon icon={Attachment01Icon} size={17} />
+      <Icon icon={Image01Icon} size={17} />
+    </div>
+    <div class="field">
+      <span>{es ? "Para" : "To"}:</span> <b>Alex Rivera</b>
+    </div>
+    <div class="field">
+      <span>{es ? "Asunto" : "Subject"}:</span>{" "}
+      {es ? "Reunión de equipo" : "Team meeting"}
+    </div>
+    <div class="message">
+      <p>{es ? "Hola, Alex:" : "Hi Alex,"}</p>
+      <p>
+        <span class="speech">{es ? "Tú dices" : "You say"}</span>
+        <span data-result>{written}</span>
+        <span class="caret"></span>
+      </p>
+    </div>
+    <div class="send">
+      <Icon icon={SentIcon} size={15} />
+      {es ? "Enviar" : "Send"}
+    </div>
+  </div>
+  <div class="meter" aria-hidden="true">
+    <img src="/mark.svg" width="24" height="24" alt="" />
+    <div class="bars">
+      {[5, 12, 19, 9, 15, 8, 4].map((height, i) => (
+        <i style={`height:${height}px;animation-delay:-${i * 193}ms`}></i>
+      ))}
+    </div>
+  </div>
+  <button
+    type="button"
+    class="playback"
+    data-pause={es ? "Pausar el ejemplo" : "Pause demo"}
+    data-play={es ? "Reproducir el ejemplo" : "Play demo"}
+    hidden
+  >
+    <Icon icon={PauseIcon} size={17} />
+    <Icon icon={PlayIcon} size={17} />
+  </button>
+</figure>
+<script>
+  const demo = document.querySelector<HTMLElement>("#demo")!;
+  const button = demo.querySelector("button")!;
+  const result = demo.querySelector<HTMLElement>("[data-result]")!;
+  const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
+  const { spoken, written } = demo.dataset;
+  // A single timer drives both the dictated words and the final text. Focus
+  // changes, pause and reduced motion never leave a second loop running.
+  const frames = [
+    { state: "done", text: written!, ms: 4600 },
+    ...spoken!.split(" ").map((_, i, words) => ({
+      state: "speaking",
+      text: words.slice(0, i + 1).join(" "),
+      ms: 215,
+    })),
+    { state: "correcting", text: spoken!, ms: 1450 },
+  ];
+  let frame = 0;
+  let timer: number;
+  let paused = false;
+  function show() {
+    window.clearTimeout(timer);
+    const current = frames[frame];
+    result.textContent = current.text;
+    demo.dataset.state = current.state;
+    const playing = !paused && !document.hidden;
+    demo.classList.toggle("paused", !playing);
+    button.setAttribute(
+      "aria-label",
+      (paused ? button.dataset.play : button.dataset.pause)!,
+    );
+    if (playing) {
+      timer = window.setTimeout(() => {
+        frame = (frame + 1) % frames.length;
+        show();
+      }, current.ms);
+    }
+  }
+  function reset() {
+    paused = reduced.matches;
+    frame = 0;
+    show();
+  }
+  button.hidden = false;
+  button.addEventListener("click", () => {
+    paused = !paused;
+    if (!paused && !frame) frame = 1;
+    show();
+  });
+  document.addEventListener("visibilitychange", show);
+  reduced.addEventListener("change", reset);
+  reset();
+</script>
+<style>
+  figure {
+    position: relative;
+    margin: clamp(2.5rem, 6vh, 4rem) auto 0;
+    width: min(37rem, 100%);
+    scroll-margin-top: 20vh;
+    color: #232722;
+    text-align: left;
+  }
+  .sr {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .mail {
+    position: relative;
+    background: #fff;
+    border-radius: 1.15rem;
+    overflow: hidden;
+    box-shadow:
+      0 2.2rem 4rem -1.6rem #072f3970,
+      0 0.6rem 1.4rem #09272219,
+      0 0 0 1px #173a3824;
+    font:
+      400 0.93rem/1.5 -apple-system,
+      "Inter Variable",
+      sans-serif;
+    letter-spacing: -0.011em;
+  }
+  .toolbar,
+  .field,
+  .meter,
+  .bars,
+  .send {
+    display: flex;
+    align-items: center;
+  }
+  .toolbar {
+    height: 3rem;
+    padding: 0 1.25rem;
+    gap: 0.45rem;
+    color: #676d6c;
+    background: linear-gradient(white, #f3f5f5);
+    border-bottom: 1px solid #e5e7e7;
+  }
+  .toolbar i {
+    width: 0.76rem;
+    height: 0.76rem;
+    border-radius: 50%;
+    background: #ff6058;
+    box-shadow: inset 0 0 0 1px #0001;
+  }
+  .toolbar i:nth-child(2) {
+    background: #ffbd44;
+  }
+  .toolbar i:nth-child(3) {
+    background: #28c840;
+    margin-right: auto;
+  }
+  .toolbar :global(svg) {
+    margin-left: 0.5rem;
+  }
+  .toolbar b {
+    font-size: 0.84rem;
+    font-weight: 550;
+    color: #434646;
+    position: absolute;
+    left: 50%;
+    transform: translateX(-50%);
+    white-space: nowrap;
+  }
+  .field {
+    margin: 0 1.45rem;
+    height: 2.55rem;
+    gap: 0.55rem;
+    border-bottom: 1px solid #eceeee;
+    font-size: 0.875rem;
+  }
+  .field span {
+    color: #616968;
+  }
+  .field b {
+    padding: 0.05rem 0.45rem;
+    border-radius: 0.4rem;
+    background: #e2f0ff;
+    color: #15599c;
+    font-weight: 450;
+  }
+  .message {
+    padding: 1.15rem 1.45rem;
+    font-size: 1.03rem;
+    min-height: 10.8rem;
+    letter-spacing: -0.02em;
+  }
+  .message p + p {
+    margin-top: 0.65rem;
+  }
+  .speech {
+    display: none;
+    background: #e4f6ed;
+    color: #17694f;
+    font-size: 0.78rem;
+    padding: 0.12rem 0.5rem;
+    border-radius: 0.4rem;
+    margin-right: 0.45rem;
+    font-weight: 550;
+  }
+  figure:not([data-state="done"]) .speech {
+    display: inline-block;
+  }
+  .caret {
+    display: inline-block;
+    width: 2px;
+    height: 1.12em;
+    vertical-align: -0.18em;
+    margin-left: 2px;
+    background: #2489fc;
+  }
+  [data-state="speaking"] [data-result],
+  [data-state="correcting"] [data-result] {
+    color: #52605b;
+  }
+  .send {
+    position: absolute;
+    bottom: 1.05rem;
+    right: 1.4rem;
+    color: white;
+    background: #087bf4;
+    border-radius: 2rem;
+    padding: 0.38rem 0.9rem;
+    gap: 0.45rem;
+    font-weight: 500;
+    font-size: 0.81rem;
+  }
+  .meter {
+    position: relative;
+    width: max-content;
+    margin: 1.25rem auto 0;
+    gap: 0.9rem;
+    padding: 0.62rem 1.3rem 0.62rem 0.68rem;
+    border-radius: 4rem;
+    background: #0b0c0b;
+    box-shadow:
+      0 0.4rem 1.2rem #092b3060,
+      inset 0 0 0 1px #ffffff38;
+  }
+  .bars {
+    gap: 4px;
+    height: 22px;
+  }
+  .bars i {
+    width: 3px;
+    border-radius: 4px;
+    background: white;
+  }
+  .playback {
+    position: absolute;
+    bottom: 0.22rem;
+    left: calc(50% + 4.65rem);
+    display: grid;
+    place-items: center;
+    width: 2.3rem;
+    height: 2.3rem;
+    border-radius: 50%;
+    background: #062c2d75;
+    color: white;
+    border: 1px solid #ffffff66;
+  }
+  .playback:hover {
+    background: #062c2dba;
+  }
+  .paused .playback :global(svg:first-child),
+  figure:not(.paused) .playback :global(svg:last-child) {
+    display: none;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    [data-state="speaking"]:not(.paused) .bars i {
+      animation: pulse 0.5s ease-in-out infinite alternate;
+    }
+    @keyframes pulse {
+      from {
+        transform: scaleY(0.28);
+      }
+      to {
+        transform: scaleY(1.2);
+      }
+    }
+  }
+  @media (max-width: 35rem) {
+    .toolbar {
+      height: 2.5rem;
+      padding: 0 1rem;
+      gap: 0.32rem;
+    }
+    .toolbar i {
+      width: 0.6rem;
+      height: 0.6rem;
+    }
+    .toolbar :global(svg:first-of-type) {
+      display: none;
+    }
+    .toolbar :global(svg) {
+      margin-left: 0.15rem;
+    }
+    .toolbar b,
+    .field {
+      font-size: 0.77rem;
+    }
+    .field {
+      margin: 0 1rem;
+      height: 2.15rem;
+    }
+    .message {
+      padding: 1rem;
+      font-size: 0.95rem;
+      min-height: 12.35rem;
+    }
+    .send {
+      right: 1rem;
+      bottom: 0.8rem;
+    }
+  }
+</style>

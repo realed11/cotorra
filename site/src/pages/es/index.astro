@@ -1,0 +1,66 @@
+---
+import Home from "../../components/Home.astro";
+---
+
+<Home lang="es">
+  <details open>
+    <summary>¿Qué Mac necesito?</summary>
+    <p>Apple Silicon (M1 o posterior), con macOS 14 o posterior.</p>
+  </details>
+  <details>
+    <summary>¿Cuánto espacio ocupan los modelos?</summary>
+    <p>
+      Unos 1,4 GB para los modelos habituales en un Mac con menos de 16 GB de
+      memoria, y unos 3,9 GB a partir de 16 GB, donde el modelo de limpieza por
+      defecto es mayor. La configuración puede elegir otro modelo de voz según
+      tus idiomas.
+    </p>
+  </details>
+  <details>
+    <summary>¿Qué permisos necesita?</summary>
+    <p>
+      Micrófono, para oírte. Accesibilidad, para escribir el texto y leer los
+      nombres que hay cerca del cursor.
+    </p>
+  </details>
+  <details>
+    <summary>¿En qué idiomas puedo dictar?</summary>
+    <p>
+      Parakeet Ultra, el modelo de voz habitual, entiende 25 idiomas europeos, y
+      la configuración elige un modelo para los idiomas que indiques. Cotorra
+      está hecha y probada en español e inglés.
+    </p>
+  </details>
+  <details>
+    <summary>¿Cuándo se conecta a internet?</summary>
+    <p>
+      Al descargar modelos y al buscar actualizaciones en GitHub. Puedes
+      desactivar las comprobaciones en Ajustes. Si configuras un proveedor
+      externo para el posprocesado, recibirá el texto de los dictados para los
+      que uses ese atajo. El audio se queda en el Mac.
+    </p>
+  </details>
+  <details>
+    <summary>¿Puedo compilar Cotorra por mi cuenta?</summary>
+    <p>
+      Cotorra se basa en <a href="https://github.com/cjpais/Handy">Handy</a>, de
+      CJ Pais. Publicaremos el código con licencia MIT y las instrucciones para
+      compilarla en tu Mac. Parakeet, Gemma, Spokenly Cleanup y Silero tienen
+      sus propias licencias.
+    </p>
+  </details>
+  <details>
+    <summary>¿Cuánto más rápido es hablar que escribir?</summary>
+    <p>
+      En un estudio de mecanografía, la media fue de{" "}
+      <a href="https://userinterfaces.aalto.fi/136Mkeystrokes/resources/chi-18-analysis.pdf#page=5">
+        52 palabras por minuto
+      </a>
+      . Una conversación en inglés suele ir a{" "}
+      <a href="https://assets.cambridge.org/97810092/45272/excerpt/9781009245272_excerpt.pdf#page=5">
+        140–180 palabras por minuto
+      </a>
+      . El tiempo que ahorres dependerá de tu ritmo y de cuánto edites.
+    </p>
+  </details>
+</Home>

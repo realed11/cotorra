@@ -1,0 +1,188 @@
+---
+import { AppleIcon, SourceCodeIcon } from "@hugeicons/core-free-icons";
+import Demo from "./Demo.astro";
+import Icon from "./Icon.astro";
+import Layout from "./Layout.astro";
+import "../styles/home.css";
+interface Props {
+  lang: "es" | "en";
+}
+const { lang } = Astro.props;
+const es = lang === "es";
+const privacy = es ? "/es/privacidad/" : "/privacy/";
+const title = es
+  ? "Cotorra · Dictado por voz para Mac"
+  : "Cotorra · Voice dictation for Mac";
+const description = es
+  ? "Dicta en cualquier app de tu Mac. Cotorra elimina muletillas, puntúa y aplica tus correcciones. Gratis, de código abierto y sin conexión tras la descarga inicial."
+  : "Dictate in any Mac app. Cotorra removes filler words, adds punctuation and keeps your corrections. Free, open source and offline after setup.";
+const steps = es
+  ? [
+      [
+        "Mantén pulsada la tecla Fn",
+        "Coloca el cursor en un correo, una nota o un chat. Pulsa Fn dos veces si prefieres dictar sin mantenerla pulsada.",
+      ],
+      [
+        "Habla con naturalidad",
+        "Puedes dudar, repetirte o cambiar de idea. Cotorra quita las muletillas, añade puntuación y usa los nombres de tu vocabulario.",
+      ],
+      [
+        "Suelta la tecla",
+        "El texto aparece donde dejaste el cursor. Si cambias de idea antes de terminar, pulsa Esc para cancelar.",
+      ],
+    ]
+  : [
+      [
+        "Hold down Fn",
+        "Put your cursor in an email, a note or a chat. Double-tap Fn to dictate hands-free.",
+      ],
+      [
+        "Speak naturally",
+        "Pause, repeat yourself or change your mind. Cotorra removes fillers, adds punctuation and uses the names in your vocabulary.",
+      ],
+      [
+        "Let go",
+        "Your text appears where you left the cursor. Press Esc to cancel before you finish.",
+      ],
+    ];
+const comparison = es
+  ? [
+      ["Precio", "Gratis, sin límite de palabras", "Cuota mensual o anual"],
+      ["Cuenta", "Sin registro", "Suele requerir registro"],
+      [
+        "Dictado sin conexión",
+        "Sí, tras descargar los modelos",
+        "Depende del servicio",
+      ],
+      ["Código fuente", "Licencia MIT", "Depende del servicio"],
+    ]
+  : [
+      ["Price", "Free, with no word limit", "Monthly or yearly fee"],
+      ["Account", "None needed", "Usually required"],
+      [
+        "Offline dictation",
+        "Yes, after downloading the models",
+        "Varies by service",
+      ],
+      ["Source code", "Open under the MIT license", "Varies by service"],
+    ];
+---
+
+<Layout {lang} {title} {description}>
+  <section class="hero">
+    <div class="wrap">
+      <h1>
+        {es ? "Habla." : "You speak."}{" "}
+        <span>{es ? "Cotorra escribe." : "Cotorra writes."}</span>
+      </h1>
+      <p class="lead">
+        {es
+          ? "Dicta en cualquier app. Cotorra limpia y puntúa tu texto."
+          : "Dictate in any app. Cotorra cleans up your words."}{" "}
+        <span>
+          {es
+            ? "Gratis, de código abierto y 100 % en tu Mac."
+            : "Free, open source and entirely on your Mac."}
+        </span>
+      </p>
+      <div class="actions">
+        <button disabled>
+          <Icon icon={AppleIcon} size={22} />
+          {es ? "Próximamente para Mac" : "Coming soon for Mac"}
+        </button>
+        <a href="#open-source">
+          <Icon icon={SourceCodeIcon} />
+          {es ? "Código abierto" : "Open source"}
+        </a>
+      </div>
+      <p class="spec">
+        {es
+          ? "macOS 14 o posterior con Apple Silicon"
+          : "macOS 14 or later on Apple Silicon"}
+      </p>
+      <Demo {es} />
+    </div>
+  </section>
+  <section class="wrap split steps">
+    <div>
+      <h2>
+        {es
+          ? "De tu voz al texto con una tecla."
+          : "One key from speech to text."}
+      </h2>
+      <dl class="transcript">
+        <dt>{es ? "Tú dices" : "You say"}</dt>
+        <dd>
+          {es ? (
+            <>
+              <s>Eh,</s> podemos vernos <s>el martes, no, perdón,</s> el
+              miércoles a las diez y media.
+            </>
+          ) : (
+            <>
+              <s>Um,</s> let’s meet on <s>Tuesday, no, sorry,</s> Wednesday at
+              ten thirty.
+            </>
+          )}
+        </dd>
+        <dt>{es ? "Cotorra escribe" : "Cotorra writes"}</dt>
+        <dd>
+          {es
+            ? "Podemos vernos el miércoles a las 10:30."
+            : "Let’s meet on Wednesday at 10:30."}
+        </dd>
+      </dl>
+    </div>
+    <ol>
+      {steps.map(([heading, text]) => (
+        <li>
+          <h3>{heading}</h3>
+          <p>{text}</p>
+        </li>
+      ))}
+    </ol>
+  </section>
+  <section class="local" id="open-source">
+    <div class="wrap split">
+      <div>
+        <h2>
+          {es ? "Tu voz se queda en tu Mac." : "Your voice stays on your Mac."}
+        </h2>
+        <p>
+          {es
+            ? "Tu Mac reconoce la voz y limpia el texto con modelos abiertos. Una vez descargados, puedes apagar el wifi y seguir dictando. Sin cuenta, sin telemetría y sin montar un servidor."
+            : "Your Mac transcribes speech and cleans up text using open models. Once they’re downloaded, turn off Wi-Fi and keep dictating. No account, telemetry or server to set up."}
+        </p>
+        <a href={privacy}>
+          {es ? "Cómo protege tus datos" : "How Cotorra handles your data"}
+        </a>
+      </div>
+      <table>
+        <thead>
+          <tr>
+            <td></td>
+            <th scope="col">Cotorra</th>
+            <th scope="col">
+              {es ? "Apps de suscripción" : "Subscription apps"}
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {comparison.map(([key, value, other]) => (
+            <tr>
+              <th scope="row">{key}</th>
+              <td>{value}</td>
+              <td>{other}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  </section>
+  <section id="mac" class="wrap split faq">
+    <h2>{es ? "Antes de empezar" : "Before you start"}</h2>
+    <div>
+      <slot />
+    </div>
+  </section>
+</Layout>

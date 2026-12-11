@@ -1,0 +1,32 @@
+---
+import type { AppleIcon } from "@hugeicons/core-free-icons";
+
+interface Props {
+  icon: typeof AppleIcon;
+  size?: number;
+}
+const { icon, size = 20 } = Astro.props;
+---
+
+<svg
+  aria-hidden="true"
+  width={size}
+  height={size}
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="1.7"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  {icon.map(
+    ([Tag, { key, strokeWidth, strokeLinecap, strokeLinejoin, ...attrs }]) => (
+      <Tag
+        {...attrs}
+        stroke-width={strokeWidth}
+        stroke-linecap={strokeLinecap}
+        stroke-linejoin={strokeLinejoin}
+      />
+    ),
+  )}
+</svg>

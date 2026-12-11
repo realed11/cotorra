@@ -1,0 +1,65 @@
+---
+import Home from "../components/Home.astro";
+---
+
+<Home lang="en">
+  <details open>
+    <summary>Which Macs are supported?</summary>
+    <p>Apple Silicon (M1 or later), with macOS 14 or later.</p>
+  </details>
+  <details>
+    <summary>How much space do the models need?</summary>
+    <p>
+      About 1.4 GB for the usual models on a Mac with less than 16 GB of memory,
+      and about 3.9 GB from 16 GB, where the default cleanup model is larger.
+      Setup may pick another speech model for your languages.
+    </p>
+  </details>
+  <details>
+    <summary>Which permissions does Cotorra need?</summary>
+    <p>
+      Microphone, to hear you. Accessibility, to type the text and read the
+      names near your cursor.
+    </p>
+  </details>
+  <details>
+    <summary>What languages can I dictate in?</summary>
+    <p>
+      Parakeet Ultra, the usual speech model, understands 25 European languages,
+      and setup picks a model for the languages you choose. Cotorra is built and
+      tested in Spanish and English.
+    </p>
+  </details>
+  <details>
+    <summary>When does Cotorra go online?</summary>
+    <p>
+      To download models and check GitHub for updates. You can turn off update
+      checks in Settings. If you configure an external provider for
+      post-processing, it receives the text when you use that shortcut. Audio
+      stays on your Mac.
+    </p>
+  </details>
+  <details>
+    <summary>Can I build Cotorra myself?</summary>
+    <p>
+      Cotorra is based on <a href="https://github.com/cjpais/Handy">Handy</a> by
+      CJ Pais. We’ll publish the code under the MIT license with instructions to
+      build it on your Mac. Parakeet, Gemma, Spokenly Cleanup and Silero have
+      their own licenses.
+    </p>
+  </details>
+  <details>
+    <summary>How fast is speaking compared with typing?</summary>
+    <p>
+      One typing study measured an average of{" "}
+      <a href="https://userinterfaces.aalto.fi/136Mkeystrokes/resources/chi-18-analysis.pdf#page=5">
+        52 words per minute
+      </a>
+      . Conversational English typically runs at{" "}
+      <a href="https://assets.cambridge.org/97810092/45272/excerpt/9781009245272_excerpt.pdf#page=5">
+        140–180 words per minute
+      </a>
+      . Your time savings depend on your pace and how much you edit.
+    </p>
+  </details>
+</Home>

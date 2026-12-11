@@ -1,17 +1,27 @@
-# The public site
+# Cotorra website
 
-Plain HTML, one stylesheet and one small script: no build step. English at the
-root, Spanish under `es/`. To look at it:
+Astro generates a static site in `dist/`. The English pages are at `/` and
+`/privacy/`. The Spanish pages are at `/es/` and `/es/privacidad/`.
 
-```bash
-python3 -m http.server --directory site 4000
+Run these commands from `site/` with Bun and Node 22.23.4 or newer.
+
+```sh
+bun install --frozen-lockfile
+bun run dev
 ```
 
-It is not published anywhere yet. Before it is:
+To check a change, run `bun run check` and `bun run build`. Use
+`bun run preview` to inspect the generated site. The dictation demo plays a
+scripted example. Test pause and resume, reduced motion and the static result
+with JavaScript off. It never requests microphone access.
 
-- The download buttons point at the repository's latest release, which does
-  not exist while the repository is private.
-- Every claim on the pages has to stay true of the app. The model sizes come
-  from `src-tauri/src/catalog/catalog.json` and `src-tauri/src/cleanup/models.rs`,
-  and the list of times the app goes online from the hosts named in
-  `src-tauri/src`.
+## Before launch
+
+- The Mac button is disabled. Once a signed, notarised DMG is public, link it
+  from `src/components/Home.astro`. Check the repository URL, the model credits,
+  the build instructions and the privacy pages in both languages.
+- The model sizes come from `src-tauri/src/catalog/catalog.json` and
+  `src-tauri/src/cleanup/models.rs` in the app.
+- Vercel Web Analytics is included only when the build environment has
+  `VERCEL_ENV=production`. Enable it in the hosting project at launch.
+  Fonts and icons are bundled locally.

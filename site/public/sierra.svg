@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 580" preserveAspectRatio="none">
+  <defs>
+    <linearGradient id="mist" x2="0" y2="1">
+      <stop stop-color="#fcffeb"/>
+      <stop offset="1" stop-color="#b3dfcf"/>
+    </linearGradient>
+    <linearGradient id="turquoise" x1=".2" y1="0" x2=".28" y2=".84">
+      <stop stop-color="#94d5bf"/>
+      <stop offset=".54" stop-color="#bfead5"/>
+      <stop offset="1" stop-color="#f8f6cd"/>
+    </linearGradient>
+    <linearGradient id="jade" x1=".78" y1="0" x2=".64" y2=".9">
+      <stop stop-color="#66b798"/>
+      <stop offset=".42" stop-color="#a7e0b7"/>
+      <stop offset="1" stop-color="#e7f2c5"/>
+    </linearGradient>
+    <linearGradient id="slope" x1=".12" y1=".04" x2=".7" y2=".62">
+      <stop stop-color="#348977"/>
+      <stop offset=".44" stop-color="#79bc91"/>
+      <stop offset="1" stop-color="#d0edb8"/>
+    </linearGradient>
+    <linearGradient id="sea" x1=".75" y1="0" x2=".85" y2=".95">
+      <stop stop-color="#287c6c"/>
+      <stop offset=".47" stop-color="#42947e"/>
+      <stop offset="1" stop-color="#91d3a6"/>
+    </linearGradient>
+    <linearGradient id="pine" x1=".17" y1=".36" x2=".9" y2=".65">
+      <stop stop-color="#1b6658"/>
+      <stop offset="1" stop-color="#51a58b"/>
+    </linearGradient>
+    <linearGradient id="forest" x1="1" y1=".14" x2=".2" y2=".96">
+      <stop stop-color="#0e544e"/>
+      <stop offset="1" stop-color="#31856b"/>
+    </linearGradient>
+    <filter id="depth" x="-10%" y="-30%" width="120%" height="160%" color-interpolation-filters="sRGB">
+      <feDropShadow dx="0" dy="-6" stdDeviation="13" flood-color="#024c45" flood-opacity=".22"/>
+    </filter>
+  </defs>
+  <path filter="url(#depth)" stroke="#ffffff" stroke-opacity=".35" stroke-width="1.5" fill="url(#mist)" d="M0 42Q78 52 165 149T438 226Q638 219 760 242T1051 222C1260 196 1323 60 1600 88V580H0Z"/>
+  <path filter="url(#depth)" stroke="#ffffff" stroke-opacity=".35" stroke-width="1.5" fill="url(#turquoise)" d="M0 74C166 79 212 211 468 240S714 320 985 286 1385 156 1600 182V580H0Z"/>
+  <path filter="url(#depth)" stroke="#ffffff" stroke-opacity=".35" stroke-width="1.5" fill="url(#jade)" d="M1600 56C1440 92 1447 125 1192 226S774 271 607 334 113 384 0 300V580H1600Z"/>
+  <path filter="url(#depth)" stroke="#ffffff" stroke-opacity=".35" stroke-width="1.5" fill="url(#slope)" d="M0 135C111 138 172 217 287 277S623 316 811 388 1227 384 1600 363V580H0Z"/>
+  <path filter="url(#depth)" stroke="#ffffff" stroke-opacity=".35" stroke-width="1.5" fill="url(#sea)" d="M1600 164C1418 165 1304 338 1121 371S908 421 694 436 257 377 0 429V580H1600Z"/>
+  <path filter="url(#depth)" stroke="#ffffff" stroke-opacity=".35" stroke-width="1.5" fill="url(#pine)" d="M0 272C160 282 250 389 384 420S693 426 832 478 1342 504 1600 518V580H0Z"/>
+  <path filter="url(#depth)" stroke="#ffffff" stroke-opacity=".35" stroke-width="1.5" fill="url(#forest)" d="M1600 294C1442 306 1399 395 1245 424S1004 464 881 491 536 521 433 580H1600Z"/>
+  <path filter="url(#depth)" stroke="#ffffff" stroke-opacity=".35" stroke-width="1.5" fill="#0c4945" d="M0 401C136 399 195 480 366 493S729 504 900 580H0Z"/>
+  <path filter="url(#depth)" stroke="#ffffff" stroke-opacity=".35" stroke-width="1.5" fill="#0d413d" d="M1600 443C1386 422 1347 560 1016 580H1600Z"/>
+</svg>
