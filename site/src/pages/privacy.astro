@@ -22,14 +22,22 @@ import Layout from "../components/Layout.astro";
         <strong>Your audio and your text.</strong> Speech recognition and
         cleanup run on your Mac. The history of your dictations and their
         recordings is stored in
-        <code>~/Library/Application Support/dev.cotorra.app</code>. You can
-        delete any entry from the app, and set how many dictations are kept or
-        for how long. Dictations you have saved and transcriptions of files stay
-        until you delete them.
+        <code>~/Library/Application Support/dev.cotorra.app</code>. By default,
+        Cotorra keeps the last 200 dictations. You can change the limit or
+        choose a time period in Settings. If you cancel while recording, Cotorra
+        can keep the audio for recovery when it has at least a second of speech.
+        Saved dictations and file transcriptions stay until you delete them.
       </li>
       <li>
-        <strong>Your vocabulary, shortcuts and settings</strong>, in the same
-        folder.
+        <strong>Daily word counts and speaking time</strong> remain after you
+        delete dictations. These totals contain neither text nor audio.
+      </li>
+      <li>
+        <strong>Your vocabulary, shortcuts and settings</strong> live in the
+        same folder. If you add a provider key, it goes in
+        <code>settings_store.json</code>. Cotorra does not encrypt that file,
+        your history or your recordings. Keep this folder private when asking
+        for help.
       </li>
       <li>
         <strong>The app’s log</strong>, in

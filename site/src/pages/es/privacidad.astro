@@ -22,14 +22,22 @@ import Layout from "../../components/Layout.astro";
         <strong>Tu audio y tu texto.</strong> El reconocimiento de voz y la
         limpieza corren en tu Mac. El historial de tus dictados y sus
         grabaciones se guarda en
-        <code>~/Library/Application Support/dev.cotorra.app</code>. Puedes
-        borrar cualquier entrada desde la app, y elegir cuántos dictados se
-        conservan o durante cuánto tiempo. Los dictados que hayas guardado y las
-        transcripciones de archivos se quedan hasta que los borres.
+        <code>~/Library/Application Support/dev.cotorra.app</code>. Por defecto
+        se conservan los últimos 200 dictados. Puedes cambiar el límite o
+        elegir un plazo en Ajustes. Si cancelas mientras grabas, Cotorra puede
+        guardar el audio para que lo recuperes si hay al menos un segundo de
+        voz. Los dictados marcados como guardados y las transcripciones de
+        archivos se conservan hasta que los borres.
       </li>
       <li>
-        <strong>Tu vocabulario, tus atajos y tus ajustes</strong>, en la misma
-        carpeta.
+        <strong>Los totales diarios</strong> de palabras y tiempo de voz se
+        conservan aunque borres los dictados. No contienen el texto ni el audio.
+      </li>
+      <li>
+        <strong>Tu vocabulario, tus atajos y tus ajustes</strong> se guardan en la
+        misma carpeta. Si añades una clave de un proveedor, queda en
+        <code>settings_store.json</code>. Cotorra no cifra ese archivo, el
+        historial ni las grabaciones. Evita compartir la carpeta al pedir ayuda.
       </li>
       <li>
         <strong>El registro de la app</strong>, en
