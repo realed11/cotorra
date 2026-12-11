@@ -1,7 +1,7 @@
 use anyhow::Result;
 use hound::{WavReader, WavSpec, WavWriter};
-use log::debug;
 use std::path::Path;
+use tempfile::TempPath;
 
 /// Read a WAV file and return normalised f32 samples.
 pub fn read_wav_samples<P: AsRef<Path>>(file_path: P) -> Result<Vec<f32>> {
@@ -14,7 +14,7 @@ pub fn read_wav_samples<P: AsRef<Path>>(file_path: P) -> Result<Vec<f32>> {
 }
 
 /// Verify a WAV file by reading it back and checking the sample count.
-pub fn verify_wav_file<P: AsRef<Path>>(file_path: P, expected_samples: usize) -> Result<()> {
+fn verify_wav_file<P: AsRef<Path>>(file_path: P, expected_samples: usize) -> Result<()> {
     let reader = WavReader::open(file_path.as_ref())?;
     let actual_samples = reader.len() as usize;
     if actual_samples != expected_samples {
@@ -27,8 +27,14 @@ pub fn verify_wav_file<P: AsRef<Path>>(file_path: P, expected_samples: usize) ->
     Ok(())
 }
 
-/// Save audio samples as a WAV file
-pub fn save_wav_file<P: AsRef<Path>>(file_path: P, samples: &[f32]) -> Result<()> {
+/// Only a committed history entry keeps the recording. Dropping the path
+/// on cancellation, a write error or a failed insert discards it.
+pub fn save_wav_file(directory: &Path, samples: &[f32]) -> Result<TempPath> {
+    let (file, partial) = tempfile::Builder::new()
+        .prefix("cotorra-")
+        .suffix(".wav.partial")
+        .tempfile_in(directory)?
+        .into_parts();
     let spec = WavSpec {
         channels: 1,
         sample_rate: 16000,
@@ -36,7 +42,7 @@ pub fn save_wav_file<P: AsRef<Path>>(file_path: P, samples: &[f32]) -> Result<()
         sample_format: hound::SampleFormat::Int,
     };
 
-    let mut writer = WavWriter::create(file_path.as_ref(), spec)?;
+    let mut writer = WavWriter::new(std::io::BufWriter::new(file), spec)?;
 
     // Convert f32 samples to i16 for WAV
     for sample in samples {
@@ -45,6 +51,31 @@ pub fn save_wav_file<P: AsRef<Path>>(file_path: P, samples: &[f32]) -> Result<()
     }
 
     writer.finalize()?;
-    debug!("Saved WAV file: {:?}", file_path.as_ref());
-    Ok(())
+    verify_wav_file(&partial, samples.len())?;
+    let path = partial.with_extension("");
+    partial.persist_noclobber(&path)?;
+    Ok(TempPath::from_path(path))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+
+    #[test]
+    fn concurrent_recordings_are_private_and_discarded_until_claimed() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let first = save_wav_file(dir.path(), &[0.25, 0.5])?;
+        let mut second = save_wav_file(dir.path(), &[0.75])?;
+        assert_ne!(*first, *second);
+        assert_eq!(first.metadata()?.permissions().mode() & 0o777, 0o600);
+        assert_eq!(read_wav_samples(&first)?.len(), 2);
+        let path = second.to_path_buf();
+        second.disable_cleanup(true);
+        drop(second);
+        drop(first);
+        assert_eq!(dir.path().read_dir()?.count(), 1);
+        assert_eq!(read_wav_samples(path)?.len(), 1);
+        Ok(())
+    }
 }

@@ -6,9 +6,10 @@ use rusqlite_migration::{MigrationDefinitionError, Migrations, M};
 use serde::{Deserialize, Serialize};
 use specta::Type;
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use tauri::{AppHandle, Manager};
 use tauri_specta::Event;
+use tempfile::TempPath;
 
 use crate::language_detection::{LanguageDecision, LanguageSource};
 
@@ -161,6 +162,42 @@ fn allow_playback<R: tauri::Runtime>(
     Ok(())
 }
 
+fn recording_path(dir: &Path, name: &str) -> Result<PathBuf> {
+    let file = Path::new(name);
+    if file.file_name() != Some(name.as_ref()) || file.extension() != Some("wav".as_ref()) {
+        anyhow::bail!("Invalid recording name");
+    }
+    let path = dir.join(file);
+    if path.is_symlink() {
+        anyhow::bail!("A recording cannot be a symbolic link");
+    }
+    Ok(path)
+}
+
+// Recheck retention eligibility at deletion time. Roll back the row if the
+// recording cannot be removed, so the user can see it and retry.
+fn delete_recording(conn: &mut Connection, dir: &Path, id: i64, explicit: bool) -> Result<bool> {
+    let tx = conn.transaction()?;
+    let name = tx
+        .query_row(
+            "DELETE FROM transcription_history WHERE id = ?1
+         AND (?2 OR (saved = 0 AND source_name IS NULL)) RETURNING file_name",
+            params![id, explicit],
+            |row| row.get::<_, String>(0),
+        )
+        .optional()?;
+    let Some(name) = name else {
+        return Ok(false);
+    };
+    if let Err(e) = fs::remove_file(recording_path(dir, &name)?) {
+        if e.kind() != std::io::ErrorKind::NotFound {
+            return Err(e.into());
+        }
+    }
+    tx.commit()?;
+    Ok(true)
+}
+
 impl HistoryManager {
     pub fn new(app_handle: &AppHandle) -> Result<Self> {
         // Create recordings directory in app data dir
@@ -168,11 +205,7 @@ impl HistoryManager {
         let recordings_dir = app_data_dir.join("recordings");
         let db_path = app_data_dir.join("history.db");
 
-        // Ensure recordings directory exists
-        if !recordings_dir.exists() {
-            fs::create_dir_all(&recordings_dir)?;
-            debug!("Created recordings directory: {:?}", recordings_dir);
-        }
+        crate::portable::private_directory(&recordings_dir)?;
         allow_playback(app_handle, &recordings_dir)?;
 
         let manager = Self {
@@ -188,9 +221,7 @@ impl HistoryManager {
     }
 
     fn init_database(&self) -> Result<()> {
-        info!("Initializing database at {:?}", self.db_path);
-
-        let mut conn = Connection::open(&self.db_path)?;
+        let mut conn = self.get_connection()?;
 
         // Handle migration from tauri-plugin-sql to rusqlite_migration
         // tauri-plugin-sql used _sqlx_migrations table, rusqlite_migration uses user_version pragma
@@ -317,7 +348,9 @@ impl HistoryManager {
     }
 
     fn get_connection(&self) -> Result<Connection> {
-        Ok(Connection::open(&self.db_path)?)
+        let conn = Connection::open(&self.db_path)?;
+        conn.pragma_update(None, "secure_delete", true)?;
+        Ok(conn)
     }
 
     /// Count a finished dictation towards the home screen's totals.
@@ -377,15 +410,13 @@ impl HistoryManager {
         })
     }
 
-    pub fn recordings_dir(&self) -> &std::path::Path {
-        &self.recordings_dir
+    pub fn stage_recording(&self, samples: &[f32]) -> Result<TempPath> {
+        crate::audio_toolkit::save_wav_file(&self.recordings_dir, samples)
     }
 
-    /// Save a new history entry to the database.
-    /// The WAV file should already have been written to the recordings directory.
     pub fn save_entry(
         &self,
-        file_name: String,
+        recording: TempPath,
         transcription_text: String,
         post_process_requested: bool,
         post_processed_text: Option<String>,
@@ -393,72 +424,93 @@ impl HistoryManager {
         language: Option<LanguageDecision>,
     ) -> Result<HistoryEntry> {
         let (language, language_source) = split_language(language);
-        let entry = self.insert_entry(HistoryEntry {
-            id: 0,
-            file_name,
-            timestamp: Utc::now().timestamp(),
-            saved: false,
-            title: String::new(),
-            transcription_text,
-            post_processed_text,
-            post_process_prompt,
-            post_process_requested,
-            source_name: None,
-            language,
-            language_source,
-            cancelled: false,
-        })?;
+        let entry = self.insert_entry(
+            recording,
+            HistoryEntry {
+                id: 0,
+                file_name: String::new(),
+                timestamp: Utc::now().timestamp(),
+                saved: false,
+                title: String::new(),
+                transcription_text,
+                post_processed_text,
+                post_process_prompt,
+                post_process_requested,
+                source_name: None,
+                language,
+                language_source,
+                cancelled: false,
+            },
+        )?;
 
         self.cleanup_old_entries()?;
 
         Ok(entry)
     }
 
-    /// Keep a cancelled dictation whose WAV is already at `file_name`, so the
-    /// user can still recover it.
-    pub fn save_cancelled_entry(&self, file_name: String) -> Result<HistoryEntry> {
-        let entry = self.insert_entry(HistoryEntry {
-            id: 0,
-            file_name,
-            timestamp: Utc::now().timestamp(),
-            saved: false,
-            title: String::new(),
-            transcription_text: String::new(),
-            post_processed_text: None,
-            post_process_prompt: None,
-            post_process_requested: false,
-            source_name: None,
-            language: None,
-            language_source: None,
-            cancelled: true,
-        })?;
+    /// Keep a cancelled dictation so the user can still recover it.
+    pub fn save_cancelled_entry(&self, recording: TempPath) -> Result<HistoryEntry> {
+        let entry = self.insert_entry(
+            recording,
+            HistoryEntry {
+                id: 0,
+                file_name: String::new(),
+                timestamp: Utc::now().timestamp(),
+                saved: false,
+                title: String::new(),
+                transcription_text: String::new(),
+                post_processed_text: None,
+                post_process_prompt: None,
+                post_process_requested: false,
+                source_name: None,
+                language: None,
+                language_source: None,
+                cancelled: true,
+            },
+        )?;
         self.cleanup_old_entries()?;
         Ok(entry)
     }
 
-    /// Save the entry for a file whose audio is already at `file_name`.
+    /// Save the entry for an imported file.
     /// Retention never removes it (only deleting it does); never
     /// post-processed.
-    pub fn save_file_entry(&self, file_name: String, source_name: String) -> Result<HistoryEntry> {
-        self.insert_entry(HistoryEntry {
-            id: 0,
-            file_name,
-            timestamp: Utc::now().timestamp(),
-            saved: false,
-            title: String::new(),
-            transcription_text: String::new(),
-            post_processed_text: None,
-            post_process_prompt: None,
-            post_process_requested: false,
-            source_name: Some(source_name),
-            language: None,
-            language_source: None,
-            cancelled: false,
-        })
+    pub fn save_file_entry(
+        &self,
+        recording: TempPath,
+        source_name: String,
+    ) -> Result<HistoryEntry> {
+        self.insert_entry(
+            recording,
+            HistoryEntry {
+                id: 0,
+                file_name: String::new(),
+                timestamp: Utc::now().timestamp(),
+                saved: false,
+                title: String::new(),
+                transcription_text: String::new(),
+                post_processed_text: None,
+                post_process_prompt: None,
+                post_process_requested: false,
+                source_name: Some(source_name),
+                language: None,
+                language_source: None,
+                cancelled: false,
+            },
+        )
     }
 
     /// Insert `entry`, filling in its id and title, and announce it.
-    fn insert_entry(&self, mut entry: HistoryEntry) -> Result<HistoryEntry> {
+    fn insert_entry(
+        &self,
+        mut recording: TempPath,
+        mut entry: HistoryEntry,
+    ) -> Result<HistoryEntry> {
+        entry.file_name = recording
+            .file_name()
+            .and_then(|n| n.to_str())
+            .ok_or_else(|| anyhow!("Invalid recording name"))?
+            .to_owned();
         entry.title = self.format_timestamp_title(entry.timestamp);
 
         let conn = self.get_connection()?;
@@ -492,6 +544,7 @@ impl HistoryManager {
                 entry.cancelled.then_some(STATUS_CANCELLED),
             ],
         )?;
+        recording.disable_cleanup(true);
         entry.id = conn.last_insert_rowid();
 
         debug!("Saved history entry with id {}", entry.id);
@@ -583,34 +636,18 @@ impl HistoryManager {
         }
     }
 
-    fn delete_entries_and_files(&self, entries: &[(i64, String)]) -> Result<usize> {
-        if entries.is_empty() {
-            return Ok(0);
-        }
-
-        let conn = self.get_connection()?;
-        let mut deleted_count = 0;
-
-        for (id, file_name) in entries {
-            // Delete database entry
-            conn.execute(
-                "DELETE FROM transcription_history WHERE id = ?1",
-                params![id],
-            )?;
-
-            // Delete WAV file
-            let file_path = self.recordings_dir.join(file_name);
-            if file_path.exists() {
-                if let Err(e) = fs::remove_file(&file_path) {
-                    error!("Failed to delete WAV file {}: {}", file_name, e);
-                } else {
-                    debug!("Deleted old WAV file: {}", file_name);
-                    deleted_count += 1;
-                }
+    fn delete_entries_and_files(&self, entries: &[i64]) -> Result<usize> {
+        let mut conn = self.get_connection()?;
+        let mut count = 0;
+        let mut failure = None;
+        for &id in entries {
+            match delete_recording(&mut conn, &self.recordings_dir, id, false) {
+                Ok(true) => count += 1,
+                Ok(false) => (),
+                Err(err) => failure = Some(err),
             }
         }
-
-        Ok(deleted_count)
+        failure.map_or(Ok(count), Err)
     }
 
     fn cleanup_by_count(&self, limit: usize) -> Result<()> {
@@ -619,17 +656,12 @@ impl HistoryManager {
         // Unsaved dictations, newest first. Transcribed files are only ever
         // deleted explicitly, and don't count toward the limit.
         let mut stmt = conn.prepare(
-            "SELECT id, file_name FROM transcription_history WHERE saved = 0 AND source_name IS NULL ORDER BY timestamp DESC"
+            "SELECT id FROM transcription_history WHERE saved = 0 AND source_name IS NULL ORDER BY timestamp DESC, id DESC"
         )?;
 
-        let rows = stmt.query_map([], |row| {
-            Ok((row.get::<_, i64>("id")?, row.get::<_, String>("file_name")?))
-        })?;
-
-        let mut entries: Vec<(i64, String)> = Vec::new();
-        for row in rows {
-            entries.push(row?);
-        }
+        let entries = stmt
+            .query_map([], |row| row.get::<_, i64>("id"))?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
 
         if entries.len() > limit {
             let entries_to_delete = &entries[limit..];
@@ -661,17 +693,12 @@ impl HistoryManager {
         // Unsaved dictations older than the cutoff; transcribed files are only
         // ever deleted explicitly.
         let mut stmt = conn.prepare(
-            "SELECT id, file_name FROM transcription_history WHERE saved = 0 AND source_name IS NULL AND timestamp < ?1",
+            "SELECT id FROM transcription_history WHERE saved = 0 AND source_name IS NULL AND timestamp < ?1",
         )?;
 
-        let rows = stmt.query_map(params![cutoff_timestamp], |row| {
-            Ok((row.get::<_, i64>("id")?, row.get::<_, String>("file_name")?))
-        })?;
-
-        let mut entries_to_delete: Vec<(i64, String)> = Vec::new();
-        for row in rows {
-            entries_to_delete.push(row?);
-        }
+        let entries_to_delete = stmt
+            .query_map(params![cutoff_timestamp], |row| row.get::<_, i64>("id"))?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
 
         let deleted_count = self.delete_entries_and_files(&entries_to_delete)?;
 
@@ -802,8 +829,8 @@ impl HistoryManager {
         Ok(())
     }
 
-    pub fn get_audio_file_path(&self, file_name: &str) -> PathBuf {
-        self.recordings_dir.join(file_name)
+    pub fn get_audio_file_path(&self, file_name: &str) -> Result<PathBuf> {
+        recording_path(&self.recordings_dir, file_name)
     }
 
     pub async fn get_entry_by_id(&self, id: i64) -> Result<Option<HistoryEntry>> {
@@ -820,25 +847,7 @@ impl HistoryManager {
     }
 
     pub async fn delete_entry(&self, id: i64) -> Result<()> {
-        let conn = self.get_connection()?;
-
-        // Get the entry to find the file name
-        if let Some(entry) = self.get_entry_by_id(id).await? {
-            // Delete the audio file first
-            let file_path = self.get_audio_file_path(&entry.file_name);
-            if file_path.exists() {
-                if let Err(e) = fs::remove_file(&file_path) {
-                    error!("Failed to delete audio file {}: {}", entry.file_name, e);
-                    // Continue with database deletion even if file deletion fails
-                }
-            }
-        }
-
-        // Delete from database
-        conn.execute(
-            "DELETE FROM transcription_history WHERE id = ?1",
-            params![id],
-        )?;
+        delete_recording(&mut self.get_connection()?, &self.recordings_dir, id, true)?;
 
         debug!("Deleted history entry with id: {}", id);
 
@@ -979,6 +988,64 @@ mod tests {
             ],
         )
         .expect("insert history entry");
+    }
+
+    #[test]
+    fn failed_removal_keeps_the_entry_for_retry() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let mut conn = setup_conn();
+        insert_entry(&conn, 10, "sample", None);
+        let path = dir.path().join("handy-10.wav");
+        fs::create_dir(&path)?;
+        for explicit in [false, true] {
+            assert!(delete_recording(&mut conn, dir.path(), 1, explicit).is_err());
+            assert_eq!(
+                conn.query_row("SELECT count(*) FROM transcription_history", [], |r| r
+                    .get::<_, i64>(0))?,
+                1
+            );
+        }
+        fs::remove_dir(path)?;
+        assert!(delete_recording(&mut conn, dir.path(), 1, true)?);
+        Ok(())
+    }
+
+    #[test]
+    fn retention_rechecks_saved_and_imported_entries() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let mut conn = setup_conn();
+        for id in 1..=3 {
+            insert_entry(&conn, id, "sample", None);
+            fs::write(dir.path().join(format!("handy-{id}.wav")), [])?;
+        }
+        conn.execute(
+            "UPDATE transcription_history SET saved = 1 WHERE id = 1",
+            [],
+        )?;
+        conn.execute(
+            "UPDATE transcription_history SET source_name = 'input.wav' WHERE id = 2",
+            [],
+        )?;
+        for id in 1..=3 {
+            assert_eq!(delete_recording(&mut conn, dir.path(), id, false)?, id == 3);
+            assert_eq!(dir.path().join(format!("handy-{id}.wav")).exists(), id != 3);
+        }
+        assert!(delete_recording(&mut conn, dir.path(), 1, true)?);
+        assert!(delete_recording(&mut conn, dir.path(), 2, true)?);
+        assert_eq!(dir.path().read_dir()?.count(), 0);
+        Ok(())
+    }
+
+    #[test]
+    fn recordings_must_be_direct_wav_files() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("example.wav");
+        assert_eq!(recording_path(dir.path(), "example.wav")?, path);
+        std::os::unix::fs::symlink(path, dir.path().join("link.wav"))?;
+        for invalid in ["subfolder/file.wav", "file.txt", "link.wav", "../file.wav"] {
+            assert!(recording_path(dir.path(), invalid).is_err());
+        }
+        Ok(())
     }
 
     fn user_version(conn: &Connection) -> i32 {

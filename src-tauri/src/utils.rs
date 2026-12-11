@@ -12,27 +12,6 @@ pub use crate::clipboard::*;
 pub use crate::overlay::*;
 pub use crate::tray::*;
 
-/// Preserve diagnostic text in development builds, but redact it in releases.
-/// Do not use for secrets such as API keys, which must always be redacted.
-pub fn redact_text(text: &str) -> &str {
-    if cfg!(debug_assertions) {
-        text
-    } else {
-        "[REDACTED]"
-    }
-}
-
-/// What the log may say about the body of a failed HTTP answer or the output
-/// of a failed command. Such text can repeat what was sent, the dictation
-/// included, so release builds keep only what [`error_body_summary`] gives.
-pub fn redact_error_body(body: &str) -> String {
-    if cfg!(debug_assertions) {
-        body.to_string()
-    } else {
-        error_body_summary(body)
-    }
-}
-
 /// Error types and codes that cloud providers and llama-server are known to
 /// send. Only these are repeated in the log: any other value could be text
 /// the answer copied from the request.
@@ -64,7 +43,7 @@ const ERROR_BODY_PARSE_LIMIT: usize = 16 * 1024;
 /// The body's size and, when it is the usual JSON error object
 /// (`{"error": {"type": …, "code": …}}`), the error's type and code if they
 /// are among [`KNOWN_ERROR_KINDS`].
-fn error_body_summary(body: &str) -> String {
+pub fn redact_error_body(body: &str) -> String {
     let parsed = (body.len() <= ERROR_BODY_PARSE_LIMIT)
         .then(|| serde_json::from_str::<serde_json::Value>(body).ok())
         .flatten();
@@ -187,7 +166,7 @@ mod tests {
     fn an_error_body_keeps_its_known_type_and_code_but_not_its_message() {
         let cloud = r#"{"error":{"message":"No model for: mañana llamo a Lucía","type":"invalid_request_error","param":null,"code":"model_not_found"}}"#;
         assert_eq!(
-            error_body_summary(cloud),
+            redact_error_body(cloud),
             format!(
                 "[REDACTED, {} bytes, type invalid_request_error, code model_not_found]",
                 cloud.len()
@@ -197,7 +176,7 @@ mod tests {
         // llama-server's code is the HTTP status, which the caller logs itself.
         let local = r#"{"error":{"code":400,"message":"mañana llamo a Lucía","type":"exceed_context_size_error"}}"#;
         assert_eq!(
-            error_body_summary(local),
+            redact_error_body(local),
             format!(
                 "[REDACTED, {} bytes, type exceed_context_size_error]",
                 local.len()
@@ -213,7 +192,7 @@ mod tests {
             r#"{"error":{"type":4821,"code":"4821"}}"#,
         ] {
             assert_eq!(
-                error_body_summary(body),
+                redact_error_body(body),
                 format!("[REDACTED, {} bytes]", body.len()),
                 "{body:?}"
             );
@@ -225,15 +204,15 @@ mod tests {
         let padding = "1,".repeat(ERROR_BODY_PARSE_LIMIT);
         let body = format!(r#"{{"error":{{"type":"server_error"}},"padding":[{padding}1]}}"#);
         assert_eq!(
-            error_body_summary(&body),
+            redact_error_body(&body),
             format!("[REDACTED, {} bytes]", body.len())
         );
     }
 
     #[test]
-    fn only_debug_builds_keep_the_error_body() {
+    fn debug_builds_also_hide_the_error_body() {
         let kept = redact_error_body("mañana llamo a Lucía").contains("Lucía");
-        assert_eq!(kept, cfg!(debug_assertions));
+        assert!(!kept);
     }
 
     #[test]
@@ -247,7 +226,7 @@ mod tests {
             r#"[{"error":{"type":"invalid_request_error"}}]"#,
         ] {
             assert_eq!(
-                error_body_summary(body),
+                redact_error_body(body),
                 format!("[REDACTED, {} bytes]", body.len()),
                 "{body:?}"
             );

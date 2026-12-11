@@ -30,6 +30,7 @@ serde_json = "1"
 serde = { version = "1", features = ["derive"] }
 
 [dependencies]
+tempfile = "3.25"
 once_cell = "1"
 # The OS's preferred languages. Already pulled in by tauri-plugin-os.
 sys-locale = "0.3"
@@ -146,7 +147,6 @@ tao = { git = "https://github.com/cjpais/tao", rev = "c3bee28c1d446d95f08c95c3b6
 tao-macros = { git = "https://github.com/cjpais/tao", rev = "c3bee28c1d446d95f08c95c3b6f8d4bde052b876" }
 
 [dev-dependencies]
-tempfile = "3"
 # `tauri::test::mock_app`, to check which files the window may load.
 tauri = { version = "2.11.5", features = ["test"] }
 # Test-only tokio features for the local socket servers exercising the

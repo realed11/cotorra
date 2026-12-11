@@ -958,6 +958,10 @@ pub fn run(cli_args: CliArgs) {
         .manage(cli_args.clone())
         .manage(notices::NoticeStore::default())
         .setup(move |app| {
+            if !portable::is_portable() {
+                portable::private_directory(&portable::app_data_dir(app.handle())?)?;
+                portable::private_directory(&portable::app_log_dir(app.handle())?)?;
+            }
             system_languages::log_system_languages();
 
             specta_builder.mount_events(app);

@@ -53,6 +53,12 @@ enum End {
     Timeout,
 }
 
+/// A change to privacy settings also cancels a pending first read and
+/// discards any edits the old session saw before the change.
+pub fn stop_following() {
+    SESSION.fetch_add(1, Ordering::SeqCst);
+}
+
 /// Starts following the field `pasted` just went into, if the settings allow
 /// it. Returns at once; the session runs on its own thread.
 pub fn follow_paste(app: &AppHandle, pasted: String) {
@@ -78,7 +84,11 @@ fn follow(app: &AppHandle, session: u64, pasted: &str) {
     let Some(target) = crate::context::frontmost_identity(app) else {
         return;
     };
-    if crate::context::is_excluded(&target.bundle_id, &get_settings(app).context_excluded_apps) {
+    let settings = get_settings(app);
+    if !settings.learn_from_corrections || !settings.cleanup_use_context {
+        return;
+    }
+    if crate::context::is_excluded(&target.bundle_id, &settings.context_excluded_apps) {
         return debug!("Not learning from edits in {}: excluded", target.bundle_id);
     }
     if apps::is_code_app(&target.bundle_id) {
@@ -86,6 +96,9 @@ fn follow(app: &AppHandle, session: u64, pasted: &str) {
             "Not learning from edits in {}: a code app",
             target.bundle_id
         );
+        return;
+    }
+    if SESSION.load(Ordering::SeqCst) != session {
         return;
     }
     let first = match tracker::read(target.pid) {
@@ -99,7 +112,7 @@ fn follow(app: &AppHandle, session: u64, pasted: &str) {
 
     let (edited, end) = watch(app, session, target.pid, &first, &anchor, &original);
     debug!("Stopped following the paste: {end:?}");
-    if edited == original {
+    if edited == original || SESSION.load(Ordering::SeqCst) != session {
         return;
     }
     let settings = get_settings(app);
@@ -110,7 +123,7 @@ fn follow(app: &AppHandle, session: u64, pasted: &str) {
         &settings.custom_words,
         &|word| is_common_word(app, word, &settings.spoken_languages),
     );
-    if !terms.is_empty() {
+    if !terms.is_empty() && SESSION.load(Ordering::SeqCst) == session {
         learn(app, terms);
     }
 }
@@ -193,7 +206,6 @@ fn learn(app: &AppHandle, terms: Vec<String>) {
         return;
     }
     info!("Learned {} term(s) from a correction", added.len());
-    debug!("Learned: {}", crate::utils::redact_text(&added.join(", ")));
     write_settings(app, settings);
     announce_dictionary_change(app);
     notices::inform(

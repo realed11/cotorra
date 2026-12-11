@@ -3,9 +3,9 @@
 //! The cleanup model writes better when it knows the app, whether the
 //! cursor sits in the middle of a sentence, and how the names around the
 //! cursor are spelled. All of it comes from the macOS Accessibility API and
-//! the clipboard, never from a screenshot. A password field gives nothing
-//! but the app's name, and so does an app the user excluded or a password
-//! manager ([`is_excluded`]): nothing is read from it at all.
+//! the clipboard, never from a screenshot. A password field skips both the
+//! field and the clipboard. Only the identity is kept for excluded apps and
+//! password managers ([`is_excluded`]): nothing is read from it at all.
 //!
 //! What is read is private. It goes into the cleanup's prompt and nowhere
 //! else: never to a log (which counts what was found, never the text) and
@@ -175,6 +175,9 @@ pub fn is_excluded(bundle_id: &str, excluded: &[ExcludedApp]) -> bool {
 pub fn capture(app: &AppHandle, wait_for_wake: bool) -> Option<DictationContext> {
     let identity = frontmost_identity(app)?;
     let settings = crate::settings::get_settings(app);
+    if !settings.cleanup_use_context {
+        return None;
+    }
     if is_excluded(&identity.bundle_id, &settings.context_excluded_apps) {
         return Some(DictationContext {
             app_name: identity.name,
@@ -248,16 +251,38 @@ fn read_clipboard(app: &AppHandle) -> Option<String> {
 
 fn clipboard_text() -> Option<String> {
     let pasteboard = NSPasteboard::generalPasteboard();
-    let types: Vec<String> = pasteboard
-        .types()
-        .map(|types| types.iter().map(|kind| kind.to_string()).collect())
-        .unwrap_or_default();
-    if is_private_copy(&types) {
+    read_public_copy(
+        || pasteboard.changeCount(),
+        || {
+            Some(
+                pasteboard
+                    .types()?
+                    .iter()
+                    .map(|kind| kind.to_string())
+                    .collect(),
+            )
+        },
+        || {
+            // SAFETY: NSPasteboardTypeString is a read-only framework static.
+            let text = pasteboard.stringForType(unsafe { NSPasteboardTypeString })?;
+            Some(text.to_string().chars().take(CLIPBOARD_CHARS).collect())
+        },
+    )
+}
+
+// A password manager can replace a public copy between reading its types
+// and reading its text. Never use text whose marks we could not verify.
+fn read_public_copy(
+    revision: impl Fn() -> isize,
+    types: impl FnOnce() -> Option<Vec<String>>,
+    read: impl FnOnce() -> Option<String>,
+) -> Option<String> {
+    let before = revision();
+    if is_private_copy(&types()?) || before != revision() {
         return None;
     }
-    // SAFETY: NSPasteboardTypeString is a read-only framework static.
-    let text = pasteboard.stringForType(unsafe { NSPasteboardTypeString })?;
-    Some(text.to_string().chars().take(CLIPBOARD_CHARS).collect())
+    let text = read()?;
+    (before == revision()).then_some(text)
 }
 
 /// Whether a copy with these pasteboard types is one never to read.
@@ -1132,6 +1157,43 @@ mod tests {
         assert!(is_excluded("com.1password.1password", &[]));
         assert!(is_excluded("com.apple.keychainaccess", &excluded));
         assert!(!is_excluded("com.apple.mail", &excluded));
+    }
+
+    #[test]
+    fn only_a_stable_public_copy_can_supply_names() {
+        let version = std::cell::Cell::new(1);
+        let revision = || version.get();
+        let public = || Some(vec!["public.utf8-plain-text".into()]);
+        let never = || panic!("must not read the text");
+        assert_eq!(read_public_copy(revision, || None, never), None);
+        for mark in PRIVATE_PASTEBOARD_TYPES {
+            assert_eq!(
+                read_public_copy(revision, || Some(vec![mark.to_string()]), never),
+                None
+            );
+        }
+        assert_eq!(
+            read_public_copy(
+                revision,
+                || {
+                    version.set(2);
+                    public()
+                },
+                never
+            ),
+            None
+        );
+        assert_eq!(
+            read_public_copy(revision, public, || {
+                version.set(3);
+                Some("private".into())
+            }),
+            None
+        );
+        assert_eq!(
+            read_public_copy(revision, public, || Some("Alex".into())).as_deref(),
+            Some("Alex")
+        );
     }
 
     #[test]

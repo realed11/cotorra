@@ -73,10 +73,16 @@ pub fn change_cleanup_model_setting(
 
 #[tauri::command]
 #[specta::specta]
-pub fn change_cleanup_use_context_setting(app: AppHandle, enabled: bool) -> Result<(), String> {
+pub fn change_cleanup_use_context_setting(
+    app: AppHandle,
+    cleanup: State<'_, Arc<CleanupManager>>,
+    enabled: bool,
+) -> Result<(), String> {
     let mut settings = get_settings(&app);
     settings.cleanup_use_context = enabled;
     write_settings(&app, settings);
+    crate::learning::stop_following();
+    cleanup.discard_context();
     Ok(())
 }
 
@@ -85,6 +91,7 @@ pub fn change_cleanup_use_context_setting(app: AppHandle, enabled: bool) -> Resu
 #[specta::specta]
 pub fn change_context_excluded_apps_setting(
     app: AppHandle,
+    cleanup: State<'_, Arc<CleanupManager>>,
     apps: Vec<ExcludedApp>,
 ) -> Result<(), String> {
     let mut settings = get_settings(&app);
@@ -92,6 +99,8 @@ pub fn change_context_excluded_apps_setting(
     apps.dedup_by(|a, b| a.bundle_id.eq_ignore_ascii_case(&b.bundle_id));
     settings.context_excluded_apps = apps;
     write_settings(&app, settings);
+    crate::learning::stop_following();
+    cleanup.discard_context();
     Ok(())
 }
 
@@ -113,6 +122,7 @@ pub fn change_learn_from_corrections_setting(app: AppHandle, enabled: bool) -> R
     let mut settings = get_settings(&app);
     settings.learn_from_corrections = enabled;
     write_settings(&app, settings);
+    crate::learning::stop_following();
     Ok(())
 }
 

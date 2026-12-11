@@ -83,9 +83,6 @@ esac"#;
 pub struct Launch {
     pub binary: PathBuf,
     pub model: PathBuf,
-    /// Where the server's own log goes (truncated on each start). It holds
-    /// load and timing lines, never prompt text.
-    pub log: Option<PathBuf>,
 }
 
 /// Where a running server answers.
@@ -162,7 +159,8 @@ impl LlamaServer {
         idle_limit: impl Fn() -> Option<Duration> + Send + Sync + 'static,
     ) -> Result<Arc<Self>> {
         let client = reqwest::Client::builder()
-            // Loopback must never go through the system's proxy.
+            // The local prompt must never leave loopback, even on a redirect.
+            .redirect(reqwest::redirect::Policy::none())
             .no_proxy()
             .connect_timeout(Duration::from_secs(1))
             .build()
@@ -520,16 +518,6 @@ fn spawn(launch: &Launch, generation: u64) -> Result<Running> {
     let port = free_port()?;
     let api_key = random_key()?;
 
-    let stderr = match &launch.log {
-        Some(path) => std::fs::File::create(path)
-            .map(Stdio::from)
-            .unwrap_or_else(|e| {
-                warn!("Could not open {} for llama-server ({e})", path.display());
-                Stdio::null()
-            }),
-        None => Stdio::null(),
-    };
-
     let mut command = Command::new(&launch.binary);
     command
         .arg("--model")
@@ -554,7 +542,9 @@ fn spawn(launch: &Launch, generation: u64) -> Result<Running> {
         .args(["--no-webui", "--no-slots", "--offline"])
         .stdin(Stdio::null())
         .stdout(Stdio::null())
-        .stderr(stderr);
+        // The sidecar can echo input on failures. Only keep diagnostics
+        // produced by Cotorra, where errors can be redacted.
+        .stderr(Stdio::null());
     // llama-server reads its flags from LLAMA_ARG_* too; an inherited one
     // must not change how it runs.
     for (name, _) in std::env::vars_os() {
@@ -631,7 +621,6 @@ mod tests {
         let launch = Launch {
             binary: PathBuf::from("/nonexistent/llama-server"),
             model: PathBuf::from("/nonexistent/model.gguf"),
-            log: None,
         };
         let error = spawn(&launch, 1).err().expect("no server to start");
         assert!(error.to_string().contains("sidecar is missing"));

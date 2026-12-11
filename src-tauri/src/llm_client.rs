@@ -267,6 +267,9 @@ fn shared_client(base_url: &str) -> Result<&'static reqwest::Client, String> {
         return Ok(client);
     }
     let mut builder = reqwest::Client::builder()
+        // Only the configured provider may receive the prompt, dictation and
+        // key. A redirect could otherwise replay a POST at another origin.
+        .redirect(reqwest::redirect::Policy::none())
         .pool_idle_timeout(Duration::from_secs(30))
         .tcp_keepalive(Duration::from_secs(15))
         .connect_timeout(Duration::from_secs(10));
@@ -348,16 +351,8 @@ fn reqwest_error_kinds(error: &reqwest::Error) -> String {
 }
 
 fn sanitized_url(url: &reqwest::Url) -> String {
-    let mut url = url.clone();
-
-    // Custom endpoints should not contain credentials or query-string tokens,
-    // but omit them from diagnostics in case one does.
-    let _ = url.set_username("");
-    let _ = url.set_password(None);
-    url.set_query(None);
-    url.set_fragment(None);
-
-    url.to_string()
+    // A provider can put private identifiers in the path too.
+    url.origin().ascii_serialization()
 }
 
 fn sanitized_url_for_log(url: &str) -> String {
@@ -687,7 +682,8 @@ pub async fn fetch_models(
             .unwrap_or_else(|e| report_reqwest_error("Failed to read model list error", &e));
         return Err(format!(
             "Model list request failed ({}): {}",
-            status, error_text
+            status,
+            crate::utils::redact_error_body(&error_text)
         ));
     }
 
@@ -819,7 +815,7 @@ mod tests {
     #[test]
     fn log_url_sanitization_removes_credentials_and_tokens() {
         let url = "https://user:password@example.com/v1/models?api_key=secret#private";
-        assert_eq!(sanitized_url_for_log(url), "https://example.com/v1/models");
+        assert_eq!(sanitized_url_for_log(url), "https://example.com");
     }
 
     #[test]
@@ -880,9 +876,37 @@ mod tests {
         .unwrap_err();
 
         let details = report_reqwest_error("Request failed", &error);
-        assert!(details.contains(&format!("url: {base_url}/private")));
+        assert!(details.contains(&format!("url: {base_url}")));
+        assert!(!details.contains("/private"));
         assert!(!details.contains("SECRET_QUERY_TOKEN"));
         assert!(!details.contains("#private"));
+    }
+
+    #[tokio::test]
+    async fn a_provider_cannot_forward_the_prompt_or_key() {
+        let url = serve_one_response(
+            "307 Temporary Redirect\r\nLocation: /another-provider",
+            "PRIVATE TEXT",
+        )
+        .await;
+        let client = create_client(&anthropic_format_provider(&url), "test-key").expect("client");
+        let reply = client
+            .post(&url)
+            .body("synthetic message")
+            .send()
+            .await
+            .expect("reply");
+        assert_eq!(reply.status(), 307);
+    }
+
+    #[tokio::test]
+    async fn a_model_list_error_never_echoes_the_body() {
+        let url = serve_one_response("403 Forbidden", "PRIVATE TEXT").await;
+        let error = fetch_models(&provider("custom", &url), String::new())
+            .await
+            .expect_err("rejected");
+        assert!(error.contains("403"));
+        assert!(!error.contains("PRIVATE TEXT"));
     }
 
     #[test]

@@ -100,9 +100,36 @@ pub fn store_path(relative: &str) -> PathBuf {
     }
 }
 
+/// Only for directories owned by Cotorra. Open the directory itself before
+/// changing its mode, refusing a symbolic link in its place.
+pub(crate) fn private_directory(path: &Path) -> std::io::Result<()> {
+    use std::fs::{DirBuilder, OpenOptions, Permissions};
+    use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
+
+    DirBuilder::new().recursive(true).mode(0o700).create(path)?;
+    let dir = OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW)
+        .open(path)?;
+    dir.set_permissions(Permissions::from_mode(0o700))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn private_directories_restrict_access_without_following_links() -> std::io::Result<()> {
+        use std::os::unix::fs::{symlink, PermissionsExt};
+        let root = tempfile::tempdir()?;
+        let path = root.path().join("recordings");
+        private_directory(&path)?;
+        assert_eq!(path.metadata()?.permissions().mode() & 0o777, 0o700);
+        let link = root.path().join("linked");
+        symlink(&path, &link)?;
+        assert!(private_directory(&link).is_err());
+        Ok(())
+    }
 
     #[test]
     fn test_hugging_face_home_is_inside_portable_data() {

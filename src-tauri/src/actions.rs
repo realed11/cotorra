@@ -874,12 +874,10 @@ impl ShortcutAction for TranscribeAction {
                 } else {
                     // Save WAV concurrently with transcription
                     let sample_count = samples.len();
-                    let file_name = format!("handy-{}.wav", chrono::Utc::now().timestamp());
-                    let wav_path = hm.recordings_dir().join(&file_name);
-                    let wav_path_for_verify = wav_path.clone();
+                    let hm_for_wav = Arc::clone(&hm);
                     let samples_for_wav = samples.clone();
                     let wav_handle = tauri::async_runtime::spawn_blocking(move || {
-                        crate::audio_toolkit::save_wav_file(&wav_path, &samples_for_wav)
+                        hm_for_wav.stage_recording(&samples_for_wav)
                     });
 
                     // Transcribe concurrently with WAV save: the live decode's
@@ -889,27 +887,15 @@ impl ShortcutAction for TranscribeAction {
                     let transcription_time = Instant::now();
                     let transcription_result = tm.transcribe_recording(samples);
 
-                    // Await WAV save and verify
-                    let wav_saved = match wav_handle.await {
-                        Ok(Ok(())) => {
-                            match crate::audio_toolkit::verify_wav_file(
-                                &wav_path_for_verify,
-                                sample_count,
-                            ) {
-                                Ok(()) => true,
-                                Err(e) => {
-                                    error!("WAV verification failed: {}", e);
-                                    false
-                                }
-                            }
-                        }
+                    let wav = match wav_handle.await {
+                        Ok(Ok(recording)) => Some(recording),
                         Ok(Err(e)) => {
                             error!("Failed to save WAV file: {}", e);
-                            false
+                            None
                         }
                         Err(e) => {
                             error!("WAV save task panicked: {}", e);
-                            false
+                            None
                         }
                     };
 
@@ -926,11 +912,7 @@ impl ShortcutAction for TranscribeAction {
                             language,
                         }) => {
                             let transcription_took = transcription_time.elapsed();
-                            debug!(
-                                "Transcription completed in {:?}: '{}'",
-                                transcription_took,
-                                utils::redact_text(&transcription)
-                            );
+                            debug!("Transcription completed in {:?}", transcription_took);
 
                             // The main shortcut cleans with the local model
                             // when it is enabled and downloaded; the second
@@ -1035,9 +1017,9 @@ impl ShortcutAction for TranscribeAction {
                                     error!("Failed to record dictation stats: {}", err);
                                 }
                                 // Save to history if WAV was saved
-                                if wav_saved {
+                                if let Some(recording) = wav {
                                     if let Err(err) = hm_for_history.save_entry(
-                                        file_name,
+                                        recording,
                                         transcription,
                                         post_process,
                                         post_processed_text,
@@ -1236,9 +1218,9 @@ impl ShortcutAction for TranscribeAction {
                                 .with_detail(err.to_string()),
                             );
                             // Save entry with empty text so user can retry
-                            if wav_saved {
+                            if let Some(recording) = wav {
                                 if let Err(save_err) = hm.save_entry(
-                                    file_name,
+                                    recording,
                                     String::new(),
                                     post_process,
                                     None,

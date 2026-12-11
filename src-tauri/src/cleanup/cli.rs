@@ -160,7 +160,6 @@ pub fn run(file: &Path, args: &CliArgs) -> i32 {
     let launch = super::Launch {
         binary,
         model: model.path_in(&models_dir),
-        log: None,
     };
     let server = match super::LlamaServer::new() {
         Ok(server) => server,

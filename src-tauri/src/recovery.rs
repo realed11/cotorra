@@ -7,7 +7,7 @@
 //! recover it later without pasting.
 
 use crate::actions::{output_text, run_output_actions};
-use crate::audio_toolkit::{read_wav_samples, save_wav_file};
+use crate::audio_toolkit::read_wav_samples;
 use crate::cleanup::{CapturedContext, CleanupManager, CleanupOutcome};
 use crate::managers::history::HistoryManager;
 use crate::managers::transcription::TranscriptionManager;
@@ -60,12 +60,8 @@ pub fn keep_cancelled(app: &AppHandle, samples: Vec<f32>, input_silent: bool) {
 
 fn save(app: &AppHandle, samples: &[f32]) -> Result<i64> {
     let hm = app.state::<Arc<HistoryManager>>();
-    let file_name = format!(
-        "handy-cancelled-{}.wav",
-        chrono::Utc::now().timestamp_millis()
-    );
-    save_wav_file(hm.get_audio_file_path(&file_name), samples)?;
-    Ok(hm.save_cancelled_entry(file_name)?.id)
+    let recording = hm.stage_recording(samples)?;
+    Ok(hm.save_cancelled_entry(recording)?.id)
 }
 
 /// Undo on the indicator: recovers the entry and pastes it, on a thread of
@@ -100,7 +96,7 @@ pub fn recover(app: &AppHandle, entry_id: i64, paste: bool) -> Result<()> {
     let tm = Arc::clone(&app.state::<Arc<TranscriptionManager>>());
     let entry = tauri::async_runtime::block_on(hm.get_entry_by_id(entry_id))?
         .ok_or_else(|| anyhow!("History entry {entry_id} not found"))?;
-    let samples = read_wav_samples(hm.get_audio_file_path(&entry.file_name))?;
+    let samples = read_wav_samples(hm.get_audio_file_path(&entry.file_name)?)?;
     let sample_count = samples.len();
 
     if paste {

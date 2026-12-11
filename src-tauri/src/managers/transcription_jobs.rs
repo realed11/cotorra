@@ -8,7 +8,7 @@ use specta::Type;
 use std::cell::Cell;
 use std::collections::VecDeque;
 use std::panic::{catch_unwind, AssertUnwindSafe};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::thread;
@@ -17,7 +17,7 @@ use tauri::{AppHandle, Manager};
 use tauri_specta::Event;
 
 use crate::actions::process_transcription_output;
-use crate::audio_toolkit::{decode_audio_file, read_wav_samples, save_wav_file};
+use crate::audio_toolkit::{decode_audio_file, read_wav_samples};
 use crate::managers::history::{HistoryEntry, HistoryManager};
 use crate::managers::transcription::{
     panic_payload_message, ChunkControl, Transcription, TranscriptionManager,
@@ -132,29 +132,14 @@ impl TranscriptionJobManager {
         }
 
         let hm = self.app.state::<Arc<HistoryManager>>();
-        let file_name = format!("handy-file-{}.wav", chrono::Utc::now().timestamp_millis());
-        let recording = hm.get_audio_file_path(&file_name);
-        // Written aside and renamed, so a crash never leaves a partial one.
-        let partial = recording.with_extension("wav.partial");
-        if let Err(e) = save_wav_file(&partial, &samples)
-            .and_then(|()| std::fs::rename(&partial, &recording).map_err(Into::into))
-        {
-            remove_recording(&partial);
-            return Err(e);
-        }
+        let recording = hm.stage_recording(&samples)?;
         drop(samples);
 
         let source_name = path
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_else(|| path.display().to_string());
-        let entry = match hm.save_file_entry(file_name, source_name) {
-            Ok(entry) => entry,
-            Err(e) => {
-                remove_recording(&recording);
-                return Err(e);
-            }
-        };
+        let entry = hm.save_file_entry(recording, source_name)?;
         info!("Queued file transcription for history entry {}", entry.id);
         self.queue(entry.id, false);
         Ok(entry)
@@ -303,7 +288,7 @@ impl TranscriptionJobManager {
         let tm = Arc::clone(&self.app.state::<Arc<TranscriptionManager>>());
         let entry = tauri::async_runtime::block_on(hm.get_entry_by_id(entry_id))?
             .ok_or_else(|| anyhow!("History entry {} not found", entry_id))?;
-        let samples = read_wav_samples(hm.get_audio_file_path(&entry.file_name))
+        let samples = read_wav_samples(hm.get_audio_file_path(&entry.file_name)?)
             .map_err(|e| anyhow!("Failed to load audio: {}", e))?;
         if samples.is_empty() {
             return Err(anyhow!("Recording has no audio samples"));
@@ -353,15 +338,6 @@ impl TranscriptionJobManager {
 enum JobEnd {
     Finished { post_process_failed: bool },
     Cancelled,
-}
-
-/// Best-effort cleanup; the caller is already reporting the failure.
-fn remove_recording(path: &Path) {
-    if let Err(e) = std::fs::remove_file(path) {
-        if e.kind() != std::io::ErrorKind::NotFound {
-            error!("Failed to remove {}: {}", path.display(), e);
-        }
-    }
 }
 
 fn crashed(payload: &(dyn std::any::Any + Send)) -> anyhow::Error {

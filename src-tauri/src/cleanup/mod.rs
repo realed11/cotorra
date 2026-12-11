@@ -76,8 +76,6 @@ const SIDECAR_NAME: &str = "llama-server";
 
 pub(crate) const MODELS_DIR: &str = "cleanup-models";
 
-const SERVER_LOG: &str = "llama-server.log";
-
 /// Why the model was not asked.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Skip {
@@ -826,14 +824,9 @@ impl CleanupManager {
 
     fn launch(&self, model: &CleanupModel) -> Result<Launch> {
         let binary = sidecar_path()?;
-        let log = crate::portable::app_log_dir(&self.app)
-            .ok()
-            .filter(|dir| std::fs::create_dir_all(dir).is_ok())
-            .map(|dir| dir.join(SERVER_LOG));
         Ok(Launch {
             binary,
             model: model.path_in(&self.models_dir),
-            log,
         })
     }
 
@@ -855,6 +848,20 @@ impl CleanupManager {
         self.usable_model(settings).is_ok() && needs_model(transcript)
     }
 
+    /// Also invalidate any reader still waiting for Accessibility, so it
+    /// cannot put the old context back after a privacy setting changes.
+    pub fn discard_context(&self) -> u64 {
+        let generation = {
+            let mut slot = self.context();
+            slot.generation += 1;
+            slot.context = None;
+            slot.read_in = None;
+            slot.generation
+        };
+        self.discard_work_ahead();
+        generation
+    }
+
     /// Call when a recording starts: reads the context and, with
     /// `warm_model`, loads the cleanup model and gets ready to clean pieces
     /// of the dictation while the user is still speaking (see
@@ -864,15 +871,8 @@ impl CleanupManager {
     /// The context is read whether or not the cleanup will run: the rules
     /// that join a dictation to the text before the cursor need it too.
     pub fn on_recording_start(self: &Arc<Self>, warm_model: bool) {
-        let generation = {
-            let mut slot = self.context();
-            slot.generation += 1;
-            slot.context = None;
-            slot.read_in = None;
-            slot.generation
-        };
+        let generation = self.discard_context();
         let settings = get_settings(&self.app);
-        self.discard_work_ahead();
 
         if settings.cleanup_use_context {
             let manager = Arc::clone(self);
@@ -1515,7 +1515,6 @@ mod tests {
         let launch = Launch {
             binary: PathBuf::from("/nonexistent/llama-server"),
             model: PathBuf::from("/nonexistent/model.gguf"),
-            log: None,
         };
         let input = PromptInput {
             text: "Eh, bueno, nos vemos mañana a las diez en la oficina.",
@@ -1540,7 +1539,6 @@ mod tests {
         let launch = Launch {
             binary: PathBuf::from("/nonexistent/llama-server"),
             model: PathBuf::from("/nonexistent/model.gguf"),
-            log: None,
         };
         let text = "Esta es una frase de prueba. ".repeat(MAX_DICTATION_CHARS / 20);
         let input = PromptInput {
@@ -1657,7 +1655,6 @@ mod tests {
         let launch = Launch {
             binary,
             model: model.path_in(&models_dir),
-            log: None,
         };
         assert!(
             model.is_downloaded_in(&models_dir),
@@ -1734,7 +1731,6 @@ mod tests {
         let launch = Launch {
             binary,
             model: model.path_in(&models_dir),
-            log: None,
         };
         assert!(model.is_downloaded_in(&models_dir));
         let samples: Vec<Value> = serde_json::from_str(
@@ -1916,7 +1912,6 @@ mod tests {
             let launch = Launch {
                 binary: binary.clone(),
                 model: model.path_in(&models_dir),
-                log: None,
             };
             assert!(
                 model.is_downloaded_in(&models_dir),
