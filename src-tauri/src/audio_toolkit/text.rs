@@ -235,7 +235,7 @@ pub fn custom_words_in(
 
 /// How many letters in each hundred of a run of words may differ from a
 /// term's for the run to be that term misheard: "post hoc" for "Posthog"
-/// is 14, "Signet Upp" for "SignedUp" 22, "pos joc" 43. "segunda" is 50
+/// is 14, "Signet Upp" for "SignedUp" 22, "pos joc" 43. "segunda" is 63
 /// from "SignedUp" and "siguiente" 56, two words nobody misheard.
 const MISHEARD_LETTERS_PERCENT: usize = 45;
 
