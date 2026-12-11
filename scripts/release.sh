@@ -59,6 +59,24 @@ version=$(conf version) || unusable "version (expected like 1.2.3)"
 repo=$(conf repo) || unusable "updater endpoint (expected a GitHub releases/latest/download/latest.json address)"
 pubkey=$(conf pubkey) || unusable "updater public key"
 
+# File names in panic locations survive stripping. Encoded flags also work
+# with spaces in the path. Cargo gives these precedence over RUSTFLAGS.
+flags=${CARGO_ENCODED_RUSTFLAGS-${RUSTFLAGS:-}}
+if [ -z "${CARGO_ENCODED_RUSTFLAGS+x}" ]; then
+    flags=${flags// /$'\x1f'}
+fi
+for prefix in "$HOME" "${CARGO_HOME:-$HOME/.cargo}" "$PWD"; do
+    flags="${flags:+$flags$'\x1f'}--remap-path-prefix=$prefix=."
+done
+export CARGO_ENCODED_RUSTFLAGS="$flags"
+# The speech and Opus libraries also embed __FILE__ in native assertions.
+for prefix in "$HOME" "${CARGO_HOME:-$HOME/.cargo}"; do
+    export CFLAGS="${CFLAGS:+$CFLAGS }-ffile-prefix-map=$prefix=."
+    export OBJCFLAGS="${OBJCFLAGS:+$OBJCFLAGS }-ffile-prefix-map=$prefix=."
+    export CXXFLAGS="${CXXFLAGS:+$CXXFLAGS }-ffile-prefix-map=$prefix=."
+done
+scripts/check-binary-paths.sh src-tauri/binaries/llama-server-aarch64-apple-darwin
+
 bun run tauri build --bundles app,dmg \
     --config '{"bundle":{"createUpdaterArtifacts":true}}'
 
@@ -66,6 +84,7 @@ bundle=src-tauri/target/release/bundle
 app=$bundle/macos/Cotorra.app
 archive=$bundle/macos/Cotorra.app.tar.gz
 dmg=$bundle/dmg/Cotorra_${version}_aarch64.dmg
+scripts/check-binary-paths.sh "$app/Contents/MacOS/"{cotorra,llama-server}
 for file in "$archive" "$archive.sig" "$dmg"; do
     if [ ! -s "$file" ]; then
         echo "error: the build left no $file" >&2

@@ -60,8 +60,15 @@ echo "==> Configuring"
 # - GGML_NATIVE=OFF: runs on every Apple Silicon chip, not only this one.
 # - GGML_OPENMP=OFF: a Homebrew libomp would otherwise be linked dynamically.
 # - LLAMA_OPENSSL=OFF, no UI: the server only answers the app on loopback.
+# Strip leaves __FILE__ strings intact. Keep the path inside llama.cpp,
+# without the absolute path to the checkout, in all four source languages.
+map="-ffile-prefix-map=\"$WORK\"=llama-cpp"
 cmake -S "$SRC" -B "$BUILD" \
   -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_C_FLAGS="$map" \
+  -DCMAKE_CXX_FLAGS="$map" \
+  -DCMAKE_OBJC_FLAGS="$map" \
+  -DCMAKE_OBJCXX_FLAGS="$map" \
   -DCMAKE_OSX_ARCHITECTURES=arm64 \
   -DCMAKE_OSX_DEPLOYMENT_TARGET="$DEPLOYMENT_TARGET" \
   -DBUILD_SHARED_LIBS=OFF \
@@ -111,6 +118,7 @@ cp "$BUILT" "$OUT.tmp"
 strip -x "$OUT.tmp"
 # Ad-hoc here; `tauri build` signs it again with the bundle's identity.
 codesign --force --sign - "$OUT.tmp"
+"$ROOT/scripts/check-binary-paths.sh" "$OUT.tmp"
 mv "$OUT.tmp" "$OUT"
 
 echo "==> $OUT"
