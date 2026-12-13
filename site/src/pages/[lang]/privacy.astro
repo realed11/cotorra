@@ -1,0 +1,14 @@
+---
+// Spanish keeps the address it was first published at (es/privacidad).
+import Privacy from "../../components/Privacy.astro";
+import { langs, type Lang } from "../../i18n";
+
+export const getStaticPaths = () =>
+  langs
+    .filter((lang) => lang !== "en" && lang !== "es")
+    .map((lang) => ({ params: { lang } }));
+
+const lang = Astro.params.lang as Lang;
+---
+
+<Privacy {lang} />

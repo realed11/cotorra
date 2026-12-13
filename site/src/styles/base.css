@@ -6,6 +6,9 @@
   --line: #dce5df;
   --pad: clamp(1.25rem, 5vw, 5rem);
   --nav: 5.25rem;
+  /* Which way the text runs: 1 from the left, -1 from the right. Whatever
+     moves along the line multiplies by it. */
+  --dir: 1;
   font:
     100%/1.55 "Inter Variable",
     -apple-system,
@@ -14,6 +17,9 @@
   color: var(--ink);
   -webkit-font-smoothing: antialiased;
   -webkit-text-size-adjust: 100%;
+}
+[dir="rtl"] {
+  --dir: -1;
 }
 * {
   box-sizing: border-box;
@@ -53,6 +59,19 @@ h3 {
 }
 p {
   text-wrap: pretty;
+}
+/* Inter draws Latin, Greek and Cyrillic. Other scripts fall to the system's
+   own fonts, which are designed for their natural spacing (tightened Arabic
+   comes apart) and need more room between lines for the marks above and
+   below. */
+:is(:lang(zh), :lang(hi), :lang(ar)):not(.brand, .cta-logo) {
+  letter-spacing: 0 !important;
+}
+:lang(zh) :is(h1, h2, h3, blockquote) {
+  line-height: 1.22;
+}
+:is(:lang(hi), :lang(ar)) :is(h1, h2, h3, blockquote) {
+  line-height: 1.32;
 }
 a {
   color: inherit;
@@ -95,7 +114,7 @@ summary:focus-visible {
 }
 .top,
 nav,
-.locale,
+.source,
 .brand,
 footer {
   display: flex;
@@ -127,7 +146,7 @@ footer {
 nav {
   gap: clamp(1rem, 2.4vw, 2.4rem);
 }
-.locale {
+.source {
   gap: 0.4rem;
   justify-content: flex-end;
   min-width: 8rem;
@@ -144,7 +163,7 @@ footer {
   color: var(--body);
 }
 footer .brand {
-  margin-right: auto;
+  margin-inline-end: auto;
   font-size: 1.12rem;
 }
 .prose {
@@ -169,11 +188,14 @@ footer .brand {
   font-size: 1.18rem;
 }
 .prose code {
+  /* A path reads left to right inside Arabic too. */
+  direction: ltr;
+  unicode-bidi: isolate;
   overflow-wrap: anywhere;
   font-size: 0.92em;
 }
 .prose ul {
-  padding-left: 1.25em;
+  padding-inline-start: 1.25em;
 }
 @media (max-width: 53rem) {
   :root {
@@ -182,12 +204,12 @@ footer .brand {
   .top nav a:not(:last-child) {
     display: none;
   }
-  .locale {
+  .source {
     min-width: 0;
-    margin-left: 1rem;
+    margin-inline-start: 1rem;
   }
   nav {
-    margin-left: auto;
+    margin-inline-start: auto;
   }
   footer {
     gap: 1rem;
@@ -209,7 +231,7 @@ footer .brand {
 .skip {
   position: fixed;
   top: 0.75rem;
-  left: 0.75rem;
+  inset-inline-start: 0.75rem;
   z-index: 3;
   background: white;
   padding: 0.65rem 1rem;

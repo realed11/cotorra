@@ -150,19 +150,6 @@ const watcher = new IntersectionObserver(
 );
 for (const el of scenes.keys()) watcher.observe(el);
 
-// A heading or a block comes in once, the first time it is scrolled to.
-const reveal = new IntersectionObserver(
-  (entries) => {
-    for (const entry of entries) {
-      if (!entry.isIntersecting) continue;
-      entry.target.classList.add("in");
-      reveal.unobserve(entry.target);
-    }
-  },
-  { threshold: 0.2, rootMargin: "0px 0px -8% 0px" },
-);
-for (const el of document.querySelectorAll("[data-reveal]")) reveal.observe(el);
-
 const refresh = () => scenes.forEach((scene) => scene.update());
 document.addEventListener("visibilitychange", refresh);
 reduced.addEventListener("change", () => {

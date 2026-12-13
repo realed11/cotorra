@@ -1,46 +1,42 @@
 ---
 import {
+  ArrowRight01Icon,
   CreditCardNotAcceptIcon,
+  Download01Icon,
   GithubIcon,
   InfinityIcon,
   UserBlock01Icon,
   WifiOff01Icon,
 } from "@hugeicons/core-free-icons";
+import { copy, privacy, rich, type Lang } from "../i18n";
+import { dmg, released, repo } from "../links";
 import Demo from "./Demo.astro";
 import Format from "./Format.astro";
 import Icon from "./Icon.astro";
+import Install from "./Install.astro";
 import Layout from "./Layout.astro";
 import Models from "./Models.astro";
 import Personalization from "./Personalization.astro";
-import Words from "./Words.astro";
-import { repo, buildGuide, license } from "../links";
 import "../styles/motion.css";
 import "../styles/home.css";
 
 interface Props {
-  lang: "es" | "en";
+  lang: Lang;
 }
 const { lang } = Astro.props;
-const es = lang === "es";
-const privacy = es ? "/es/privacidad/" : "/privacy/";
-const title = es
-  ? "Cotorra · Dictado local y de código abierto para Mac"
-  : "Cotorra · Open-source, offline voice dictation for Mac";
-const description = es
-  ? "Una alternativa de código abierto a Wispr Flow y Willow para Mac. Personaliza tu vocabulario, el tono y los modelos de dictado sin conexión."
-  : "An open-source alternative to Wispr Flow and Willow for Mac. Choose your vocabulary, writing style and local speech models.";
-const facts = [
-  { icon: WifiOff01Icon, text: es ? "Sin conexión" : "Works offline" },
-  { icon: UserBlock01Icon, text: es ? "Sin cuenta" : "No account" },
-  {
-    icon: CreditCardNotAcceptIcon,
-    text: es ? "Sin suscripción" : "No subscription",
-  },
-  { icon: InfinityIcon, text: es ? "Sin límite de palabras" : "No word limit" },
+const t = copy[lang];
+const icons = [
+  WifiOff01Icon,
+  UserBlock01Icon,
+  CreditCardNotAcceptIcon,
+  InfinityIcon,
 ];
+// Chinese puts nothing between two sentences.
+const gap = lang === "zh" ? "" : " ";
+const summary = `/summary-${lang === "es" ? "es" : "en"}.png`;
 ---
 
-<Layout {lang} {title} {description}>
+<Layout {lang} page="home">
   <Fragment slot="head">
     <!-- Turns the animated styles on before the first paint, and off again if
          the script that plays the scenes never arrives. -->
@@ -58,143 +54,102 @@ const facts = [
   <section class="hero">
     <div class="wrap">
       <h1>
-        <Words text={es ? "Habla." : "You speak."} />{" "}
-        <span class="break">
-          <Words
-            text={es ? "Cotorra escribe." : "Cotorra writes."}
-            from={es ? 1 : 2}
-          />
-        </span>
+        {t.hero.title[0]}
+        {gap}
+        <span class="break">{t.hero.title[1]}</span>
       </h1>
       <p class="lead">
-        <span>
-          {es
-            ? "Una alternativa de código abierto a Wispr Flow y Willow."
-            : "An open-source alternative to Wispr Flow and Willow."}
-        </span>{" "}
-        <span>
-          {es
-            ? "Gratis, sin cuenta y sin conexión."
-            : "Free, no account, works offline."}
-        </span>
+        <span>{t.hero.lead[0]}</span>
+        {gap}
+        <span>{t.hero.lead[1]}</span>
       </p>
       <div class="actions">
-        <a class="primary" href={repo}>
+        {released && (
+          <a class="primary" href={dmg}>
+            <Icon icon={Download01Icon} size={21} />
+            {t.actions.download}
+          </a>
+        )}
+        <a class:list={{ primary: !released }} href={repo}>
           <Icon icon={GithubIcon} size={21} />
-          {es ? "Ver en GitHub" : "View on GitHub"}
+          {t.actions.github}
         </a>
       </div>
-      <Demo {es} />
+      <Demo {lang} />
     </div>
   </section>
-  <Personalization {es} />
-  <Format {es} />
+  {t.personal && <Personalization {lang} />}
+  {t.format && <Format {lang} />}
   <section class="local">
     <div class="wrap split">
       <div>
-        <h2 data-reveal>
-          <Words
-            text={
-              es
-                ? "Tu voz se queda en tu Mac."
-                : "Your voice stays on your Mac."
-            }
-          />
-        </h2>
-        <p class="r" data-reveal>
-          {es
-            ? "Tu Mac reconoce la voz y limpia el texto. El audio nunca sale de él."
-            : "Your Mac handles speech recognition and cleanup. The audio never leaves it."}
-        </p>
-        <ul class="facts" data-reveal>
-          {facts.map(({ icon, text }, i) => (
-            <li class="r" style={`--i:${i}`}>
-              <Icon {icon} size={18} />
-              {text}
+        <h2>{t.local.title}</h2>
+        <p>{t.local.text}</p>
+        <ul class="facts">
+          {t.local.facts.map((fact, i) => (
+            <li>
+              <Icon icon={icons[i]} size={18} />
+              {fact}
             </li>
           ))}
         </ul>
-        <a class="more" href={privacy}>
-          {es ? "Cómo protege tus datos" : "How Cotorra handles your data"} →
+        <a class="more" href={privacy(lang)}>
+          {t.local.more}
+          <Icon icon={ArrowRight01Icon} size={18} />
         </a>
       </div>
-      <figure class="r" data-reveal>
-        <a href={`/summary-${lang}.png`}>
+      <figure>
+        <a href={summary}>
           <img
-            src={`/summary-${lang}.png`}
+            src={summary}
             width="1900"
             height="1180"
             loading="lazy"
-            alt={
-              es
-                ? "Ampliar la pantalla Resumen de Cotorra con los dictados recientes"
-                : "Enlarge Cotorra’s Summary screen with recent dictations"
-            }
+            alt={t.local.shotAlt}
           />
         </a>
-        <figcaption>
-          {es
-            ? "Resumen de Cotorra con datos de ejemplo"
-            : "Cotorra’s Summary screen with sample data"}
-        </figcaption>
+        <figcaption>{t.local.shotCaption}</figcaption>
       </figure>
     </div>
-    <Models {es} />
+    <Models {lang} />
   </section>
-  <section id="mac" class="wrap split faq">
+  {released && <Install {lang} />}
+  <section id="faq" class="wrap split faq">
     <div>
-      <h2 data-reveal>
-        <Words text={es ? "Antes de empezar" : "Before you start"} />
-      </h2>
-      <p>
-        {es
-          ? "Cotorra es un proyecto independiente basado en "
-          : "Cotorra is an independent project built on "}
-        <a href="https://github.com/cjpais/Handy">Handy</a>
-        {es
-          ? ", de CJ Pais. Puedes leer, modificar y compartir el código bajo la "
-          : " by CJ Pais. Read, change and share the code under the "}
-        <a href={license}>{es ? "licencia MIT" : "MIT license"}</a>.
-      </p>
+      <h2>{t.faq.title}</h2>
+      <p set:html={rich(t.faq.credit, lang)} />
     </div>
     <div>
-      <slot />
+      {t.faq.items.map(({ q, a }, i) => (
+        <details open={i === 0}>
+          <summary>{q}</summary>
+          <p set:html={rich(a, lang)} />
+        </details>
+      ))}
     </div>
   </section>
-  <section class="cta" data-scene data-once data-steps="700,1800">
+  <section class="cta">
     <div class="wrap">
-      <h2 class="cta-logo" aria-label="Cotorra">
+      <h2 class="cta-logo">
         <img src="/mark.svg" width="76" height="76" alt="" />
-        <span class="grow" data-at="1">
-          <span>
-            {[..."Cotorra"].map((letter, i) => (
-              <span class="w" style={`--i:${i}`}>
-                {letter}
-              </span>
-            ))}
-          </span>
-        </span>
+        Cotorra
       </h2>
-      <p class="cta-line r" data-reveal>
-        {es
-          ? "Gratis y de código abierto, para Mac con Apple Silicon."
-          : "Free and open source, for Apple Silicon Macs."}
-      </p>
-      <div class="actions r" style="--i:1" data-reveal>
-        <a class="primary" href={repo}>
+      <p class="cta-line">{t.closing.line}</p>
+      <div class="actions">
+        {released && (
+          <a class="primary" href={dmg}>
+            <Icon icon={Download01Icon} size={21} />
+            {t.actions.download}
+          </a>
+        )}
+        <a class:list={{ primary: !released }} href={repo}>
           <Icon icon={GithubIcon} size={21} />
-          {es ? "Ver en GitHub" : "View on GitHub"}
+          {t.actions.github}
         </a>
       </div>
-      <p class="cta-note r" style="--i:2" data-reveal>
-        {es
-          ? "Mientras preparamos el instalador, "
-          : "While we prepare the installer, "}
-        <a href={buildGuide(es)}>
-          {es ? "compílala desde el código" : "build it from source"}
-        </a>
-        .
-      </p>
+      {!released && (
+        <p class="cta-note" set:html={rich(t.closing.soon, lang)} />
+      )}
     </div>
   </section>
 </Layout>

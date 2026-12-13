@@ -1,30 +1,32 @@
 ---
 import "@fontsource-variable/inter/index.css";
+import inter from "@fontsource-variable/inter/files/inter-latin-wght-normal.woff2?url";
 import "../styles/base.css";
 import Analytics from "@vercel/analytics/astro";
-import { Globe02Icon } from "@hugeicons/core-free-icons";
-import { repo, license } from "../links";
+import { GithubIcon } from "@hugeicons/core-free-icons";
+import { copy, home, langs, privacy, tag, type Lang } from "../i18n";
+import { author, license, released, repo } from "../links";
 import Icon from "./Icon.astro";
 
 interface Props {
-  lang: "es" | "en";
-  title: string;
-  description: string;
-  policy?: boolean;
+  lang: Lang;
+  page: "home" | "privacy";
 }
-const { lang, title, description, policy = false } = Astro.props;
-const es = lang === "es";
-const home = es ? "/es/" : "/";
-const privacy = es ? "/es/privacidad/" : "/privacy/";
-const enPath = policy ? "/privacy/" : "/";
-const esPath = policy ? "/es/privacidad/" : "/es/";
-const absolute = (path: string) => new URL(path, Astro.site).href;
-const canonical = absolute(Astro.url.pathname);
-const other = es ? "en" : "es";
+const { lang, page } = Astro.props;
+const t = copy[lang];
+const policy = page === "privacy";
+const { title, description } = policy ? t.privacy : t;
+const path = policy ? privacy : home;
+const absolute = (to: string) => new URL(to, Astro.site).href;
+const canonical = absolute(path(lang));
+// On the home page a section is one anchor away, whichever address the page
+// was served at: `/` shows the visitor's language without changing the URL.
+const section = (id: string) => (policy ? home(lang) : "") + "#" + id;
+const share = lang === "es" ? "es" : "en";
 ---
 
 <!doctype html>
-<html lang={lang}>
+<html lang={tag[lang]} dir={t.dir ?? "ltr"}>
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -34,60 +36,60 @@ const other = es ? "en" : "es";
     <meta property="og:description" content={description} />
     <meta property="og:type" content="website" />
     <meta property="og:url" content={canonical} />
-    <meta property="og:image" content={absolute(`/share-${lang}.png`)} />
+    <meta property="og:image" content={absolute(`/share-${share}.png`)} />
     <meta property="og:image:alt" content={title} />
     <meta name="twitter:card" content="summary_large_image" />
     <link rel="canonical" href={canonical} />
-    <link rel="alternate" hreflang="x-default" href={absolute(enPath)} />
     <link rel="icon" href="/mark.svg" type="image/svg+xml" />
-    <link rel="alternate" hreflang="en" href={absolute(enPath)} />
-    <link rel="alternate" hreflang="es" href={absolute(esPath)} />
+    <link rel="preload" href={inter} as="font" type="font/woff2" crossorigin />
+    <link rel="alternate" hreflang="x-default" href={absolute(path("en"))} />
+    {langs.map((other) => (
+      <link
+        rel="alternate"
+        hreflang={tag[other]}
+        href={absolute(path(other))}
+      />
+    ))}
     <slot name="head" />
   </head>
   <body>
     <a class="skip" href="#content">
-      {es ? "Saltar al contenido" : "Skip to content"}
+      {t.skip}
     </a>
     <header class="top wrap">
-      <a class="brand" href={home}>
+      <a class="brand" href={home(lang)}>
         <img src="/mark.svg" alt="" width="34" height="34" />
         Cotorra
       </a>
-      <nav aria-label={es ? "Principal" : "Main"}>
-        <a href={home + "#personal"}>{es ? "A tu medida" : "Make it yours"}</a>
-        <a href={home + "#how"}>{es ? "Cómo funciona" : "How it works"}</a>
-        <a href={home + "#models"}>{es ? "Modelos" : "Models"}</a>
-        <a href={home + "#mac"}>{es ? "Preguntas" : "FAQ"}</a>
-        <a href={privacy} aria-current={policy ? "page" : undefined}>
-          {es ? "Privacidad" : "Privacy"}
+      <nav aria-label={t.nav.label}>
+        {t.personal && <a href={section("personal")}>{t.nav.personal}</a>}
+        {t.format && <a href={section("how")}>{t.nav.how}</a>}
+        {released && <a href={section("install")}>{t.nav.install}</a>}
+        <a href={section("faq")}>{t.nav.faq}</a>
+        <a href={privacy(lang)} aria-current={policy ? "page" : undefined}>
+          {t.nav.privacy}
         </a>
       </nav>
-      <a
-        class="locale"
-        lang={other}
-        hreflang={other}
-        href={es ? enPath : esPath}
-      >
-        <Icon icon={Globe02Icon} size={17} />
-        {es ? "English" : "Español"}
+      <a class="source" href={repo}>
+        <Icon icon={GithubIcon} size={18} />
+        GitHub
       </a>
     </header>
     <main id="content">
       <slot />
     </main>
     <footer class="wrap">
-      <a class="brand" href={home}>
+      <a class="brand" href={home(lang)}>
         <img src="/mark.svg" alt="" width="27" height="27" />
         Cotorra
       </a>
       <span>
-        {es ? "Hecha por" : "Made by"}{" "}
-        <a href="https://github.com/realed11">realed11</a>
+        {t.footer.by} <a href={author}>realed11</a>
       </span>
       <a href={repo}>GitHub</a>
-      <a href={license}>{es ? "Licencia MIT" : "MIT license"}</a>
-      <a href={policy ? home : privacy}>
-        {policy ? (es ? "Inicio" : "Home") : es ? "Privacidad" : "Privacy"}
+      <a href={license}>{t.footer.license}</a>
+      <a href={policy ? home(lang) : privacy(lang)}>
+        {policy ? t.nav.home : t.nav.privacy}
       </a>
     </footer>
     {process.env.VERCEL_ENV === "production" && <Analytics />}

@@ -1,0 +1,103 @@
+---
+// How to get the app: one row per way, from the quickest to the one for
+// people who want to read the code first. It is only drawn once an installer
+// is published (`released` in links.ts).
+import {
+  ArrowRight01Icon,
+  Copy01Icon,
+  Download01Icon,
+  Tick02Icon,
+} from "@hugeicons/core-free-icons";
+import { copy, type Lang } from "../i18n";
+import { brew, buildGuide, dmg } from "../links";
+import Icon from "./Icon.astro";
+import "../styles/install.css";
+
+interface Props {
+  lang: Lang;
+}
+const { lang } = Astro.props;
+const { install: t, actions } = copy[lang];
+---
+
+<section id="install" class="wrap install">
+  <div class="install-head">
+    <h2>{t.title}</h2>
+    <p>{t.text}</p>
+  </div>
+  <ol class="install-ways">
+    <li>
+      <div>
+        <h3>{t.brew.title}</h3>
+        <p>{t.brew.text}</p>
+      </div>
+      <div class="install-line">
+        <code dir="ltr">{brew}</code>
+        <button
+          type="button"
+          class="install-copy"
+          data-copy={brew}
+          aria-label={t.brew.copy}
+          hidden
+        >
+          <Icon icon={Copy01Icon} size={17} />
+          <Icon icon={Tick02Icon} size={17} />
+          <span
+            data-label
+            data-copy-label={t.brew.copy}
+            data-copied={t.brew.copied}
+          >
+            {t.brew.copy}
+          </span>
+        </button>
+      </div>
+    </li>
+    <li>
+      <div>
+        <h3>{t.download.title}</h3>
+        <p>{t.download.text}</p>
+      </div>
+      <a class="install-get" href={dmg}>
+        <Icon icon={Download01Icon} size={19} />
+        {actions.download}
+      </a>
+    </li>
+    <li>
+      <div>
+        <h3>{t.source.title}</h3>
+        <p>{t.source.text}</p>
+      </div>
+      <a class="install-more" href={buildGuide(lang)}>
+        {t.source.link}
+        <Icon icon={ArrowRight01Icon} size={17} />
+      </a>
+    </li>
+  </ol>
+  <p class="install-first">{t.first}</p>
+</section>
+<script>
+  // The copy button only exists where it can work: with JavaScript and a
+  // clipboard to write to. Without them the line is still there to select.
+  for (const button of document.querySelectorAll<HTMLButtonElement>(
+    ".install-copy",
+  )) {
+    if (!navigator.clipboard) continue;
+    const label = button.querySelector<HTMLElement>("[data-label]")!;
+    let timer = 0;
+    button.hidden = false;
+    button.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(button.dataset.copy!);
+      } catch {
+        return;
+      }
+      button.classList.add("done");
+      label.textContent = label.dataset.copied!;
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        button.classList.remove("done");
+        label.textContent = label.dataset.copyLabel!;
+      }, 2000);
+    });
+  }
+</script>

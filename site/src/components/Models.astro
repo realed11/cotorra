@@ -2,51 +2,20 @@
 // "Choose your own models" as a picture: the voice goes through a speech
 // model and a cleanup model and comes out as text, and each of the two is a
 // choice. Picking one only changes the line under it; it is there to show
-// that the pair is the user's to set.
+// that the pair is the user's to set. A language the cleanup does not run on
+// shows the speech model alone.
 import { Mic01Icon, TextFontIcon } from "@hugeicons/core-free-icons";
+import { copy, type Lang } from "../i18n";
 import Icon from "./Icon.astro";
-import Words from "./Words.astro";
 import "../styles/models.css";
 
 interface Props {
-  es: boolean;
+  lang: Lang;
 }
-const { es } = Astro.props;
+const t = copy[Astro.props.lang].models;
 const slots = [
-  {
-    name: "speech-model",
-    title: es ? "Reconoce tu voz" : "Recognises your voice",
-    models: [
-      [
-        "Parakeet Ultra",
-        es
-          ? "Español, inglés y otros 23 idiomas europeos"
-          : "English, Spanish and 23 more European languages",
-      ],
-      [
-        "Whisper",
-        es
-          ? "Para otros idiomas, como el japonés"
-          : "For other languages, such as Japanese",
-      ],
-    ],
-  },
-  {
-    name: "cleanup-model",
-    title: es ? "Da forma al texto" : "Shapes the text",
-    models: [
-      [
-        "Gemma 4 E2B",
-        es
-          ? "Aprovecha tu vocabulario y da formato a listas"
-          : "Uses your vocabulary and formats lists",
-      ],
-      [
-        "Spokenly Cleanup 1",
-        es ? "Más ligero y más rápido" : "Lighter and faster",
-      ],
-    ],
-  },
+  { name: "speech-model", ...t.speech },
+  ...(t.cleanup ? [{ name: "cleanup-model", ...t.cleanup }] : []),
 ];
 ---
 
@@ -59,19 +28,13 @@ const slots = [
   data-steps="2600"
 >
   <div class="models-head">
-    <h3 data-reveal>
-      <Words text={es ? "Tú eliges los modelos" : "Choose your own models"} />
-    </h3>
-    <p class="r" data-reveal>
-      {es
-        ? "Cotorra te recomienda una pareja según tus idiomas y tu Mac. Cámbiala en Ajustes cuando quieras."
-        : "Cotorra suggests a pair for your languages and your Mac. Change either one in Settings."}
-    </p>
+    <h3>{t.title}</h3>
+    <p>{t.text}</p>
   </div>
-  <div class="models-flow r" data-reveal>
+  <div class="models-flow" data-slots={slots.length}>
     <p class="models-end">
       <Icon icon={Mic01Icon} size={22} />
-      {es ? "Tu voz" : "Your voice"}
+      {t.voice}
     </p>
     {slots.map(({ name, title, models }) => (
       <>
@@ -93,7 +56,7 @@ const slots = [
     <i class="models-link"></i>
     <p class="models-end">
       <Icon icon={TextFontIcon} size={22} />
-      {es ? "Tu texto" : "Your text"}
+      {t.result}
     </p>
   </div>
 </div>

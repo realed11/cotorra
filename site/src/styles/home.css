@@ -1,6 +1,14 @@
+/* The first screen. It fills the window whatever its height, with the title
+   and the dictation centred in it, so nothing of the next section shows under
+   it. Its sizes follow the window's height as well as its width, so it all
+   fits in a short laptop screen and does not float in a tall one. */
 .hero {
   position: relative;
   isolation: isolate;
+  display: grid;
+  align-items: center;
+  min-height: 100vh;
+  min-height: 100svh;
   text-align: center;
   background: linear-gradient(
     172deg,
@@ -9,7 +17,8 @@
     #ecf8e6 53%,
     #fff8df 64%
   );
-  padding: calc(var(--nav) + clamp(1.3rem, 4vh, 3.5rem)) 0 3rem;
+  padding: calc(var(--nav) + clamp(0.75rem, 3vh, 3rem)) 0
+    clamp(1.25rem, 4vh, 3rem);
   margin-top: calc(-1 * var(--nav));
 }
 .hero::before {
@@ -21,15 +30,20 @@
   z-index: -1;
 }
 h1 {
-  font-size: clamp(3.35rem, 6.3vw, 6.5rem);
+  font-size: calc(var(--h1, 1) * clamp(3rem, min(6.3vw, 11.5vh), 6.5rem));
   letter-spacing: -0.06em;
   font-weight: 580;
+}
+/* Devanagari sets wider than Latin: a smaller title keeps its two sentences
+   on one line where the Latin ones are. */
+:lang(hi) {
+  --h1: 0.84;
 }
 .lead {
   font-size: clamp(1.05rem, 1.53vw, 1.32rem);
   line-height: 1.5;
   max-width: 34em;
-  margin: 1.1rem auto 0;
+  margin: clamp(0.8rem, 2vh, 1.4rem) auto 0;
   color: #2d514c;
   letter-spacing: -0.025em;
   text-wrap: balance;
@@ -45,7 +59,7 @@ h1 {
   gap: 0.65rem;
 }
 .actions {
-  margin: 1.6rem auto 0;
+  margin: clamp(1.2rem, 3vh, 2.1rem) auto 0;
   flex-wrap: wrap;
 }
 .actions > * {
@@ -85,8 +99,8 @@ h1 {
    on the landscape and the indicator comes up from under it. */
 .demo {
   position: relative;
-  width: min(40rem, 100%);
-  margin: clamp(2rem, 5vh, 3.25rem) auto 0;
+  width: min(clamp(40rem, 66vh, 46rem), 100%);
+  margin: clamp(1.5rem, 5.5vh, 4.25rem) auto 0;
   scroll-margin-top: 10vh;
 }
 .demo .window {
@@ -166,33 +180,26 @@ kbd.on {
 .demo .voice {
   margin-top: 0.9rem;
 }
-/* The page's first screen comes in once, without waiting for any script. */
+/* The only entrance on the page: the first screen settles as one piece, its
+   four blocks a moment apart, and is done in under a second. Nothing else
+   comes in on scroll; the scenes are the page's motion. */
 @media (prefers-reduced-motion: no-preference) {
-  h1 .w {
-    animation: word-in 0.9s var(--out) both;
-    animation-delay: calc(var(--i) * 90ms + 60ms);
+  .hero :is(h1, .lead, .actions, .demo) {
+    animation: enter 0.55s var(--out) both;
   }
-  .hero .lead,
-  .hero .actions,
-  .hero .demo {
-    animation: rise-in 0.9s var(--out) 0.36s both;
+  .hero .lead {
+    animation-delay: 50ms;
   }
   .hero .actions {
-    animation-delay: 0.46s;
+    animation-delay: 100ms;
   }
   .hero .demo {
-    animation-delay: 0.58s;
+    animation-delay: 150ms;
   }
-  @keyframes word-in {
+  @keyframes enter {
     from {
       opacity: 0;
-      transform: translateY(0.4em);
-    }
-  }
-  @keyframes rise-in {
-    from {
-      opacity: 0;
-      transform: translateY(1.25rem);
+      transform: translateY(0.5rem);
     }
   }
 }
@@ -227,7 +234,8 @@ kbd.on {
   display: flex;
   align-items: center;
   gap: 0.45rem;
-  padding: 0.5rem 0.9rem 0.5rem 0.7rem;
+  padding-block: 0.5rem;
+  padding-inline: 0.7rem 0.9rem;
   border-radius: 2rem;
   box-shadow: inset 0 0 0 1px #0c302a26;
   font-size: 0.92rem;
@@ -238,8 +246,14 @@ kbd.on {
   color: var(--green);
 }
 .more {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
   color: var(--green);
   font-weight: 550;
+}
+[dir="rtl"] :is(.more, .install-more, .pz-rule) svg {
+  transform: scaleX(-1);
 }
 .local .split {
   align-items: center;
@@ -263,7 +277,7 @@ kbd.on {
 .faq h2 + p {
   margin: 1.25rem 0 0;
 }
-/* The closing screen: the mark alone, then the name opens beside it. */
+/* The closing screen: the mark and the name, as on the app's icon. */
 .cta {
   text-align: center;
   color: white;
@@ -280,33 +294,17 @@ kbd.on {
   display: flex;
   align-items: center;
   justify-content: center;
+  gap: 0.22em;
   font-size: clamp(3rem, 7vw, 5.5rem);
   font-weight: 640;
   letter-spacing: -0.06em;
-  line-height: 1;
+  line-height: 1 !important;
 }
 .cta-logo img {
   width: 1em;
   height: 1em;
   border-radius: 24%;
   box-shadow: 0 0.12em 0.4em #0006;
-}
-.cta-logo .grow {
-  transition-duration: 0.7s, 0.3s;
-}
-.cta-logo .grow > span {
-  padding: 0.12em 0.06em 0.12em 0.2em;
-}
-.cta-logo .w {
-  transition:
-    opacity 0.5s ease,
-    transform 0.7s var(--out);
-  transition-delay: calc(var(--i) * 55ms + 120ms);
-}
-.anim .cta-logo .grow:not(.on) .w {
-  opacity: 0;
-  transform: translateX(0.35em);
-  transition-delay: 0s;
 }
 .cta-line {
   margin-top: 1.4rem;
@@ -324,6 +322,14 @@ kbd.on {
   color: var(--ink);
   background: #e6f6ee;
 }
+.cta .actions a:not(.primary) {
+  color: white;
+  background: #ffffff14;
+  box-shadow: inset 0 0 0 1px #ffffff47;
+}
+.cta .actions a:not(.primary):hover {
+  background: #ffffff26;
+}
 .cta-note {
   margin-top: 1.1rem;
   font-size: 0.86rem;
@@ -338,7 +344,8 @@ kbd.on {
 #personal,
 #models,
 #how,
-#mac {
+#install,
+#faq {
   scroll-margin-top: 1rem;
 }
 .faq details {
@@ -384,9 +391,12 @@ summary::after {
 }
 @media (max-width: 35rem) {
   h1 {
-    font-size: min(11.9vw, 4rem);
+    font-size: calc(var(--h1, 1) * min(11.9vw, 4rem));
     max-width: 8em;
     margin: auto;
+  }
+  :lang(hi) h1 {
+    max-width: none;
   }
   h1 .break {
     display: block;

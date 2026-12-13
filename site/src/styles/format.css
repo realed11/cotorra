@@ -1,4 +1,5 @@
-/* "Format with your voice": three rows on one side, one stage on the other. */
+/* "Format with your voice": a row per example on one side, one stage on the
+   other. */
 .format {
   max-width: 69rem;
   display: grid;
@@ -73,6 +74,9 @@
   transform: scaleX(0);
   transform-origin: left;
 }
+[dir="rtl"] .format-bar::after {
+  transform-origin: right;
+}
 .format-tab input:checked ~ .format-bar::after {
   transform: none;
 }
@@ -107,7 +111,7 @@
 .format-empty {
   position: absolute;
   top: 1.25rem;
-  left: 1.4rem;
+  inset-inline-start: 1.4rem;
   margin: 0;
 }
 .format-empty:not(.on) {
@@ -135,14 +139,14 @@
   margin: 0;
 }
 .format-page ol {
-  padding-left: 1.4em;
+  padding-inline-start: 1.4em;
   margin-top: 0.3rem;
 }
 /* "New paragraph": the second sentence starts right under the first and
    moves down as the blank line opens. */
 .format-break {
   padding-top: 1.45em;
-  transition: padding-top 0.6s var(--pop) 0.5s;
+  transition: padding-top 0.5s var(--out) 0.45s;
 }
 .anim .format-break:not(.on) {
   padding-top: 0;

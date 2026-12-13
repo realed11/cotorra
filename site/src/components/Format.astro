@@ -1,126 +1,65 @@
 ---
-// "Format with your voice": one stage that plays three dictations in turn (a
-// list, a new paragraph, a text shortcut), with a row beside it for each. The
-// rows are radio buttons, so the visitor can jump to one and, without
-// JavaScript, still read all three.
+// "Format with your voice": one stage that plays a dictation per part in turn
+// (a list, a new paragraph, a text shortcut), with a row beside it for each.
+// The rows are radio buttons, so the visitor can jump to one and, without
+// JavaScript, still read them all.
+import { copy, type Lang } from "../i18n";
 import Pause from "./Pause.astro";
 import Voice from "./Voice.astro";
-import Words from "./Words.astro";
 import "../styles/format.css";
 
 interface Props {
-  es: boolean;
+  lang: Lang;
 }
-const { es } = Astro.props;
-const q = (text: string) => (es ? `«${text}»` : `“${text}”`);
-type Phrase = [text: string, ms: number, command?: boolean];
+const { lang } = Astro.props;
+const t = copy[lang].format!;
 
-// Each part is what is said, phrase by phrase, how long each takes and
-// whether it is a command rather than text. A part's steps are: the empty
-// page, one per phrase, the wait after the release (the last phrase stays up
-// through it), the pasted text and the page cleared again.
-const parts = [
-  {
-    title: es ? "Listas" : "Lists",
-    text: es
-      ? `Di ${q("primero")}, ${q("segundo")} y ${q("tercero")}.`
-      : `Say ${q("first")}, ${q("second")} and ${q("third")}.`,
-    said: (es
-      ? [
-          ["Para mañana necesito tres cosas", 1300],
-          ["primero, revisar el contrato", 1150],
-          ["segundo, llamar al gestor", 1150],
-          ["y tercero, enviar la factura", 1250],
-        ]
-      : [
-          ["Three things for tomorrow", 1300],
-          ["first, review the contract", 1150],
-          ["second, call the accountant", 1150],
-          ["and third, send the invoice", 1250],
-        ]) as Phrase[],
-    hold: 3800,
-  },
-  {
-    title: es ? "Párrafos" : "Paragraphs",
-    text: es
-      ? `Di ${q("nuevo párrafo")} y sigue hablando.`
-      : `Say ${q("new paragraph")} and keep talking.`,
-    said: (es
-      ? [
-          ["El presupuesto está aprobado", 1300],
-          [q("nuevo párrafo"), 1150, true],
-          ["empezamos el lunes", 1150],
-        ]
-      : [
-          ["The budget is approved", 1300],
-          [q("new paragraph"), 1150, true],
-          ["we start on Monday", 1150],
-        ]) as Phrase[],
-    hold: 3600,
-  },
-  {
-    title: es ? "Atajos de texto" : "Text shortcuts",
-    text: es
-      ? `Di ${q("mi oficina")} y escribe la dirección entera.`
-      : `Say ${q("my office")} and it types the whole address.`,
-    said: (es
-      ? [
-          ["Nos vemos en", 1100],
-          [q("mi oficina"), 1250, true],
-        ]
-      : [
-          ["Let’s meet at", 1100],
-          [q("my office"), 1250, true],
-        ]) as Phrase[],
-    hold: 3800,
-  },
-];
-
+// A part's steps are: the empty page, one per phrase said, the wait after the
+// release (the last phrase stays up through it), the pasted text and the page
+// cleared again.
 const steps: number[] = [];
-const timeline = parts.map(({ said, hold }) => {
+const parts = t.parts.map((part) => {
   const start = steps.length;
-  steps.push(650, ...said.map(([, ms]) => ms), 650, hold, 450);
-  const release = start + 1 + said.length;
+  steps.push(650, ...part.said.map(([, ms]) => ms), 650, part.hold, 450);
+  const release = start + 1 + part.said.length;
+  const pasted = release + 1;
   return {
+    ...part,
     start,
     release,
-    pasted: release + 1,
+    pasted,
+    shown: `${pasted}-${pasted + 1}`,
     length: steps.slice(start).reduce((sum, ms) => sum + ms, 0),
   };
 });
-const join = (range: (t: (typeof timeline)[number]) => string) =>
-  timeline.map(range).join(" ");
-const [list, paragraph, shortcut] = timeline;
-const shown = ({ pasted }: (typeof timeline)[number]) =>
-  `${pasted}-${pasted + 1}`;
+const join = (range: (part: (typeof parts)[number]) => string) =>
+  parts.map(range).join(" ");
 ---
 
 <section id="how" class="wrap format" data-scene data-steps={steps.join(",")}>
   <div class="format-side">
-    <h2 data-reveal>
-      <Words text={es ? "Da formato con la voz." : "Format with your voice."} />
-    </h2>
+    <h2>{t.title}</h2>
     <fieldset>
-      <legend class="sr">{es ? "Ejemplos" : "Examples"}</legend>
-      {parts.map(({ title, text }, i) => (
+      <legend class="sr">{t.legend}</legend>
+      {parts.map(({ title, text, start, length }, i) => (
         <label class="format-tab">
           <input
             type="radio"
             name="format"
             checked={i === 0}
-            data-seek={timeline[i].start}
+            data-seek={start}
           />
           <span class="format-title">{title}</span>
           <span class="format-text">
             <span>{text}</span>
           </span>
-          <i class="format-bar" style={`--time:${timeline[i].length}ms`} />
+          <i class="format-bar" style={`--time:${length}ms`} />
         </label>
       ))}
     </fieldset>
   </div>
   <div class="stage format-stage">
-    <Pause {es} />
+    <Pause {lang} />
     <div class="window" aria-hidden="true">
       <div class="dots">
         <i></i>
@@ -130,66 +69,61 @@ const shown = ({ pasted }: (typeof timeline)[number]) =>
       <div class="format-pages">
         <i
           class="caret format-empty"
-          data-at={join((t) => `${t.start}-${t.pasted}`)}
+          data-at={join((part) => `${part.start}-${part.pasted}`)}
           data-ghost
         ></i>
-        <div class="format-page">
-          <p class="rise" data-at={shown(list)}>
-            {es
-              ? "Para mañana necesito tres cosas:"
-              : "Three things for tomorrow:"}
-          </p>
-          <ol>
-            {(es
-              ? ["Revisar el contrato", "Llamar al gestor", "Enviar la factura"]
-              : [
-                  "Review the contract",
-                  "Call the accountant",
-                  "Send the invoice",
-                ]
-            ).map((item, i) => (
-              <li class="rise" style={`--i:${i + 1}`} data-at={shown(list)}>
-                {item}
-              </li>
-            ))}
-          </ol>
-        </div>
-        <div class="format-page">
-          <p class="rise" data-at={shown(paragraph)}>
-            {es ? "El presupuesto está aprobado." : "The budget is approved."}
-          </p>
-          <p class="format-break" data-at={shown(paragraph)}>
-            <span class="rise" style="--i:4" data-at={shown(paragraph)}>
-              {es ? "Empezamos el lunes." : "We start on Monday."}
-            </span>
-          </p>
-        </div>
-        <div class="format-page">
-          <p class="rise" data-at={shown(shortcut)}>
-            {es ? "Nos vemos en" : "Let’s meet at"}{" "}
-            <span class="grow format-address" data-at={shown(shortcut)}>
-              <span>
-                {es ? "Calle Mayor 12, 3.º B" : "12 Market Street, Suite 3"}
-              </span>
-            </span>
-            .
-          </p>
-        </div>
+        {parts.map(({ page, shown }) => (
+          <div class="format-page">
+            {page.kind === "list" && (
+              <>
+                <p class="rise" data-at={shown}>
+                  {page.intro}
+                </p>
+                <ol>
+                  {page.items.map((item, i) => (
+                    <li class="rise" style={`--i:${i + 1}`} data-at={shown}>
+                      {item}
+                    </li>
+                  ))}
+                </ol>
+              </>
+            )}
+            {page.kind === "paragraphs" && (
+              <>
+                <p class="rise" data-at={shown}>
+                  {page.first}
+                </p>
+                <p class="format-break" data-at={shown}>
+                  <span class="rise" style="--i:4" data-at={shown}>
+                    {page.second}
+                  </span>
+                </p>
+              </>
+            )}
+            {page.kind === "shortcut" && (
+              <p class="rise" data-at={shown}>
+                {page.before}{" "}
+                <span class="grow format-address" data-at={shown}>
+                  <span>{page.expansion}</span>
+                </span>
+                {page.after}
+              </p>
+            )}
+          </div>
+        ))}
       </div>
     </div>
     <Voice
-      show={join((t) => `${t.start}-${t.pasted}`)}
-      wait={join((t) => `${t.release}-${t.pasted}`)}
-      said={join((t) => `${t.start + 1}-${t.pasted}`)}
+      show={join((part) => `${part.start}-${part.pasted}`)}
+      wait={join((part) => `${part.release}-${part.pasted}`)}
+      said={join((part) => `${part.start + 1}-${part.pasted}`)}
     >
-      {parts.map(({ said }, part) =>
+      {parts.map(({ said, start, pasted }) =>
         said.map(([phrase, , command], i) => (
           <span
             class:list={["said-phrase", { command }]}
-            data-at={`${timeline[part].start + 1 + i}-${
-              i < said.length - 1
-                ? timeline[part].start + 2 + i
-                : timeline[part].pasted
+            data-at={`${start + 1 + i}-${
+              i < said.length - 1 ? start + 2 + i : pasted
             }`}
           >
             {phrase}

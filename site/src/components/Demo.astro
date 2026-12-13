@@ -2,20 +2,17 @@
 // The dictation at the top of the page: the key goes down, the words are
 // said one by one, and on the release the clean sentence lands in the window.
 // Pasting is atomic in the app, so the text arrives whole.
+import { copy, spoken, type Lang } from "../i18n";
 import Pause from "./Pause.astro";
 import Voice from "./Voice.astro";
 
 interface Props {
-  es: boolean;
+  lang: Lang;
 }
-const { es } = Astro.props;
-const spoken = es
-  ? "Eh, podemos vernos el martes, no, perdón, el miércoles a las diez y media."
-  : "Um, let’s meet on Tuesday, no, sorry, Wednesday at ten thirty.";
-const written = es
-  ? "Podemos vernos el miércoles a las 10:30."
-  : "Let’s meet on Wednesday at 10:30.";
-const words = spoken.split(" ");
+const { lang } = Astro.props;
+const t = copy[lang].demo;
+const words = spoken(t.spoken, lang);
+const [before, after] = t.hint;
 // The steps: the empty field, the key down, one per word, the wait after the
 // release, the pasted text and the field cleared again.
 const first = 2;
@@ -33,10 +30,9 @@ const steps = [
 
 <figure id="demo" class="demo" data-scene data-steps={steps.join(",")}>
   <figcaption class="sr">
-    {es ? "Ejemplo de dictado. Dices" : "Dictation example. You say"} «{spoken}»{" "}
-    {es ? "Cotorra escribe" : "Cotorra writes"} «{written}»
+    {t.caption.replace("{spoken}", t.spoken).replace("{written}", t.written)}
   </figcaption>
-  <Pause {es} />
+  <Pause {lang} />
   <div class="window" aria-hidden="true">
     <div class="dots">
       <i></i>
@@ -46,11 +42,12 @@ const steps = [
     <p class="demo-text">
       <span class="demo-hint" data-at={`0-${pasted}`} data-ghost>
         <i class="caret"></i>
-        {es ? "Mantén" : "Hold"} <kbd data-at={`1-${release}`}>fn</kbd>{" "}
-        {es ? "y habla" : "and speak"}
+        {before && before + " "}
+        <kbd data-at={`1-${release}`}>fn</kbd>
+        {after && " " + after}
       </span>
       <span class="demo-result" data-at={`${pasted}-${pasted + 1}`} data-result>
-        {written}
+        {t.written}
         <i class="caret"></i>
       </span>
     </p>
@@ -62,7 +59,7 @@ const steps = [
   >
     {words.map((word, i) => (
       <span class="grow" data-at={`${first + i}-${pasted + 1}`}>
-        <span>{i < words.length - 1 ? word + " " : word}</span>
+        <span>{word}</span>
       </span>
     ))}
   </Voice>

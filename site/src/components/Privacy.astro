@@ -1,0 +1,35 @@
+---
+// The privacy page, from a language's copy. Its paragraphs and list items are
+// HTML (they carry code paths, emphasis and one link).
+import { copy, rich, type Lang } from "../i18n";
+import Layout from "./Layout.astro";
+
+interface Props {
+  lang: Lang;
+}
+const { lang } = Astro.props;
+const t = copy[lang].privacy;
+---
+
+<Layout {lang} page="privacy">
+  <article class="wrap prose">
+    <h1>{t.heading}</h1>
+    <p class="lede">{t.lede}</p>
+    {t.sections.map(({ h, blocks }) => (
+      <>
+        <h2>{h}</h2>
+        {blocks.map((block) =>
+          "p" in block ? (
+            <p set:html={rich(block.p, lang)} />
+          ) : (
+            <ul>
+              {block.ul.map((item) => (
+                <li set:html={rich(item, lang)} />
+              ))}
+            </ul>
+          ),
+        )}
+      </>
+    ))}
+  </article>
+</Layout>

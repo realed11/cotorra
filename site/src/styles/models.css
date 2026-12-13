@@ -43,6 +43,10 @@
   color: white;
   background: #0a503e;
 }
+.models-flow[data-slots="1"] {
+  grid-template-columns: auto 1fr minmax(0, 17.5rem) 1fr auto;
+  max-width: 44rem;
+}
 .models-link {
   height: 4px;
   margin-inline: 0.6rem;
@@ -54,7 +58,7 @@
 }
 @keyframes flow {
   to {
-    background-position-x: 11px;
+    background-position-x: calc(var(--dir) * 11px);
   }
 }
 .models fieldset {
@@ -73,7 +77,8 @@
 .models label {
   position: relative;
   display: block;
-  padding: 0.8rem 1rem 0.8rem 2.6rem;
+  padding-block: 0.8rem;
+  padding-inline: 2.6rem 1rem;
   border-radius: 1rem;
   box-shadow: inset 0 0 0 1px #0c302a1f;
   cursor: pointer;
@@ -94,7 +99,7 @@
   appearance: none;
   position: absolute;
   top: 0.95rem;
-  left: 0.95rem;
+  inset-inline-start: 0.95rem;
   width: 1.1rem;
   height: 1.1rem;
   margin: 0;
@@ -137,10 +142,12 @@
   opacity: 1;
 }
 @media (max-width: 61rem) {
-  .models-flow {
+  .models-flow,
+  .models-flow[data-slots="1"] {
     grid-template-columns: minmax(0, 24rem);
     justify-content: center;
     justify-items: center;
+    max-width: none;
   }
   .models fieldset {
     width: 100%;

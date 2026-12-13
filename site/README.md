@@ -1,7 +1,8 @@
 # Cotorra website
 
-Astro generates a static site in `dist/`. The English pages are at `/` and
-`/privacy/`. The Spanish pages are at `/es/` and `/es/privacidad/`.
+Astro generates a static site in `dist/`, in seven languages: English at `/`
+and `/privacy/`, Spanish at `/es/` and `/es/privacidad/`, and French,
+Portuguese, Chinese, Hindi and Arabic at `/<code>/` and `/<code>/privacy/`.
 
 Run these commands from `site/` with Bun and Node 22.23.4 or newer.
 
@@ -10,8 +11,37 @@ bun install --frozen-lockfile
 bun run dev
 ```
 
-To check a change, run `bun run check` and `bun run build`. Use
+To check a change, run `bun run check`, `bun run test` and `bun run build`. Use
 `bun run preview` to inspect the generated site.
+
+## Languages
+
+Each language is one file in `src/i18n/`, typed by `Copy` in `copy.ts`. To add
+one, write its file, add its code to `langs` in `copy.ts` and to `copy` and
+`tag` in `index.ts`, and name the countries that read it in `negotiate.ts`.
+
+- **A page shows only what the app does in its language.** The scenes are
+  optional in `Copy`: Chinese has no cleanup examples because the cleanup does
+  not run on Chinese text, and only English and Spanish show the spoken
+  commands. Before an example sentence goes in, run it through the app (a debug
+  build's `cotorra --clean-text FILE --json`, with the page's vocabulary or
+  names) and write what it pasted. The tone samples are the exception: they
+  follow the examples on the app's own Tone page, which the cleanup model does
+  not always reproduce to the letter.
+- **The model lines name what setup recommends** for that language
+  (`catalog.recommend` in `@handy-computer/models`), and a language whose best
+  model errs on more than one word in five gets no page: Bengali was written
+  and dropped for that reason.
+- **There is no language picker.** `middleware.ts` serves `/` in the visitor's
+  language: the first language of `Accept-Language` the site has, then the
+  country of the request, then English (`src/i18n/negotiate.ts`, with its
+  tests). The address stays `/`, and a page asked for by its own address
+  (`/fr/`) is never changed. The middleware runs on Vercel only: `bun run dev`
+  and `bun run preview` always show English at `/`.
+- Arabic is right to left: use logical properties (`inset-inline-start`,
+  `padding-inline`) and multiply a horizontal offset by `var(--dir)`.
+- Inter draws Latin only. Chinese, Hindi and Arabic use the system's fonts,
+  with no letter-spacing and more room between lines (`base.css`).
 
 ## Animated scenes
 
@@ -40,8 +70,9 @@ changes, update `astro.config.mjs`, `public/robots.txt` and both project READMEs
 The canonical URLs and sitemap use the Astro site setting.
 
 - GitHub and the build guide are the current installation paths. Once a signed,
-  notarised DMG is public, link it from `src/components/Home.astro` and update
-  the two READMEs. Verify the download from both language versions.
+  notarised DMG and the Homebrew tap are public, set `released` in
+  `src/links.ts`: it shows the install section, its link in the header and the
+  download buttons. Update the two READMEs then.
 - The model sizes come from `src-tauri/src/catalog/catalog.json` and
   `src-tauri/src/cleanup/models.rs` in the app.
 - Vercel Web Analytics is included only when the build environment has

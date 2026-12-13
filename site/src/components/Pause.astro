@@ -2,21 +2,16 @@
 // The button that stops and resumes a scene. It stays hidden until the
 // script that plays the scenes shows it.
 import { PauseIcon, PlayIcon } from "@hugeicons/core-free-icons";
+import { copy, type Lang } from "../i18n";
 import Icon from "./Icon.astro";
 
 interface Props {
-  es: boolean;
+  lang: Lang;
 }
-const { es } = Astro.props;
+const { pause, play } = copy[Astro.props.lang].scene;
 ---
 
-<button
-  type="button"
-  class="pp"
-  data-pause={es ? "Pausar la animación" : "Pause animation"}
-  data-play={es ? "Reproducir la animación" : "Play animation"}
-  hidden
->
+<button type="button" class="pp" data-pause={pause} data-play={play} hidden>
   <Icon icon={PauseIcon} size={15} />
   <Icon icon={PlayIcon} size={15} />
 </button>

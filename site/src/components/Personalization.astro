@@ -1,7 +1,7 @@
 ---
-// "Your words, your writing style": four small scenes, one per way the
-// dictation adapts to its user. Each shows the feature happening and says it
-// in a title and a line.
+// "Your words, your writing style": a small scene per way the dictation
+// adapts to its user. Each shows the feature happening and says it in a title
+// and a line. A language only has the scenes the app plays out in it.
 import {
   ArrowRight01Icon,
   Briefcase01Icon,
@@ -9,203 +9,149 @@ import {
   Mail01Icon,
   Tick02Icon,
 } from "@hugeicons/core-free-icons";
+import { copy, type Lang } from "../i18n";
 import Icon from "./Icon.astro";
 import Pause from "./Pause.astro";
-import Words from "./Words.astro";
 import "../styles/personal.css";
 
 interface Props {
-  es: boolean;
+  lang: Lang;
 }
-const { es } = Astro.props;
-// A name the speech model writes the common way and its owner writes another.
-const learned = es
-  ? { before: "Llama a", wrong: "Echeverría", right: "Etxeberria" }
-  : { before: "Message", wrong: "Shivon", right: "Siobhan" };
-const onScreen = es
-  ? { name: "Ainhoa", surname: "Ruiz", before: "Gracias," }
-  : { name: "Katherine", surname: "Ross", before: "Thanks," };
-const examples = [
-  {
-    app: "Mail",
-    icon: Mail01Icon,
-    category: es ? "Correo" : "Email",
-    tone: "Formal",
-    text: es
-      ? "Gracias, Marta. Nos vemos mañana."
-      : "Thanks, Marta. See you tomorrow.",
-  },
-  {
-    app: "Slack",
-    icon: Briefcase01Icon,
-    category: es ? "Mensajes de trabajo" : "Work chat",
-    tone: es ? "Cercano" : "Casual",
-    text: es
-      ? "Gracias Marta, nos vemos mañana"
-      : "Thanks Marta, see you tomorrow",
-  },
-  {
-    app: "WhatsApp",
-    icon: BubbleChatIcon,
-    category: es ? "Mensajes personales" : "Personal chat",
-    tone: es ? "Muy informal" : "Very casual",
-    text: es
-      ? "gracias marta nos vemos mañana"
-      : "thanks marta see you tomorrow",
-  },
+const { lang } = Astro.props;
+const t = copy[lang].personal!;
+const { learn, fix, screen, tone } = t;
+const cards = [learn, fix, screen].filter(Boolean).length;
+// The app each tone is shown in. The names are the apps' own.
+const apps = [
+  { app: "Mail", icon: Mail01Icon },
+  { app: "Slack", icon: Briefcase01Icon },
+  { app: "WhatsApp", icon: BubbleChatIcon },
 ];
 ---
 
 <section id="personal" class="wrap personal">
-  <h2 data-reveal>
-    <Words
-      text={
-        es
-          ? "Tus palabras. Tu forma de escribir."
-          : "Your words. Your writing style."
-      }
-    />
-  </h2>
-  <div class="pz-grid">
-    <article class="r" data-reveal>
-      <div class="stage" data-scene data-steps="1000,850,1200,3200,500">
-        <div class="pz-scene" aria-hidden="true">
-          <p class="pz-line rise" data-at="0-4">
-            {learned.before}{" "}
-            <span class="grow" data-at="0-2" data-ghost>
-              <mark data-at="1-2">{learned.wrong}</mark>
-            </span>
-            <span class="grow" data-at="2-5">
-              <span>{learned.right}</span>
-            </span>
-            <i class="caret"></i>
-          </p>
-          <p class="pz-notice" data-at="3-4">
-            <Icon icon={Tick02Icon} size={16} />
-            {es ? "Añadido al vocabulario:" : "Added to your vocabulary:"}
-            <b>{learned.right}</b>
-          </p>
-        </div>
-        <Pause {es} />
-      </div>
-      <h3>{es ? "Aprende tus palabras" : "Learns your words"}</h3>
-      <p>
-        {es
-          ? "Añade tus nombres y términos. Si corriges uno tras dictarlo, lo aprende."
-          : "Add your names and terms. Fix one after dictating and Cotorra learns it."}
-      </p>
-    </article>
-    <article class="r" style="--i:1" data-reveal>
-      <div class="stage" data-scene data-steps="800,1200,1000,3200,500">
-        <div class="pz-scene" aria-hidden="true">
-          <p class="pz-rule pop" data-at="0-4">
-            <s>Brisa Lab</s>
-            <Icon icon={ArrowRight01Icon} size={16} />
-            <ins>BrisaLab</ins>
-          </p>
-          <p class="pz-line rise" data-at="1-4">
-            {es ? "Lanzamos" : "We launch"}{" "}
-            <span class="grow" data-at="1-3" data-ghost>
-              <u data-at="2-3">Brisa Lab</u>
-            </span>
-            <span class="grow pz-fixed" data-at="3-5">
-              <span>BrisaLab</span>
-            </span>{" "}
-            {es ? "hoy" : "today"}
-          </p>
-        </div>
-        <Pause {es} />
-      </div>
-      <h3>{es ? "Corrige una vez" : "Fix it once"}</h3>
-      <p>
-        {es
-          ? "Guarda una corrección y se aplica en cada dictado."
-          : "Save a correction and it applies to every dictation."}
-      </p>
-    </article>
-    <article class="r" style="--i:2" data-reveal>
-      <div class="stage" data-scene data-steps="1000,1100,3400,500">
-        <div class="pz-scene" aria-hidden="true">
-          <div class="window pz-chat rise" data-at="0-3">
-            <p class="pz-contact">
-              <i>{onScreen.name[0]}</i>
-              <b>
-                <mark data-at="1-3">{onScreen.name}</mark> {onScreen.surname}
-              </b>
-            </p>
-            <p class="pz-field">
-              <span class="pz-typed" data-at="2-4">
-                {onScreen.before} <em>{onScreen.name}</em>
+  <h2>{t.title}</h2>
+  <div class="pz-grid" data-cards={cards}>
+    {learn && (
+      <article>
+        <div class="stage" data-scene data-steps="1000,850,1200,3200,500">
+          <div class="pz-scene" aria-hidden="true">
+            <p class="pz-line rise" data-at="0-4">
+              {learn.before && learn.before + " "}
+              <span class="grow" data-at="0-2" data-ghost>
+                <mark data-at="1-2">{learn.wrong}</mark>
               </span>
-              <i class="caret"></i>
+              <span class="grow" data-at="2-5">
+                <span>{learn.right}</span>
+              </span>
+              <i class="caret" />
+              {learn.after && " " + learn.after}
+            </p>
+            <p class="pz-notice" data-at="3-4">
+              <Icon icon={Tick02Icon} size={16} />
+              {learn.notice}
+              <b>{learn.right}</b>
             </p>
           </div>
+          <Pause {lang} />
         </div>
-        <Pause {es} />
-      </div>
-      <h3>
-        {es ? "Lee los nombres en pantalla" : "Reads the names on screen"}
-      </h3>
-      <p>
-        {es
-          ? "¿Ainoa o Ainhoa? Lo escribe como aparece en tu app, sin capturas de pantalla."
-          : "Catherine or Katherine? It spells a name the way your app shows it, with no screenshots."}
-      </p>
-    </article>
-    <article
-      class="pz-tone r"
-      data-reveal
-      data-scene
-      data-hold
-      data-steps="3200,3200,3200"
-    >
-      <div class="pz-tone-copy">
-        <h3>
-          {es ? "Un dictado, tres tonos." : "One dictation, three tones."}
-        </h3>
-        <p>
-          {es
-            ? "Mayúsculas y puntuación a la medida de cada app. Tus palabras no cambian."
-            : "Capitals and punctuation to suit each app. Your words stay the same."}
-        </p>
-        <fieldset>
-          <legend class="sr">
-            {es ? "Cambia de app para comparar" : "Switch apps to compare"}
-          </legend>
-          <div class="pz-choices">
-            {examples.map(({ app, icon }, i) => (
-              <label>
-                <input
-                  type="radio"
-                  name="tone-preview"
-                  value={app}
-                  checked={i === 0}
-                  data-seek={i}
-                  aria-describedby={`sample-${app}`}
-                />
-                <span>
-                  <Icon icon={icon} size={17} />
-                  {app}
-                </span>
-              </label>
-            ))}
-            <i class="pz-thumb"></i>
-          </div>
-        </fieldset>
-      </div>
-      <div class="pz-samples">
-        {examples.map(({ app, category, tone, text }) => (
-          <div class="sample" id={`sample-${app}`}>
-            <p>
-              {category} · {tone}
+        <h3>{learn.title}</h3>
+        <p>{learn.text}</p>
+      </article>
+    )}
+    {fix && (
+      <article>
+        <div class="stage" data-scene data-steps="800,1200,1000,3200,500">
+          <div class="pz-scene" aria-hidden="true">
+            <p class="pz-rule pop" data-at="0-4">
+              <s>{fix.from}</s>
+              <Icon icon={ArrowRight01Icon} size={16} />
+              <ins>{fix.to}</ins>
             </p>
-            <blockquote>
-              <Words {text} />
-            </blockquote>
+            <p class="pz-line rise" data-at="1-4">
+              {fix.before && fix.before + " "}
+              <span class="grow" data-at="1-3" data-ghost>
+                <u data-at="2-3">{fix.from}</u>
+              </span>
+              <span class="grow pz-fixed" data-at="3-5">
+                <span>{fix.to}</span>
+              </span>
+              {fix.after && " " + fix.after}
+            </p>
           </div>
-        ))}
-      </div>
-      <Pause {es} />
-    </article>
+          <Pause {lang} />
+        </div>
+        <h3>{fix.title}</h3>
+        <p>{fix.text}</p>
+      </article>
+    )}
+    {screen && (
+      <article>
+        <div class="stage" data-scene data-steps="1000,1100,3400,500">
+          <div class="pz-scene" aria-hidden="true">
+            <div class="window pz-chat rise" data-at="0-3">
+              <p class="pz-contact">
+                <i>{screen.name[0]}</i>
+                <b>
+                  <mark data-at="1-3">{screen.name}</mark> {screen.surname}
+                </b>
+              </p>
+              <p class="pz-field">
+                <span class="pz-typed" data-at="2-4">
+                  {screen.before && screen.before + " "}
+                  <em>{screen.name}</em>
+                  {screen.after && " " + screen.after}
+                </span>
+                <i class="caret" />
+              </p>
+            </div>
+          </div>
+          <Pause {lang} />
+        </div>
+        <h3>{screen.title}</h3>
+        <p>{screen.text}</p>
+      </article>
+    )}
+    {tone && (
+      <article class="pz-tone" data-scene data-hold data-steps="3200,3200,3200">
+        <div class="pz-tone-copy">
+          <h3>{tone.title}</h3>
+          <p>{tone.text}</p>
+          <fieldset>
+            <legend class="sr">{tone.legend}</legend>
+            <div class="pz-choices">
+              {apps.map(({ app, icon }, i) => (
+                <label>
+                  <input
+                    type="radio"
+                    name="tone-preview"
+                    value={app}
+                    checked={i === 0}
+                    data-seek={i}
+                    aria-describedby={`sample-${app}`}
+                  />
+                  <span>
+                    <Icon icon={icon} size={17} />
+                    {app}
+                  </span>
+                </label>
+              ))}
+              <i class="pz-thumb" />
+            </div>
+          </fieldset>
+        </div>
+        <div class="pz-samples">
+          {tone.samples.map(({ category, tone, text }, i) => (
+            <div class="sample" id={`sample-${apps[i].app}`}>
+              <p>
+                {category} · {tone}
+              </p>
+              <blockquote>{text}</blockquote>
+            </div>
+          ))}
+        </div>
+        <Pause {lang} />
+      </article>
+    )}
   </div>
 </section>

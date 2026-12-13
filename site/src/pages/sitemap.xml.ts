@@ -1,7 +1,8 @@
 import type { APIRoute } from "astro";
+import { home, langs, privacy } from "../i18n";
 
 export const GET: APIRoute = ({ site }) => {
-  const paths = ["/", "/es/", "/privacy/", "/es/privacidad/"];
+  const paths = [home, privacy].flatMap((path) => langs.map(path));
   return new Response(
     `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">

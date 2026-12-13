@@ -1,0 +1,137 @@
+/* "Install Cotorra": the ways to get it, one row each between hairlines. */
+.install {
+  max-width: 69rem;
+  padding-block: clamp(4rem, 8vw, 8rem) 0;
+}
+.install-head p {
+  margin-top: 1rem;
+  color: var(--body);
+  letter-spacing: -0.015em;
+}
+.install-ways {
+  list-style: none;
+  padding: 0;
+  margin-top: clamp(1.75rem, 3vw, 2.75rem);
+  border-top: 1px solid var(--line);
+}
+.install-ways li {
+  display: grid;
+  grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr);
+  align-items: center;
+  gap: 1rem clamp(1.5rem, 5vw, 5rem);
+  padding-block: 1.5rem;
+  border-bottom: 1px solid var(--line);
+}
+.install-ways h3 {
+  line-height: 1.2;
+}
+.install-ways p {
+  margin-top: 0.3rem;
+  color: var(--body);
+  letter-spacing: -0.015em;
+}
+.install-ways li > :last-child {
+  justify-self: end;
+}
+/* The command: a line to copy whole, in the page's only fixed-width type. */
+.install-line {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  width: 100%;
+  padding: 0.45rem 0.45rem 0.45rem 1.1rem;
+  border-radius: 0.9rem;
+  background: #f4f8f5;
+  box-shadow: inset 0 0 0 1px #0c302a1f;
+}
+[dir="rtl"] .install-line {
+  flex-direction: row-reverse;
+  padding: 0.45rem 1.1rem 0.45rem 0.45rem;
+}
+.install-line code {
+  flex: 1;
+  min-width: 0;
+  overflow-x: auto;
+  padding-block: 0.45rem;
+  font:
+    500 0.9rem/1.4 ui-monospace,
+    "SF Mono",
+    Menlo,
+    monospace;
+  letter-spacing: 0;
+  text-align: left;
+  white-space: nowrap;
+  scrollbar-width: none;
+}
+.install-copy,
+.install-get {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex: none;
+  height: 2.5rem;
+  padding-inline: 0.8rem 0.95rem;
+  border-radius: 2rem;
+  font-size: 0.88rem;
+  font-weight: 550;
+  letter-spacing: -0.02em;
+  transition:
+    background-color 160ms ease,
+    color 160ms ease;
+}
+.install-copy {
+  background: white;
+  box-shadow: inset 0 0 0 1px #0c302a26;
+}
+.install-copy:hover {
+  background: #e9f3ed;
+}
+.install-copy.done {
+  color: var(--green);
+}
+.install-copy.done svg:first-child,
+.install-copy:not(.done) svg:nth-child(2) {
+  display: none;
+}
+.install-get {
+  height: 2.9rem;
+  padding-inline: 1.1rem 1.3rem;
+  color: white;
+  background: #0a503e;
+  box-shadow:
+    inset 0 1px 2px #ffffff57,
+    0 3px 6px #16443520;
+  font-size: 0.95rem;
+  text-decoration: none;
+}
+.install-get:hover {
+  color: white;
+  background: #093d32;
+}
+.install-more {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  color: var(--green);
+  font-weight: 550;
+}
+.install-first {
+  max-width: 44rem;
+  margin-top: 1.5rem;
+  color: var(--muted);
+  font-size: 0.92rem;
+  line-height: 1.6;
+}
+@media (max-width: 53rem) {
+  .install-ways li {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .install-ways li > :last-child {
+    justify-self: start;
+  }
+  /* On a phone the command is read, not typed: show all of it. */
+  .install-line code {
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
+}
