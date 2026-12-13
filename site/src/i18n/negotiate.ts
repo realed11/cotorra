@@ -5,8 +5,10 @@
 // of them the site has wins; a language without a page of its own takes the
 // one its readers follow best (Catalan reads Spanish). Only when none of them
 // is ours, English included, does the country of the request decide, and
-// English is what is left. A page asked for by its own address (`/fr/`) is
-// never negotiated.
+// English is what is left. A request that names no language at all is a
+// crawler or a link preview, not a reader: it gets English wherever its
+// server is, so a shared link looks the same to everyone. A page asked for by
+// its own address (`/fr/`) is never negotiated.
 
 // Vercel compiles this file with the middleware under Node's module
 // resolution, which wants the extension written out.
@@ -58,7 +60,9 @@ export function pick(
   acceptLanguage: string | null | undefined,
   country?: string | null,
 ): Lang {
-  for (const name of wanted(acceptLanguage ?? "")) {
+  const names = wanted(acceptLanguage ?? "");
+  if (!names.length) return "en";
+  for (const name of names) {
     const lang = ours(name) ?? ours(name.split("-")[0]);
     if (lang) return lang;
   }

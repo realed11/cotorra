@@ -47,11 +47,17 @@ test("an English reader gets English wherever they are", () => {
 test("the country decides only when no language is ours", () => {
   expect(pick("de-DE,de;q=0.9", "ES")).toBe("es");
   expect(pick("de-DE,de;q=0.9", "DE")).toBe("en");
-  expect(pick(null, "mx")).toBe("es");
-  expect(pick("*", "BR")).toBe("pt");
+  expect(pick("de", "mx")).toBe("es");
+  expect(pick("ja-JP,ja;q=0.9", "BR")).toBe("pt");
   expect(pick("ta-IN", "IN")).toBe("en");
   expect(pick("bn-BD", "BD")).toBe("en");
-  expect(pick("", "CN")).toBe("zh");
+  expect(pick("ko", "CN")).toBe("zh");
+});
+
+test("a request that names no language is not a reader: English", () => {
+  expect(pick(null, "FR")).toBe("en");
+  expect(pick("", "CN")).toBe("en");
+  expect(pick("*", "BR")).toBe("en");
 });
 
 test("nothing to go by is English", () => {

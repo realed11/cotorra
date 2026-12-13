@@ -35,9 +35,13 @@ one, write its file, add its code to `langs` in `copy.ts` and to `copy` and
 - **There is no language picker.** `middleware.ts` serves `/` in the visitor's
   language: the first language of `Accept-Language` the site has, then the
   country of the request, then English (`src/i18n/negotiate.ts`, with its
-  tests). The address stays `/`, and a page asked for by its own address
+  tests). A request that names no language is a crawler or a link preview and
+  gets English. The address stays `/`, and a page asked for by its own address
   (`/fr/`) is never changed. The middleware runs on Vercel only: `bun run dev`
-  and `bun run preview` always show English at `/`.
+  and `bun run preview` always show English at `/`. A preview deployment sits
+  behind Vercel's login, so check the negotiation on production with
+  `curl -H "Accept-Language: fr" -D - -o /dev/null https://cotorra-mac.vercel.app/`
+  and read `content-language`.
 - Arabic is right to left: use logical properties (`inset-inline-start`,
   `padding-inline`) and multiply a horizontal offset by `var(--dir)`.
 - Inter draws Latin only. Chinese, Hindi and Arabic use the system's fonts,
