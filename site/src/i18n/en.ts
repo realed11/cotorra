@@ -231,7 +231,6 @@ const en: Copy = {
   },
   closing: {
     line: "Free and open source, for Apple Silicon Macs.",
-    soon: 'While we prepare the installer, <a href="{build}">build it from source</a>.',
   },
   footer: {
     by: "Made by",

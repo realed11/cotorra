@@ -238,7 +238,6 @@ const es: Copy = {
   },
   closing: {
     line: "Gratis y de código abierto, para Mac con Apple Silicon.",
-    soon: 'Mientras preparamos el instalador, <a href="{build}">compílala desde el código</a>.',
   },
   footer: {
     by: "Hecha por",

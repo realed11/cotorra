@@ -8,7 +8,7 @@
 </p>
 <p align="center">
   <a href="https://cotorra-mac.vercel.app/es/">Web</a> ·
-  <a href="#compilar">Compilar</a> ·
+  <a href="#instalar">Instalar</a> ·
   <a href="https://cotorra-mac.vercel.app/es/privacidad/">Privacidad</a> ·
   <a href="README.md">English</a>
 </p>
@@ -19,7 +19,19 @@ Mantén pulsada <kbd>Fn</kbd> y habla en la app que estés usando. Puedes cambia
   <a href="https://cotorra-mac.vercel.app/es/#demo"><img width="720" src="docs/demo-es.gif" alt="Dictado simulado. La persona cambia el martes por el miércoles y Cotorra escribe «Podemos vernos el miércoles a las 10:30»."></a>
 </p>
 
-**Ya puedes compilar Cotorra** en un Mac con Apple Silicon (M1 o posterior) y macOS 14 o posterior. Estamos preparando el instalador firmado. Publicaremos las [versiones descargables en GitHub](https://github.com/realed11/cotorra/releases).
+## Instalar
+
+Gratis, para Mac con Apple Silicon (M1 o posterior) y macOS 14 o posterior. Con [Homebrew](https://brew.sh/):
+
+```sh
+brew install --cask realed11/cotorra/cotorra
+```
+
+O descarga la [imagen de disco](https://github.com/realed11/cotorra/releases/latest/download/Cotorra.dmg), ábrela y arrastra Cotorra a Aplicaciones. La app está firmada y notarizada por Apple, y ella misma avisa cuando hay una versión nueva. También puedes [compilarla tú](#compilar).
+
+1. Elige tus idiomas y concede los permisos de Micrófono y Accesibilidad para que Cotorra pueda escucharte y escribir.
+2. Descarga los modelos. Los habituales ocupan unos 1,4 GB en los Mac con menos de 16 GB de memoria y 3,9 GB en los demás. El tamaño puede variar según los idiomas elegidos.
+3. Abre una nota, mantén pulsada <kbd>Fn</kbd>, habla y suelta la tecla. Para dictar sin manos, pulsa <kbd>Fn</kbd> dos veces y vuelve a pulsarla para terminar. Con <kbd>Esc</kbd> cancelas el dictado.
 
 ## Prueba a dictar
 
@@ -48,11 +60,7 @@ scripts/build-llama-server.sh
 bun run tauri dev
 ```
 
-El script compila el servidor local de limpieza. Ejecútalo la primera vez y cuando cambie la versión de llama.cpp fijada en el script. Para volver a abrir la app en desarrollo basta con `bun run tauri dev`.
-
-1. Elige tus idiomas y concede los permisos de Micrófono y Accesibilidad para que Cotorra pueda escucharte y escribir.
-2. Descarga los modelos. Los habituales ocupan unos 1,4 GB en los Mac con menos de 16 GB de memoria y 3,9 GB en los demás. El tamaño puede variar según los idiomas elegidos.
-3. Abre una nota, mantén pulsada <kbd>Fn</kbd>, habla y suelta la tecla. Para dictar sin manos, pulsa <kbd>Fn</kbd> dos veces y vuelve a pulsarla para terminar. Con <kbd>Esc</kbd> cancelas el dictado.
+El script compila el servidor local de limpieza. Ejecútalo la primera vez y cuando cambie la versión de llama.cpp fijada en el script. Para volver a abrir la app en desarrollo basta con `bun run tauri dev`. La primera vez es igual que tras [instalarla](#instalar).
 
 ## Privacidad
 

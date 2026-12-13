@@ -9,7 +9,7 @@ import {
   WifiOff01Icon,
 } from "@hugeicons/core-free-icons";
 import { copy, privacy, rich, type Lang } from "../i18n";
-import { dmg, released, repo } from "../links";
+import { dmg, repo } from "../links";
 import Demo from "./Demo.astro";
 import Format from "./Format.astro";
 import Icon from "./Icon.astro";
@@ -64,13 +64,11 @@ const summary = `/summary-${lang === "es" ? "es" : "en"}.png`;
         <span>{t.hero.lead[1]}</span>
       </p>
       <div class="actions">
-        {released && (
-          <a class="primary" href={dmg}>
-            <Icon icon={Download01Icon} size={21} />
-            {t.actions.download}
-          </a>
-        )}
-        <a class:list={{ primary: !released }} href={repo}>
+        <a class="primary" href={dmg}>
+          <Icon icon={Download01Icon} size={21} />
+          {t.actions.download}
+        </a>
+        <a href={repo}>
           <Icon icon={GithubIcon} size={21} />
           {t.actions.github}
         </a>
@@ -113,7 +111,7 @@ const summary = `/summary-${lang === "es" ? "es" : "en"}.png`;
     </div>
     <Models {lang} />
   </section>
-  {released && <Install {lang} />}
+  <Install {lang} />
   <section id="faq" class="wrap split faq">
     <div>
       <h2>{t.faq.title}</h2>
@@ -136,20 +134,15 @@ const summary = `/summary-${lang === "es" ? "es" : "en"}.png`;
       </h2>
       <p class="cta-line">{t.closing.line}</p>
       <div class="actions">
-        {released && (
-          <a class="primary" href={dmg}>
-            <Icon icon={Download01Icon} size={21} />
-            {t.actions.download}
-          </a>
-        )}
-        <a class:list={{ primary: !released }} href={repo}>
+        <a class="primary" href={dmg}>
+          <Icon icon={Download01Icon} size={21} />
+          {t.actions.download}
+        </a>
+        <a href={repo}>
           <Icon icon={GithubIcon} size={21} />
           {t.actions.github}
         </a>
       </div>
-      {!released && (
-        <p class="cta-note" set:html={rich(t.closing.soon, lang)} />
-      )}
     </div>
   </section>
 </Layout>

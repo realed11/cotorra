@@ -153,8 +153,6 @@ export interface Copy {
   };
   closing: {
     line: string;
-    /** HTML shown until there is an installer; `{build}` is a link. */
-    soon: string;
   };
   footer: {
     by: string;

@@ -8,7 +8,7 @@
 </p>
 <p align="center">
   <a href="https://cotorra-mac.vercel.app/">Website</a> ·
-  <a href="#build">Build from source</a> ·
+  <a href="#install">Install</a> ·
   <a href="https://cotorra-mac.vercel.app/privacy/">Privacy</a> ·
   <a href="README.es.md">Español</a>
 </p>
@@ -19,7 +19,19 @@ Hold <kbd>Fn</kbd> and speak in the app you’re using. Change your mind halfway
   <a href="https://cotorra-mac.vercel.app/#demo"><img width="720" src="docs/demo-en.gif" alt="Simulated dictation. The speaker changes Tuesday to Wednesday. Cotorra inserts “Let’s meet on Wednesday at 10:30.”"></a>
 </p>
 
-**Available from source** for Apple Silicon Macs (M1 or later) running macOS 14 or newer. The signed installer is still in development. Follow [releases](https://github.com/realed11/cotorra/releases) for updates.
+## Install
+
+Free, for Apple Silicon Macs (M1 or later) running macOS 14 or newer. With [Homebrew](https://brew.sh/):
+
+```sh
+brew install --cask realed11/cotorra/cotorra
+```
+
+Or download the [disk image](https://github.com/realed11/cotorra/releases/latest/download/Cotorra.dmg), open it and drag Cotorra to Applications. The app is signed and notarised by Apple and checks for new versions itself. You can also [build it from source](#build).
+
+1. Choose your languages and grant Microphone and Accessibility access so Cotorra can hear you and insert text.
+2. Download the models. The default pair takes about 1.4 GB on Macs with less than 16 GB of memory and 3.9 GB on larger Macs. Your language choices can change the download.
+3. Open a note, hold <kbd>Fn</kbd>, speak and release. Double-tap <kbd>Fn</kbd> to dictate hands-free and tap again to finish. Press <kbd>Esc</kbd> to cancel.
 
 ## Try it in your own words
 
@@ -48,11 +60,7 @@ scripts/build-llama-server.sh
 bun run tauri dev
 ```
 
-The script builds the local cleanup server. Run it once and again when the pinned version of llama.cpp changes. For subsequent development sessions, use `bun run tauri dev`.
-
-1. Choose your languages and grant Microphone and Accessibility access so Cotorra can hear you and insert text.
-2. Download the models. The default pair takes about 1.4 GB on Macs with less than 16 GB of memory and 3.9 GB on larger Macs. Your language choices can change the download.
-3. Open a note, hold <kbd>Fn</kbd>, speak and release. Double-tap <kbd>Fn</kbd> to dictate hands-free and tap again to finish. Press <kbd>Esc</kbd> to cancel.
+The script builds the local cleanup server. Run it once and again when the pinned version of llama.cpp changes. For subsequent development sessions, use `bun run tauri dev`. The first run is the same as after [installing](#install).
 
 ## Privacy
 

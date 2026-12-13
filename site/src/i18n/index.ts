@@ -1,4 +1,4 @@
-import { analytics, buildGuide, handy, license } from "../links";
+import { analytics, handy, license } from "../links";
 import ar from "./ar";
 import { privacy, type Copy, type Lang } from "./copy";
 import en from "./en";
@@ -29,7 +29,6 @@ export function rich(html: string, lang: Lang) {
     analytics,
     handy,
     license,
-    build: buildGuide(lang),
     privacy: privacy(lang),
   };
   return html.replace(/\{(\w+)\}/g, (whole, key) => links[key] ?? whole);

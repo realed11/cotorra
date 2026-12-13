@@ -117,7 +117,6 @@ const zh: Copy = {
   },
   closing: {
     line: "免费、开源，适用于搭载 Apple Silicon 的 Mac。",
-    soon: '安装包还在准备中，你可以先<a href="{build}">从源码构建</a>。',
   },
   footer: {
     by: "作者",

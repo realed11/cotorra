@@ -227,7 +227,6 @@ const fr: Copy = {
   },
   closing: {
     line: "Gratuit et open source, pour les Mac Apple Silicon.",
-    soon: 'Pendant que nous préparons l’installateur, <a href="{build}">compilez Cotorra depuis le code source</a>.',
   },
   footer: {
     by: "Créé par",

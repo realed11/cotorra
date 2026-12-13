@@ -5,7 +5,7 @@ import "../styles/base.css";
 import Analytics from "@vercel/analytics/astro";
 import { GithubIcon } from "@hugeicons/core-free-icons";
 import { copy, home, langs, privacy, tag, type Lang } from "../i18n";
-import { author, license, released, repo } from "../links";
+import { author, license, repo } from "../links";
 import Icon from "./Icon.astro";
 
 interface Props {
@@ -64,7 +64,7 @@ const share = lang === "es" ? "es" : "en";
       <nav aria-label={t.nav.label}>
         {t.personal && <a href={section("personal")}>{t.nav.personal}</a>}
         {t.format && <a href={section("how")}>{t.nav.how}</a>}
-        {released && <a href={section("install")}>{t.nav.install}</a>}
+        <a href={section("install")}>{t.nav.install}</a>
         <a href={section("faq")}>{t.nav.faq}</a>
         <a href={privacy(lang)} aria-current={policy ? "page" : undefined}>
           {t.nav.privacy}

@@ -73,10 +73,11 @@ URL is [cotorra-mac.vercel.app](https://cotorra-mac.vercel.app/). If the domain
 changes, update `astro.config.mjs`, `public/robots.txt` and both project READMEs.
 The canonical URLs and sitemap use the Astro site setting.
 
-- GitHub and the build guide are the current installation paths. Once a signed,
-  notarised DMG and the Homebrew tap are public, set `released` in
-  `src/links.ts`: it shows the install section, its link in the header and the
-  download buttons. Update the two READMEs then.
+- The download buttons and the install section point at the latest GitHub
+  release under a name without the version (`dmg` in `src/links.ts`), and at
+  the Homebrew cask (`brew`). Every release must carry the disk image as
+  `Cotorra.dmg` too, or those links break: `scripts/release.sh` makes that
+  copy and prints what to change in the tap.
 - The model sizes come from `src-tauri/src/catalog/catalog.json` and
   `src-tauri/src/cleanup/models.rs` in the app.
 - Vercel Web Analytics is included only when the build environment has

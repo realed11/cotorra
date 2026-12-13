@@ -330,11 +330,6 @@ kbd.on {
 .cta .actions a:not(.primary):hover {
   background: #ffffff26;
 }
-.cta-note {
-  margin-top: 1.1rem;
-  font-size: 0.86rem;
-  color: #a9cdc0;
-}
 .cta a:hover {
   color: white;
 }
