@@ -9,7 +9,7 @@ import {
   WifiOff01Icon,
 } from "@hugeicons/core-free-icons";
 import { copy, privacy, rich, type Lang } from "../i18n";
-import { repo, tap } from "../links";
+import { dmg, repo } from "../links";
 import Demo from "./Demo.astro";
 import Format from "./Format.astro";
 import Icon from "./Icon.astro";
@@ -64,7 +64,7 @@ const summary = `/summary-${lang === "es" ? "es" : "en"}.png`;
         <span>{t.hero.lead[1]}</span>
       </p>
       <div class="actions">
-        <a class="primary" href={tap}>
+        <a class="primary" href={dmg}>
           <Icon icon={Download01Icon} size={21} />
           {t.actions.download}
         </a>
@@ -134,7 +134,7 @@ const summary = `/summary-${lang === "es" ? "es" : "en"}.png`;
       </h2>
       <p class="cta-line">{t.closing.line}</p>
       <div class="actions">
-        <a class="primary" href={tap}>
+        <a class="primary" href={dmg}>
           <Icon icon={Download01Icon} size={21} />
           {t.actions.download}
         </a>
