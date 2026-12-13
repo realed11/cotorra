@@ -363,10 +363,14 @@
     max-width: none;
   }
 }
-@media (max-width: 24rem) {
+/* On a phone the three names fill the row: "WhatsApp" has no room for an
+   icon beside it. */
+@media (max-width: 27rem) {
   .pz-choices svg {
     display: none;
   }
+}
+@media (max-width: 24rem) {
   .pz-choices span {
     font-size: 0.84rem;
   }
