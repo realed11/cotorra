@@ -42,6 +42,7 @@ const other = es ? "en" : "es";
     <link rel="icon" href="/mark.svg" type="image/svg+xml" />
     <link rel="alternate" hreflang="en" href={absolute(enPath)} />
     <link rel="alternate" hreflang="es" href={absolute(esPath)} />
+    <slot name="head" />
   </head>
   <body>
     <a class="skip" href="#content">

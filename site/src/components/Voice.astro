@@ -1,0 +1,40 @@
+---
+// What a dictation looks like from outside: the words being said, and under
+// them the app's indicator, a black pill whose waveform becomes a spinner
+// once the key is released. `show`, `wait` and each phrase's `at` are step
+// ranges of the scene around it (see scripts/scenes.ts).
+interface Props {
+  /** Steps with the pill up. */
+  show: string;
+  /** Steps after the release, while the text is on its way. */
+  wait: string;
+  /** Steps with something said on screen. */
+  said: string;
+}
+const { show, wait, said } = Astro.props;
+const listening = show
+  .split(" ")
+  .map(
+    (range, i) => `${range.split("-")[0]}-${wait.split(" ")[i].split("-")[0]}`,
+  )
+  .join(" ");
+---
+
+<div class="voice" aria-hidden="true">
+  <p class="said" data-at={said}>
+    <span class="said-track">
+      <slot />
+    </span>
+  </p>
+  <div class="pill" data-at={show}>
+    <img src="/mark.svg" width="24" height="24" alt="" />
+    <span class="pill-state">
+      <span class="pill-wave" data-at={listening}>
+        {[5, 12, 19, 9, 15, 8, 4].map((height, i) => (
+          <i style={`height:${height}px;animation-delay:-${i * 193}ms`} />
+        ))}
+      </span>
+      <span class="pill-spin" data-at={wait} data-ghost></span>
+    </span>
+  </div>
+</div>

@@ -26,8 +26,15 @@ p,
 figure,
 dl,
 dd,
-ol {
+ol,
+blockquote,
+fieldset {
   margin: 0;
+}
+fieldset {
+  padding: 0;
+  border: 0;
+  min-width: 0;
 }
 h1,
 h2,
@@ -73,6 +80,14 @@ summary:focus-visible {
 }
 [hidden] {
   display: none !important;
+}
+.sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 .wrap {
   width: min(76rem, 100% - var(--pad) * 2);

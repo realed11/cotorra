@@ -1,405 +1,69 @@
 ---
-import {
-  Attachment01Icon,
-  Image01Icon,
-  PauseIcon,
-  PlayIcon,
-  SentIcon,
-  TextFontIcon,
-} from "@hugeicons/core-free-icons";
-import Icon from "./Icon.astro";
+// The dictation at the top of the page: the key goes down, the words are
+// said one by one, and on the release the clean sentence lands in the window.
+// Pasting is atomic in the app, so the text arrives whole.
+import Pause from "./Pause.astro";
+import Voice from "./Voice.astro";
+
 interface Props {
   es: boolean;
 }
 const { es } = Astro.props;
 const spoken = es
   ? "Eh, podemos vernos el martes, no, perdón, el miércoles a las diez y media."
-  : "Um, let's meet on Tuesday, no, sorry, Wednesday at ten thirty.";
+  : "Um, let’s meet on Tuesday, no, sorry, Wednesday at ten thirty.";
 const written = es
   ? "Podemos vernos el miércoles a las 10:30."
   : "Let’s meet on Wednesday at 10:30.";
+const words = spoken.split(" ");
+// The steps: the empty field, the key down, one per word, the wait after the
+// release, the pasted text and the field cleared again.
+const first = 2;
+const release = first + words.length;
+const pasted = release + 1;
+const steps = [
+  1700,
+  650,
+  ...words.map((_, i) => (i === words.length - 1 ? 750 : 250)),
+  650,
+  4600,
+  500,
+];
 ---
 
-<figure id="demo" data-state="done">
+<figure id="demo" class="demo" data-scene data-steps={steps.join(",")}>
   <figcaption class="sr">
     {es ? "Ejemplo de dictado. Dices" : "Dictation example. You say"} «{spoken}»{" "}
     {es ? "Cotorra escribe" : "Cotorra writes"} «{written}»
   </figcaption>
-  <div class="mail" aria-hidden="true">
-    <div class="toolbar">
+  <Pause {es} />
+  <div class="window" aria-hidden="true">
+    <div class="dots">
       <i></i>
       <i></i>
       <i></i>
-      <b>{es ? "Nuevo mensaje" : "New Message"}</b>
-      <Icon icon={TextFontIcon} size={17} />
-      <Icon icon={Attachment01Icon} size={17} />
-      <Icon icon={Image01Icon} size={17} />
     </div>
-    <div class="field">
-      <span>{es ? "Para" : "To"}:</span> <b>Alex Rivera</b>
-    </div>
-    <div class="field">
-      <span>{es ? "Asunto" : "Subject"}:</span>{" "}
-      {es ? "Reunión de equipo" : "Team meeting"}
-    </div>
-    <div class="message">
-      <p>{es ? "Hola, Alex:" : "Hi Alex,"}</p>
-      <p>
-        <span data-result>{written}</span>
-        <span class="caret"></span>
-      </p>
-    </div>
-    <div class="send">
-      <Icon icon={SentIcon} size={15} />
-      {es ? "Enviar" : "Send"}
-    </div>
+    <p class="demo-text">
+      <span class="demo-hint" data-at={`0-${pasted}`} data-ghost>
+        <i class="caret"></i>
+        {es ? "Mantén" : "Hold"} <kbd data-at={`1-${release}`}>fn</kbd>{" "}
+        {es ? "y habla" : "and speak"}
+      </span>
+      <span class="demo-result" data-at={`${pasted}-${pasted + 1}`} data-result>
+        {written}
+        <i class="caret"></i>
+      </span>
+    </p>
   </div>
-  <div class="caption" aria-hidden="true">
-    <strong>{es ? "Tú dices" : "You say"}</strong>
-    <span>
-      {spoken.split(" ").map((word) => (
-        <span data-word>{word} </span>
-      ))}
-    </span>
-  </div>
-  <div class="controls">
-    <div class="meter" aria-hidden="true">
-      <img src="/mark.svg" width="24" height="24" alt="" />
-      <div class="bars">
-        {[5, 12, 19, 9, 15, 8, 4].map((height, i) => (
-          <i style={`height:${height}px;animation-delay:-${i * 193}ms`}></i>
-        ))}
-      </div>
-    </div>
-    <button
-      type="button"
-      class="playback"
-      data-pause={es ? "Pausar el ejemplo" : "Pause demo"}
-      data-play={es ? "Reproducir el ejemplo" : "Play demo"}
-      hidden
-    >
-      <Icon icon={PauseIcon} size={17} />
-      <Icon icon={PlayIcon} size={17} />
-    </button>
-  </div>
-  <p class="note">
-    {es
-      ? "Ejemplo simulado · Sin acceso al micrófono"
-      : "Simulated example · No microphone access"}
-  </p>
+  <Voice
+    show={`1-${pasted}`}
+    wait={`${release}-${pasted}`}
+    said={`${first}-${pasted}`}
+  >
+    {words.map((word, i) => (
+      <span class="grow" data-at={`${first + i}-${pasted + 1}`}>
+        <span>{i < words.length - 1 ? word + " " : word}</span>
+      </span>
+    ))}
+  </Voice>
 </figure>
-<script>
-  const demo = document.querySelector<HTMLElement>("#demo")!;
-  const button = demo.querySelector("button")!;
-  const words = demo.querySelectorAll<HTMLElement>("[data-word]");
-  const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
-  // Pasting is atomic. Only the caption follows the spoken words.
-  let index = 0;
-  let timer: number;
-  let paused = reduced.matches;
-  function show() {
-    window.clearTimeout(timer);
-    const done = index >= words.length;
-    demo.dataset.state = done ? "done" : "speaking";
-    words.forEach((word, i) => {
-      word.classList.toggle("pending", i > index);
-      word.classList.toggle("current", i === index);
-    });
-    const playing = !paused && !document.hidden;
-    demo.classList.toggle("paused", !playing);
-    button.setAttribute(
-      "aria-label",
-      (paused ? button.dataset.play : button.dataset.pause)!,
-    );
-    if (playing) {
-      timer = window.setTimeout(
-        () => {
-          index = done ? 0 : index + 1;
-          show();
-        },
-        done ? 4500 : index === words.length - 1 ? 600 : 250,
-      );
-    }
-  }
-  function reset() {
-    paused = reduced.matches;
-    index = paused ? words.length : 0;
-    show();
-  }
-  button.hidden = false;
-  button.addEventListener("click", () => {
-    paused = !paused;
-    if (!paused && index >= words.length) index = 0;
-    show();
-  });
-  document.querySelector("[data-replay]")?.addEventListener("click", () => {
-    paused = false;
-    index = 0;
-    show();
-    button.focus({ preventScroll: true });
-  });
-  document.addEventListener("visibilitychange", show);
-  reduced.addEventListener("change", reset);
-  reset();
-</script>
-<style>
-  figure {
-    position: relative;
-    margin: clamp(1.7rem, 4vh, 3rem) auto 0;
-    width: min(37rem, 100%);
-    scroll-margin-top: 10vh;
-    color: #232722;
-    text-align: left;
-  }
-  .sr {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-  }
-  .mail {
-    position: relative;
-    background: #fff;
-    border-radius: 1.15rem;
-    overflow: hidden;
-    box-shadow:
-      0 2.2rem 4rem -1.6rem #072f3970,
-      0 0.6rem 1.4rem #09272219,
-      0 0 0 1px #173a3824;
-    font:
-      400 0.93rem/1.5 -apple-system,
-      "Inter Variable",
-      sans-serif;
-    letter-spacing: -0.011em;
-  }
-  .toolbar,
-  .field,
-  .meter,
-  .bars,
-  .send {
-    display: flex;
-    align-items: center;
-  }
-  .toolbar {
-    height: 3rem;
-    padding: 0 1.25rem;
-    gap: 0.45rem;
-    color: #676d6c;
-    background: linear-gradient(white, #f3f5f5);
-    border-bottom: 1px solid #e5e7e7;
-  }
-  .toolbar i {
-    width: 0.76rem;
-    height: 0.76rem;
-    border-radius: 50%;
-    background: #ff6058;
-    box-shadow: inset 0 0 0 1px #0001;
-  }
-  .toolbar i:nth-child(2) {
-    background: #ffbd44;
-  }
-  .toolbar i:nth-child(3) {
-    background: #28c840;
-    margin-right: auto;
-  }
-  .toolbar :global(svg) {
-    margin-left: 0.5rem;
-  }
-  .toolbar b {
-    font-size: 0.84rem;
-    font-weight: 550;
-    color: #434646;
-    position: absolute;
-    left: 50%;
-    transform: translateX(-50%);
-    white-space: nowrap;
-  }
-  .field {
-    margin: 0 1.45rem;
-    height: 2.55rem;
-    gap: 0.55rem;
-    border-bottom: 1px solid #eceeee;
-    font-size: 0.875rem;
-  }
-  .field span {
-    color: #616968;
-  }
-  .field b {
-    padding: 0.05rem 0.45rem;
-    border-radius: 0.4rem;
-    background: #e2f0ff;
-    color: #15599c;
-    font-weight: 450;
-  }
-  .message {
-    padding: 1.15rem 1.45rem;
-    font-size: 1.03rem;
-    min-height: 9rem;
-    padding-bottom: 3.8rem;
-    letter-spacing: -0.02em;
-  }
-  .message p + p {
-    margin-top: 0.65rem;
-  }
-  .caption {
-    margin: 1.25rem auto 0;
-    color: white;
-    display: flex;
-    align-items: baseline;
-    gap: 0.9rem;
-    line-height: 1.45;
-    text-wrap: pretty;
-    border-radius: 1.1rem;
-    padding: 0.85rem 1.25rem;
-    background: #062d2adb;
-    backdrop-filter: blur(18px);
-    box-shadow: inset 0 1px 0 #ffffff35;
-  }
-  .caption strong {
-    color: #a5edca;
-    white-space: nowrap;
-    font-size: 0.83rem;
-    font-weight: 580;
-  }
-  .pending {
-    color: #b7cec9;
-  }
-  .current {
-    background: #326e5f;
-    border-radius: 0.22rem;
-    box-shadow: 0 0 0 2px #326e5f;
-  }
-  [data-state="speaking"] [data-result] {
-    display: none;
-  }
-  .note {
-    margin-top: 0.7rem;
-    text-align: center;
-    color: white;
-    font-size: 0.78rem;
-    text-shadow: 0 1px 4px #063732;
-  }
-  .caret {
-    display: inline-block;
-    width: 2px;
-    height: 1.12em;
-    vertical-align: -0.18em;
-    margin-left: 2px;
-    background: #2489fc;
-  }
-  .send {
-    position: absolute;
-    bottom: 1.05rem;
-    right: 1.4rem;
-    color: white;
-    background: #087bf4;
-    border-radius: 2rem;
-    padding: 0.38rem 0.9rem;
-    gap: 0.45rem;
-    font-weight: 500;
-    font-size: 0.81rem;
-  }
-  .controls {
-    position: relative;
-  }
-  .meter {
-    position: relative;
-    width: max-content;
-    margin: 1.25rem auto 0;
-    gap: 0.9rem;
-    padding: 0.62rem 1.3rem 0.62rem 0.68rem;
-    border-radius: 4rem;
-    background: #0b0c0b;
-    box-shadow:
-      0 0.4rem 1.2rem #092b3060,
-      inset 0 0 0 1px #ffffff38;
-  }
-  .bars {
-    gap: 4px;
-    height: 22px;
-  }
-  .bars i {
-    width: 3px;
-    border-radius: 4px;
-    background: white;
-  }
-  .playback {
-    position: absolute;
-    bottom: 0;
-    left: calc(50% + 4.65rem);
-    display: grid;
-    place-items: center;
-    width: 2.75rem;
-    height: 2.75rem;
-    border-radius: 50%;
-    background: #062c2dbd;
-    color: white;
-    border: 1px solid #ffffff66;
-  }
-  .playback:hover {
-    background: #062c2dba;
-  }
-  .paused .playback :global(svg:first-child),
-  figure:not(.paused) .playback :global(svg:last-child) {
-    display: none;
-  }
-  @media (prefers-reduced-motion: no-preference) {
-    [data-state="speaking"]:not(.paused) .bars i {
-      animation: pulse 0.5s ease-in-out infinite alternate;
-    }
-    @keyframes pulse {
-      from {
-        transform: scaleY(0.28);
-      }
-      to {
-        transform: scaleY(1.2);
-      }
-    }
-  }
-  @media (max-width: 35rem) {
-    .caption {
-      padding: 0.75rem 1rem;
-      font-size: 0.93rem;
-      display: block;
-    }
-    .caption strong {
-      display: block;
-      margin-bottom: 0.25rem;
-    }
-    .toolbar {
-      height: 2.5rem;
-      padding: 0 1rem;
-      gap: 0.32rem;
-    }
-    .toolbar i {
-      width: 0.6rem;
-      height: 0.6rem;
-    }
-    .toolbar :global(svg:first-of-type) {
-      display: none;
-    }
-    .toolbar :global(svg) {
-      margin-left: 0.15rem;
-    }
-    .toolbar b,
-    .field {
-      font-size: 0.77rem;
-    }
-    .field {
-      margin: 0 1rem;
-      height: 2.15rem;
-    }
-    .message {
-      padding: 1rem;
-      font-size: 0.95rem;
-      min-height: 10rem;
-      padding-bottom: 3.6rem;
-    }
-    .send {
-      right: 1rem;
-      bottom: 0.8rem;
-    }
-  }
-</style>

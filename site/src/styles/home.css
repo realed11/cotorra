@@ -20,14 +20,6 @@
   background: url("/sierra.svg") center bottom / 100% 100% no-repeat;
   z-index: -1;
 }
-.positioning {
-  color: #155347;
-  font-size: clamp(0.9rem, 1.15vw, 1.04rem);
-  font-weight: 560;
-  letter-spacing: -0.02em;
-  text-wrap: balance;
-  margin-bottom: 0.9rem;
-}
 h1 {
   font-size: clamp(3.35rem, 6.3vw, 6.5rem);
   letter-spacing: -0.06em;
@@ -35,12 +27,15 @@ h1 {
 }
 .lead {
   font-size: clamp(1.05rem, 1.53vw, 1.32rem);
-  line-height: 1.55;
-  max-width: 32em;
-  margin: 1.25rem auto 0;
+  line-height: 1.5;
+  max-width: 34em;
+  margin: 1.1rem auto 0;
   color: #2d514c;
   letter-spacing: -0.025em;
   text-wrap: balance;
+}
+.lead span {
+  display: inline-block;
 }
 .actions,
 .actions > * {
@@ -50,7 +45,7 @@ h1 {
   gap: 0.65rem;
 }
 .actions {
-  margin: 1.4rem auto 0.8rem;
+  margin: 1.6rem auto 0;
   flex-wrap: wrap;
 }
 .actions > * {
@@ -86,10 +81,120 @@ h1 {
 .actions a:active {
   transform: translateY(1px);
 }
-.spec {
-  color: #415c55;
-  font-size: 0.84rem;
-  letter-spacing: -0.015em;
+/* The dictation under the title. The hero is the desktop: the window sits
+   on the landscape and the indicator comes up from under it. */
+.demo {
+  position: relative;
+  width: min(40rem, 100%);
+  margin: clamp(2rem, 5vh, 3.25rem) auto 0;
+  scroll-margin-top: 10vh;
+}
+.demo .window {
+  box-shadow:
+    0 2.2rem 4rem -1.6rem #072f3970,
+    0 0.6rem 1.4rem #09272219,
+    0 0 0 1px #173a3824;
+}
+.demo-text {
+  display: grid;
+  padding: 1.5rem 1.75rem 3.4rem;
+  font-size: clamp(1.2rem, 2.2vw, 1.65rem);
+  font-weight: 500;
+  line-height: 1.3;
+  letter-spacing: -0.035em;
+}
+.demo-text > * {
+  grid-area: 1 / 1;
+}
+.demo-hint {
+  color: #8b9a96;
+  transition: opacity 0.25s ease;
+}
+.anim .demo-hint:not(.on) {
+  opacity: 0;
+}
+.demo-result {
+  transition:
+    opacity 0.3s ease,
+    transform 0.5s var(--out);
+}
+.anim .demo-result:not(.on) {
+  opacity: 0;
+  transform: translateY(0.3em);
+}
+.anim .demo-result.on {
+  animation: pasted 1.1s ease-out both;
+}
+@keyframes pasted {
+  from {
+    color: var(--green);
+  }
+}
+kbd {
+  display: inline-grid;
+  place-items: center;
+  min-width: 2.2em;
+  height: 1.8em;
+  margin-inline: 0.15em;
+  padding-inline: 0.45em;
+  vertical-align: 0.16em;
+  border-radius: 0.45em;
+  font-family: inherit;
+  font-size: 0.6em;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: 0;
+  color: #4d5d58;
+  background: linear-gradient(white, #f1f5f3);
+  box-shadow:
+    0 0 0 1px #0c302a2b,
+    0 0.2em 0 #0c302a2e;
+  transition:
+    transform 0.12s ease,
+    box-shadow 0.12s ease,
+    background-color 0.15s ease,
+    color 0.15s ease;
+}
+kbd.on {
+  transform: translateY(0.2em);
+  color: white;
+  background: #0a503e;
+  box-shadow:
+    0 0 0 1px #0a503e,
+    0 0 0 #0c302a00;
+}
+.demo .voice {
+  margin-top: 0.9rem;
+}
+/* The page's first screen comes in once, without waiting for any script. */
+@media (prefers-reduced-motion: no-preference) {
+  h1 .w {
+    animation: word-in 0.9s var(--out) both;
+    animation-delay: calc(var(--i) * 90ms + 60ms);
+  }
+  .hero .lead,
+  .hero .actions,
+  .hero .demo {
+    animation: rise-in 0.9s var(--out) 0.36s both;
+  }
+  .hero .actions {
+    animation-delay: 0.46s;
+  }
+  .hero .demo {
+    animation-delay: 0.58s;
+  }
+  @keyframes word-in {
+    from {
+      opacity: 0;
+      transform: translateY(0.4em);
+    }
+  }
+  @keyframes rise-in {
+    from {
+      opacity: 0;
+      transform: translateY(1.25rem);
+    }
+  }
 }
 .split {
   max-width: 69rem;
@@ -98,97 +203,47 @@ h1 {
   gap: clamp(2rem, 7vw, 7.5rem);
   padding-block: clamp(4rem, 8vw, 8rem);
 }
-.split p,
-.transcript dd {
+.split p {
   color: var(--body);
   line-height: 1.65;
   letter-spacing: -0.015em;
 }
-.features {
-  list-style: none;
-  padding: 0;
-  counter-reset: step;
-}
-.features li {
-  position: relative;
-  padding-left: 3.2rem;
-  counter-increment: step;
-}
-.features li::before {
-  content: counter(step);
-  position: absolute;
-  left: 0;
-  top: -0.25rem;
-  width: 2rem;
-  line-height: 2rem;
-  text-align: center;
-  border-radius: 50%;
-  font-weight: 550;
-  color: var(--green);
-  background: #e2f5ee;
-}
-.features li + li {
-  margin-top: 1.75rem;
-  border-top: 1px solid var(--line);
-  padding-top: 1.75rem;
-}
-.features li + li::before {
-  top: 1.5rem;
-}
-.steps p {
-  margin-top: 0.65rem;
-}
-.transcript {
-  margin-top: 2rem;
-}
-.transcript dt {
-  font-size: 0.875rem;
-  font-weight: 550;
-  margin: 1.2rem 0 0.25rem;
-  color: var(--muted);
-}
-.transcript dd {
-  font-size: 1.16rem;
-  line-height: 1.45;
-}
-.transcript ol {
-  padding-left: 1.45em;
-  margin-top: 0.25rem;
-}
-.transcript dd:last-child {
-  color: var(--green);
-  font-weight: 550;
-}
 .local {
   background: #f0f8f3;
 }
-.local p {
-  margin: 1.5rem 0 1rem;
+.local .split p {
+  margin-top: 1.5rem;
+  text-wrap: balance;
 }
-.local h3 {
-  margin-top: 2rem;
-  font-size: 1.45rem;
+.facts {
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  padding: 0;
+  margin: 1.5rem 0 1.75rem;
 }
-.local h3 + p {
-  margin-top: 0.6rem;
-}
-.models dt {
-  font-weight: 580;
+.facts li {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.5rem 0.9rem 0.5rem 0.7rem;
+  border-radius: 2rem;
+  box-shadow: inset 0 0 0 1px #0c302a26;
+  font-size: 0.92rem;
+  font-weight: 550;
   letter-spacing: -0.02em;
 }
-.models dd {
-  margin: 0.25rem 0 1rem;
-  color: var(--body);
-  line-height: 1.6;
-  letter-spacing: -0.015em;
+.facts svg {
+  color: var(--green);
 }
-.local a {
+.more {
   color: var(--green);
   font-weight: 550;
 }
-.local .split,
-.steps {
+.local .split {
   align-items: center;
+  padding-bottom: clamp(2.5rem, 5vw, 4.5rem);
 }
 .local img {
   display: block;
@@ -208,10 +263,77 @@ h1 {
 .faq h2 + p {
   margin: 1.25rem 0 0;
 }
-.source {
-  display: inline-block;
-  font-weight: 570;
-  color: var(--green);
+/* The closing screen: the mark alone, then the name opens beside it. */
+.cta {
+  text-align: center;
+  color: white;
+  padding-block: clamp(4.5rem, 9vw, 8rem);
+  background: radial-gradient(
+    95% 130% at 10% 105%,
+    #12875d 0%,
+    #0a4b3c 30%,
+    #052b25 62%,
+    #031c18 100%
+  );
+}
+.cta-logo {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: clamp(3rem, 7vw, 5.5rem);
+  font-weight: 640;
+  letter-spacing: -0.06em;
+  line-height: 1;
+}
+.cta-logo img {
+  width: 1em;
+  height: 1em;
+  border-radius: 24%;
+  box-shadow: 0 0.12em 0.4em #0006;
+}
+.cta-logo .grow {
+  transition-duration: 0.7s, 0.3s;
+}
+.cta-logo .grow > span {
+  padding: 0.12em 0.06em 0.12em 0.2em;
+}
+.cta-logo .w {
+  transition:
+    opacity 0.5s ease,
+    transform 0.7s var(--out);
+  transition-delay: calc(var(--i) * 55ms + 120ms);
+}
+.anim .cta-logo .grow:not(.on) .w {
+  opacity: 0;
+  transform: translateX(0.35em);
+  transition-delay: 0s;
+}
+.cta-line {
+  margin-top: 1.4rem;
+  font-size: clamp(1.05rem, 1.5vw, 1.3rem);
+  letter-spacing: -0.025em;
+  color: #d3ebe1;
+  text-wrap: balance;
+}
+.cta .actions .primary {
+  color: var(--ink);
+  background: white;
+  box-shadow: 0 3px 12px #0005;
+}
+.cta .actions .primary:hover {
+  color: var(--ink);
+  background: #e6f6ee;
+}
+.cta-note {
+  margin-top: 1.1rem;
+  font-size: 0.86rem;
+  color: #a9cdc0;
+}
+.cta a:hover {
+  color: white;
+}
+.cta a:focus-visible {
+  outline-color: #9ad4ff;
 }
 #personal,
 #models,
@@ -266,8 +388,11 @@ summary::after {
     max-width: 8em;
     margin: auto;
   }
-  h1 span {
+  h1 .break {
     display: block;
+  }
+  .demo-text {
+    padding: 1.2rem 1.2rem 2.6rem;
   }
   .lead {
     font-size: 1rem;
@@ -281,16 +406,6 @@ summary::after {
     padding-inline: 0.85rem;
     gap: 0.4rem;
     font-size: 0.87rem;
-  }
-  .positioning {
-    max-width: 22rem;
-    margin-inline: auto;
-  }
-  .spec {
-    max-width: 23rem;
-    margin-inline: auto;
-    text-wrap: balance;
-    font-size: 0.8rem;
   }
   .hero::before {
     height: 48%;

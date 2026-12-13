@@ -11,9 +11,26 @@ bun run dev
 ```
 
 To check a change, run `bun run check` and `bun run build`. Use
-`bun run preview` to inspect the generated site. The dictation demo plays a
-scripted example. Test pause and resume, reduced motion and the static result
-with JavaScript off. It never requests microphone access.
+`bun run preview` to inspect the generated site.
+
+## Animated scenes
+
+The home page explains each feature with a short scripted scene instead of
+text. None of them requests microphone access. `src/scripts/scenes.ts` plays
+them and documents the markup: a scene lists how long each step lasts in
+`data-steps`, and an element inside it carries the steps it shows in as
+`data-at`. `src/styles/motion.css` holds the shared pieces (the window, the
+indicator, how a part comes in).
+
+The styles hide or move something only while `<html>` has the class `anim`. The
+page sets it before the first paint when motion is allowed, and removes it if
+the script never loads. Without it every scene shows its result, so after a
+change to a scene test three things: pause and resume, reduced motion, and the
+page with JavaScript off. The tone, format and model pickers are radio buttons
+and must keep working from the keyboard in all three.
+
+Astro's HTML compression drops a line break between an expression and a tag,
+so write the space between them as `{" "}`.
 
 ## Deployment
 

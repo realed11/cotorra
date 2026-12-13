@@ -1,18 +1,30 @@
 ---
+// "Your words, your writing style": four small scenes, one per way the
+// dictation adapts to its user. Each shows the feature happening and says it
+// in a title and a line.
 import {
-  Book02Icon,
+  ArrowRight01Icon,
   Briefcase01Icon,
   BubbleChatIcon,
-  Cursor01Icon,
   Mail01Icon,
-  TextCheckIcon,
+  Tick02Icon,
 } from "@hugeicons/core-free-icons";
 import Icon from "./Icon.astro";
+import Pause from "./Pause.astro";
+import Words from "./Words.astro";
+import "../styles/personal.css";
 
 interface Props {
   es: boolean;
 }
 const { es } = Astro.props;
+// A name the speech model writes the common way and its owner writes another.
+const learned = es
+  ? { before: "Llama a", wrong: "Echeverría", right: "Etxeberria" }
+  : { before: "Message", wrong: "Shivon", right: "Siobhan" };
+const onScreen = es
+  ? { name: "Ainhoa", surname: "Ruiz", before: "Gracias," }
+  : { name: "Katherine", surname: "Ross", before: "Thanks," };
 const examples = [
   {
     app: "Mail",
@@ -45,258 +57,155 @@ const examples = [
 ---
 
 <section id="personal" class="wrap personal">
-  <h2>
-    {es
-      ? "Tus palabras. Tu forma de escribir."
-      : "Your words. Your writing style."}
+  <h2 data-reveal>
+    <Words
+      text={
+        es
+          ? "Tus palabras. Tu forma de escribir."
+          : "Your words. Your writing style."
+      }
+    />
   </h2>
-  <div class="columns">
-    <div class="vocabulary">
-      <div>
-        <Icon icon={Book02Icon} size={24} />
-        <h3>
-          {es
-            ? "Un vocabulario que aprende contigo"
-            : "A vocabulary that learns from you"}
-        </h3>
-        <p>
-          {es
-            ? "Añade apellidos, marcas y palabras de tu oficio. Si corriges un nombre justo después de dictarlo, Cotorra también puede aprenderlo para la próxima vez."
-            : "Add surnames, product names and terms you use at work. When you fix a name right after dictating, Cotorra can learn it for next time."}
-        </p>
+  <div class="pz-grid">
+    <article class="r" data-reveal>
+      <div class="stage" data-scene data-steps="1000,850,1200,3200,500">
+        <div class="pz-scene" aria-hidden="true">
+          <p class="pz-line rise" data-at="0-4">
+            {learned.before}{" "}
+            <span class="grow" data-at="0-2" data-ghost>
+              <mark data-at="1-2">{learned.wrong}</mark>
+            </span>
+            <span class="grow" data-at="2-5">
+              <span>{learned.right}</span>
+            </span>
+            <i class="caret"></i>
+          </p>
+          <p class="pz-notice" data-at="3-4">
+            <Icon icon={Tick02Icon} size={16} />
+            {es ? "Añadido al vocabulario:" : "Added to your vocabulary:"}
+            <b>{learned.right}</b>
+          </p>
+        </div>
+        <Pause {es} />
       </div>
-      <div>
-        <Icon icon={TextCheckIcon} size={24} />
-        <h3>
-          {es ? "Corrige una vez y olvídate" : "Fix a recurring mistake once"}
-        </h3>
-        <p>
-          {es ? "¿Tu proyecto se llama " : "Is your project called "}
-          <strong>BrisaLab</strong>
-          {es
-            ? " y el dictado insiste en separar las palabras? Guarda esta corrección y Cotorra la aplicará cada vez que aparezca ese texto."
-            : " but dictation keeps splitting the name? Save this correction and Cotorra will apply it whenever that text appears."}
-        </p>
-        <p class="replacement">
-          <s>Brisa Lab</s> <span>→</span> <ins>BrisaLab</ins>
-        </p>
+      <h3>{es ? "Aprende tus palabras" : "Learns your words"}</h3>
+      <p>
+        {es
+          ? "Añade tus nombres y términos. Si corriges uno tras dictarlo, lo aprende."
+          : "Add your names and terms. Fix one after dictating and Cotorra learns it."}
+      </p>
+    </article>
+    <article class="r" style="--i:1" data-reveal>
+      <div class="stage" data-scene data-steps="800,1200,1000,3200,500">
+        <div class="pz-scene" aria-hidden="true">
+          <p class="pz-rule pop" data-at="0-4">
+            <s>Brisa Lab</s>
+            <Icon icon={ArrowRight01Icon} size={16} />
+            <ins>BrisaLab</ins>
+          </p>
+          <p class="pz-line rise" data-at="1-4">
+            {es ? "Lanzamos" : "We launch"}{" "}
+            <span class="grow" data-at="1-3" data-ghost>
+              <u data-at="2-3">Brisa Lab</u>
+            </span>
+            <span class="grow pz-fixed" data-at="3-5">
+              <span>BrisaLab</span>
+            </span>{" "}
+            {es ? "hoy" : "today"}
+          </p>
+        </div>
+        <Pause {es} />
       </div>
-      <div>
-        <Icon icon={Cursor01Icon} size={24} />
-        <h3>
-          {es
-            ? "Los nombres que ya tienes en pantalla"
-            : "Names already on your screen"}
-        </h3>
-        <p>
-          {es
-            ? "¿Ainoa o Ainhoa? Al empezar a dictar, Cotorra puede fijarse en cómo aparece el nombre cerca del cursor o en el título de la ventana. Tú decides si activar el contexto y qué apps excluir."
-            : "Catherine or Katherine? When you start dictating, Cotorra can check how the name is spelled near your cursor or in the window title. You decide whether to use app context and which apps to exclude."}
-        </p>
+      <h3>{es ? "Corrige una vez" : "Fix it once"}</h3>
+      <p>
+        {es
+          ? "Guarda una corrección y se aplica en cada dictado."
+          : "Save a correction and it applies to every dictation."}
+      </p>
+    </article>
+    <article class="r" style="--i:2" data-reveal>
+      <div class="stage" data-scene data-steps="1000,1100,3400,500">
+        <div class="pz-scene" aria-hidden="true">
+          <div class="window pz-chat rise" data-at="0-3">
+            <p class="pz-contact">
+              <i>{onScreen.name[0]}</i>
+              <b>
+                <mark data-at="1-3">{onScreen.name}</mark> {onScreen.surname}
+              </b>
+            </p>
+            <p class="pz-field">
+              <span class="pz-typed" data-at="2-4">
+                {onScreen.before} <em>{onScreen.name}</em>
+              </span>
+              <i class="caret"></i>
+            </p>
+          </div>
+        </div>
+        <Pause {es} />
       </div>
-    </div>
-    <div class="tone">
       <h3>
-        {es ? "Un mismo dictado, tres tonos." : "One dictation, three tones."}
+        {es ? "Lee los nombres en pantalla" : "Reads the names on screen"}
       </h3>
       <p>
         {es
-          ? "Elige un tono para el correo, otro para el trabajo y otro para tus chats personales. Cotorra ajusta las mayúsculas y la puntuación sin cambiar tus palabras."
-          : "Pick a tone for email, work chat and personal messages. Cotorra adjusts capitals and punctuation while keeping your words."}
+          ? "¿Ainoa o Ainhoa? Lo escribe como aparece en tu app, sin capturas de pantalla."
+          : "Catherine or Katherine? It spells a name the way your app shows it, with no screenshots."}
       </p>
-      <fieldset>
-        <legend>
-          {es ? "Cambia de app para comparar" : "Switch apps to compare"}
-        </legend>
-        <div class="choices">
-          {examples.map(({ app, icon, category, tone, text }, i) => (
-            <>
+    </article>
+    <article
+      class="pz-tone r"
+      data-reveal
+      data-scene
+      data-hold
+      data-steps="3200,3200,3200"
+    >
+      <div class="pz-tone-copy">
+        <h3>
+          {es ? "Un dictado, tres tonos." : "One dictation, three tones."}
+        </h3>
+        <p>
+          {es
+            ? "Mayúsculas y puntuación a la medida de cada app. Tus palabras no cambian."
+            : "Capitals and punctuation to suit each app. Your words stay the same."}
+        </p>
+        <fieldset>
+          <legend class="sr">
+            {es ? "Cambia de app para comparar" : "Switch apps to compare"}
+          </legend>
+          <div class="pz-choices">
+            {examples.map(({ app, icon }, i) => (
               <label>
                 <input
                   type="radio"
                   name="tone-preview"
                   value={app}
                   checked={i === 0}
+                  data-seek={i}
                   aria-describedby={`sample-${app}`}
                 />
                 <span>
-                  <Icon icon={icon} size={18} />
+                  <Icon icon={icon} size={17} />
                   {app}
                 </span>
               </label>
-              <div class="sample" id={`sample-${app}`}>
-                <p>
-                  {category} · {tone}
-                </p>
-                <blockquote>{text}</blockquote>
-              </div>
-            </>
-          ))}
-        </div>
-      </fieldset>
-    </div>
+            ))}
+            <i class="pz-thumb"></i>
+          </div>
+        </fieldset>
+      </div>
+      <div class="pz-samples">
+        {examples.map(({ app, category, tone, text }) => (
+          <div class="sample" id={`sample-${app}`}>
+            <p>
+              {category} · {tone}
+            </p>
+            <blockquote>
+              <Words {text} />
+            </blockquote>
+          </div>
+        ))}
+      </div>
+      <Pause {es} />
+    </article>
   </div>
 </section>
-<style>
-  .personal {
-    max-width: 69rem;
-    padding-block: clamp(4rem, 7vw, 7rem);
-    border-bottom: 1px solid var(--line);
-  }
-  .columns {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    align-items: center;
-    gap: clamp(2rem, 6vw, 6rem);
-    margin-top: clamp(2rem, 4vw, 3.75rem);
-  }
-  p {
-    color: var(--body);
-    line-height: 1.6;
-    letter-spacing: -0.015em;
-    margin-top: 0.6rem;
-  }
-  .vocabulary > div {
-    position: relative;
-    padding-left: 2.45rem;
-  }
-  .vocabulary > div + div {
-    margin-top: 2rem;
-  }
-  .vocabulary :global(svg) {
-    position: absolute;
-    top: -0.1rem;
-    left: 0;
-    color: var(--green);
-  }
-  h3 {
-    line-height: 1.2;
-  }
-  .replacement {
-    display: flex;
-    align-items: center;
-    gap: 0.75rem;
-    font-weight: 550;
-  }
-  s {
-    text-decoration-color: #b46046;
-  }
-  ins {
-    color: var(--green);
-    text-decoration: none;
-    background: #e2f5ee;
-    border-radius: 0.35rem;
-    padding: 0.08rem 0.45rem;
-  }
-  .tone {
-    padding: clamp(1.75rem, 3vw, 3rem);
-    padding-bottom: clamp(5.5rem, 8vw, 8rem);
-    background:
-      url("/sierra.svg") center bottom / 100% clamp(4.5rem, 7vw, 7rem) no-repeat,
-      linear-gradient(155deg, #e1f4ee, #f3f9e9 73%, #fff8df);
-    border-radius: 1.75rem;
-    min-width: 0;
-  }
-  .tone h3 {
-    font-size: clamp(1.65rem, 2.4vw, 2.2rem);
-    letter-spacing: -0.045em;
-  }
-  fieldset {
-    padding: 0;
-    border: 0;
-    margin: 1.75rem 0 0;
-    min-width: 0;
-  }
-  legend,
-  .sample p {
-    font-size: 0.88rem;
-    font-weight: 550;
-    color: var(--green);
-    padding: 0;
-  }
-  .choices {
-    margin-top: 0.6rem;
-    display: grid;
-    grid-template-columns: 1fr 1fr 1.3fr;
-    position: relative;
-    isolation: isolate;
-    padding: 0.2rem;
-  }
-  .choices::before {
-    content: "";
-    position: absolute;
-    inset: 0 0 auto;
-    height: 3.15rem;
-    z-index: -1;
-    background: #0c302a0f;
-    border-radius: 2rem;
-  }
-  label {
-    position: relative;
-    grid-row: 1;
-    cursor: pointer;
-  }
-  input {
-    position: absolute;
-    opacity: 0;
-    inset: 0;
-    margin: 0;
-    width: 100%;
-    height: 100%;
-    cursor: pointer;
-  }
-  label span {
-    display: flex;
-    gap: 0.4rem;
-    align-items: center;
-    justify-content: center;
-    font-size: 0.92rem;
-    min-height: 2.75rem;
-    letter-spacing: -0.02em;
-    font-weight: 550;
-    border-radius: 2rem;
-  }
-  label:hover span {
-    color: var(--green);
-  }
-  input:checked + span {
-    background: white;
-    color: var(--green);
-    box-shadow: 0 1px 4px #0c302a20;
-  }
-  input:focus-visible + span {
-    outline: 3px solid #0274c9;
-    outline-offset: 2px;
-  }
-  .sample {
-    grid-area: 2 / 1 / 3 / -1;
-    margin-top: 1.4rem;
-  }
-  label:has(input:not(:checked)) + .sample {
-    visibility: hidden;
-  }
-  blockquote {
-    margin: 0.45rem 0 0;
-    font-weight: 530;
-    font-size: clamp(1.55rem, 2.25vw, 2.05rem);
-    letter-spacing: -0.04em;
-    line-height: 1.2;
-    text-wrap: balance;
-  }
-  @media (max-width: 53rem) {
-    .columns {
-      grid-template-columns: 1fr;
-    }
-  }
-  @media (max-width: 26rem), (min-width: 53rem) and (max-width: 65rem) {
-    label :global(svg) {
-      display: none;
-    }
-    label span {
-      font-size: 0.84rem;
-    }
-    .tone {
-      padding-inline: 1.1rem;
-    }
-  }
-</style>

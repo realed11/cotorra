@@ -1,0 +1,297 @@
+/* The pieces every animated scene is built from. The scenes copy the motion of
+   a product film: words that come up one after another, a piece that opens
+   its own room inside a sentence, a window that rises from the edge.
+
+   Nothing here hides or moves anything unless `html` has the class `anim`,
+   which the page sets when motion is allowed and the script that plays the
+   scenes is there (see scripts/scenes.ts). Without it each scene shows its
+   final state, minus what only exists while it plays (`data-ghost`). */
+:root {
+  --out: cubic-bezier(0.22, 1, 0.36, 1);
+  --pop: cubic-bezier(0.34, 1.45, 0.64, 1);
+}
+html:not(.anim) [data-ghost] {
+  display: none !important;
+}
+.anim [data-scene]:not(.running) :is(*, *::before, *::after) {
+  animation-play-state: paused !important;
+}
+
+/* A heading comes in word by word, and a block rises, the first time it is
+   scrolled to. `--i` is the place in the queue. */
+.w {
+  display: inline-block;
+}
+.anim [data-reveal] .w,
+.anim [data-reveal] .r,
+.anim [data-reveal].r {
+  transition:
+    opacity 0.6s var(--out),
+    transform 0.8s var(--out);
+  transition-delay: calc(var(--i, 0) * 70ms);
+}
+.anim [data-reveal]:not(.in) .w {
+  opacity: 0;
+  transform: translateY(0.5em);
+}
+.anim [data-reveal]:not(.in) .r,
+.anim [data-reveal].r:not(.in) {
+  opacity: 0;
+  transform: translateY(1.5rem);
+}
+
+/* How a part of a scene comes and goes. */
+.rise {
+  transition:
+    opacity 0.4s var(--out),
+    transform 0.55s var(--out);
+}
+.rise.on {
+  transition-delay: calc(var(--i, 0) * 80ms);
+}
+.anim [data-scene] .rise:not(.on) {
+  opacity: 0;
+  transform: translateY(0.6em);
+}
+.pop {
+  transition:
+    opacity 0.25s ease,
+    transform 0.5s var(--pop);
+}
+.anim [data-scene] .pop:not(.on) {
+  opacity: 0;
+  transform: scale(0.7);
+}
+/* A piece of a sentence that takes its width as it comes in, pushing the
+   words after it aside. */
+.grow {
+  display: inline-grid;
+  grid-template-columns: 1fr;
+  transition:
+    grid-template-columns 0.45s var(--out),
+    opacity 0.3s ease;
+}
+.grow > * {
+  min-width: 0;
+  overflow-x: clip;
+  white-space: pre;
+}
+.anim [data-scene] .grow:not(.on) {
+  grid-template-columns: 0fr;
+  opacity: 0;
+}
+
+.caret {
+  display: inline-block;
+  width: 2px;
+  height: 1.12em;
+  vertical-align: -0.18em;
+  margin-inline: 2px;
+  background: #2489fc;
+}
+.anim .caret {
+  animation: blink 1.1s steps(1) infinite;
+}
+@keyframes blink {
+  50% {
+    opacity: 0;
+  }
+}
+
+/* The flat panel a scene plays on, and the Mac window inside it. */
+.stage {
+  position: relative;
+  overflow: hidden;
+  border-radius: 1.5rem;
+  background: #edf5f0;
+}
+.window {
+  background: white;
+  border-radius: 1.15rem;
+  text-align: left;
+  color: #232722;
+  box-shadow:
+    0 1.6rem 3rem -1.6rem #072f3955,
+    0 0 0 1px #173a381f;
+}
+.dots {
+  display: flex;
+  gap: 0.42rem;
+  padding: 0.95rem 1.1rem 0;
+}
+.dots i {
+  width: 0.7rem;
+  height: 0.7rem;
+  border-radius: 50%;
+  background: #ff6058;
+  box-shadow: inset 0 0 0 1px #0001;
+}
+.dots i:nth-child(2) {
+  background: #ffbd44;
+}
+.dots i:nth-child(3) {
+  background: #28c840;
+}
+
+/* A dictation from outside: what is being said, over the app's indicator. */
+.voice {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  min-height: 6.3rem;
+}
+.said {
+  max-width: 100%;
+  padding: 0.5rem 1rem 0.5rem 0;
+  border-radius: 1.2rem;
+  color: white;
+  background: #062d2ae6;
+  box-shadow: inset 0 1px 0 #ffffff30;
+  font-size: 0.95rem;
+  line-height: 1.4;
+  letter-spacing: -0.015em;
+  transition:
+    opacity 0.25s ease,
+    transform 0.45s var(--pop);
+}
+.said-track {
+  display: block;
+  padding-left: 1rem;
+  text-align: center;
+}
+/* While it plays, the line holds what has been said so far and, where it does
+   not fit, lets the oldest words slide out on the left. */
+.anim .said-track {
+  display: flex;
+  justify-content: flex-end;
+  overflow: hidden;
+  white-space: nowrap;
+  mask-image: linear-gradient(90deg, #0000, #000 1rem);
+}
+.anim .said-track > * {
+  flex: none;
+}
+.anim [data-scene] .said:not(.on) {
+  opacity: 0;
+  transform: translateY(0.5rem) scale(0.92);
+}
+.pill {
+  display: flex;
+  align-items: center;
+  gap: 0.8rem;
+  margin-top: 0.8rem;
+  padding: 0.55rem 1.2rem 0.55rem 0.6rem;
+  border-radius: 4rem;
+  background: #0b0c0b;
+  box-shadow:
+    0 0.4rem 1.2rem #092b3060,
+    inset 0 0 0 1px #ffffff38;
+  transition:
+    transform 0.6s var(--pop),
+    opacity 0.3s ease;
+}
+.pill img {
+  border-radius: 24%;
+}
+.anim [data-scene] .pill:not(.on) {
+  opacity: 0;
+  transform: translateY(160%);
+}
+.pill-state {
+  display: grid;
+  place-items: center;
+}
+.pill-state > * {
+  grid-area: 1 / 1;
+  transition:
+    opacity 0.2s ease,
+    transform 0.35s var(--out);
+}
+.pill-wave {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+}
+.pill-wave i {
+  width: 3px;
+  border-radius: 4px;
+  background: white;
+}
+.anim .pill-wave.on i {
+  animation: wave 0.5s ease-in-out infinite alternate;
+}
+.pill-spin {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 2.5px solid #ffffff45;
+  border-top-color: white;
+}
+.anim .pill-spin.on {
+  animation: spin 0.7s linear infinite;
+}
+.anim [data-scene] .pill-state > :not(.on) {
+  opacity: 0;
+  transform: scale(0.5);
+}
+@keyframes wave {
+  from {
+    transform: scaleY(0.28);
+  }
+  to {
+    transform: scaleY(1.2);
+  }
+}
+@keyframes spin {
+  to {
+    transform: rotate(1turn);
+  }
+}
+
+/* The button that stops a scene, in a corner of it. Where there is a pointer
+   it shows when the scene is pointed at, focused or stopped. */
+.pp {
+  position: absolute;
+  z-index: 1;
+  top: 0.35rem;
+  right: 0.35rem;
+  display: grid;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  border-radius: 50%;
+  color: #0c302a8c;
+  transition:
+    color 160ms ease,
+    opacity 200ms ease;
+}
+@media (hover: hover) {
+  [data-scene]:not(.paused, :hover) .pp:not(:focus-visible) {
+    opacity: 0;
+  }
+}
+.pp::before {
+  content: "";
+  position: absolute;
+  inset: 0.45rem;
+  border-radius: 50%;
+  background: #0c302a12;
+  transition: background-color 160ms ease;
+}
+.pp svg {
+  position: relative;
+}
+.pp:hover,
+.pp:focus-visible {
+  color: var(--ink);
+}
+.pp:hover::before {
+  background: #0c302a22;
+}
+.paused .pp svg:first-child,
+[data-scene]:not(.paused) .pp svg:last-child {
+  display: none;
+}

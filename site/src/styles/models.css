@@ -1,0 +1,160 @@
+/* "Choose your own models": voice, two choices, text, joined by a dotted
+   line that runs for a moment when the block is reached or a choice made. */
+.models {
+  max-width: 69rem;
+  padding-bottom: clamp(4rem, 8vw, 8rem);
+  scroll-margin-top: 1rem;
+}
+.models-head {
+  max-width: 34rem;
+}
+.models h3 {
+  font-size: clamp(1.6rem, 2.6vw, 2.2rem);
+  letter-spacing: -0.045em;
+}
+.models-head p {
+  margin-top: 0.7rem;
+  color: var(--body);
+  line-height: 1.6;
+  letter-spacing: -0.015em;
+}
+.models-flow {
+  display: grid;
+  grid-template-columns:
+    auto 1fr minmax(0, 17.5rem) 1fr minmax(0, 17.5rem)
+    1fr auto;
+  align-items: center;
+  margin-top: clamp(1.75rem, 3vw, 2.75rem);
+}
+.models-end {
+  display: grid;
+  justify-items: center;
+  gap: 0.5rem;
+  margin: 0;
+  font-size: 0.86rem;
+  font-weight: 560;
+  letter-spacing: -0.02em;
+  white-space: nowrap;
+}
+.models-end svg {
+  box-sizing: content-box;
+  padding: 0.85rem;
+  border-radius: 50%;
+  color: white;
+  background: #0a503e;
+}
+.models-link {
+  height: 4px;
+  margin-inline: 0.6rem;
+  background: radial-gradient(circle, #0867468c 1.5px, #0000 2px) 0 50% / 11px
+    4px repeat-x;
+}
+.anim .running .models-link {
+  animation: flow 0.55s linear infinite;
+}
+@keyframes flow {
+  to {
+    background-position-x: 11px;
+  }
+}
+.models fieldset {
+  display: grid;
+  gap: 0.4rem;
+}
+.models legend {
+  padding: 0 0 0.6rem;
+  color: var(--muted);
+  font-size: 0.84rem;
+  font-weight: 560;
+  letter-spacing: -0.015em;
+}
+/* A model is a radio button drawn as a row; the chosen one opens to say
+   what it is for. */
+.models label {
+  position: relative;
+  display: block;
+  padding: 0.8rem 1rem 0.8rem 2.6rem;
+  border-radius: 1rem;
+  box-shadow: inset 0 0 0 1px #0c302a1f;
+  cursor: pointer;
+  transition:
+    background-color 0.3s ease,
+    box-shadow 0.3s ease;
+}
+.models label:hover {
+  box-shadow: inset 0 0 0 1px #0c302a47;
+}
+.models label:has(input:checked) {
+  background: white;
+  box-shadow:
+    inset 0 0 0 1.5px var(--green),
+    0 0.6rem 1.4rem -0.9rem #0a503e59;
+}
+.models input {
+  appearance: none;
+  position: absolute;
+  top: 0.95rem;
+  left: 0.95rem;
+  width: 1.1rem;
+  height: 1.1rem;
+  margin: 0;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1.5px #0c302a59;
+  cursor: pointer;
+  transition: box-shadow 0.3s var(--out);
+}
+.models input:checked {
+  box-shadow: inset 0 0 0 0.32rem var(--green);
+}
+.models input:focus-visible {
+  outline: 3px solid #0274c9;
+  outline-offset: 3px;
+}
+.models b {
+  display: block;
+  font-weight: 580;
+  letter-spacing: -0.025em;
+}
+.models-trait {
+  display: grid;
+  grid-template-rows: 0fr;
+  color: var(--body);
+  font-size: 0.88rem;
+  line-height: 1.4;
+  letter-spacing: -0.01em;
+  opacity: 0;
+  transition:
+    grid-template-rows 0.45s var(--out),
+    opacity 0.3s ease;
+}
+.models-trait > span {
+  min-height: 0;
+  overflow: hidden;
+  padding-top: 0.2rem;
+}
+.models input:checked ~ .models-trait {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+@media (max-width: 61rem) {
+  .models-flow {
+    grid-template-columns: minmax(0, 24rem);
+    justify-content: center;
+    justify-items: center;
+  }
+  .models fieldset {
+    width: 100%;
+  }
+  .models-link {
+    width: 4px;
+    height: 2rem;
+    margin: 0.6rem 0;
+    background: radial-gradient(circle, #0867468c 1.5px, #0000 2px) 50% 0 / 4px
+      11px repeat-y;
+  }
+  @keyframes flow {
+    to {
+      background-position-y: 11px;
+    }
+  }
+}

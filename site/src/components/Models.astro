@@ -1,0 +1,99 @@
+---
+// "Choose your own models" as a picture: the voice goes through a speech
+// model and a cleanup model and comes out as text, and each of the two is a
+// choice. Picking one only changes the line under it; it is there to show
+// that the pair is the user's to set.
+import { Mic01Icon, TextFontIcon } from "@hugeicons/core-free-icons";
+import Icon from "./Icon.astro";
+import Words from "./Words.astro";
+import "../styles/models.css";
+
+interface Props {
+  es: boolean;
+}
+const { es } = Astro.props;
+const slots = [
+  {
+    name: "speech-model",
+    title: es ? "Reconoce tu voz" : "Recognises your voice",
+    models: [
+      [
+        "Parakeet Ultra",
+        es
+          ? "Español, inglés y otros 23 idiomas europeos"
+          : "English, Spanish and 23 more European languages",
+      ],
+      [
+        "Whisper",
+        es
+          ? "Para otros idiomas, como el japonés"
+          : "For other languages, such as Japanese",
+      ],
+    ],
+  },
+  {
+    name: "cleanup-model",
+    title: es ? "Da forma al texto" : "Shapes the text",
+    models: [
+      [
+        "Gemma 4 E2B",
+        es
+          ? "Aprovecha tu vocabulario y da formato a listas"
+          : "Uses your vocabulary and formats lists",
+      ],
+      [
+        "Spokenly Cleanup 1",
+        es ? "Más ligero y más rápido" : "Lighter and faster",
+      ],
+    ],
+  },
+];
+---
+
+<div
+  id="models"
+  class="wrap models"
+  data-scene
+  data-once
+  data-replay
+  data-steps="2600"
+>
+  <div class="models-head">
+    <h3 data-reveal>
+      <Words text={es ? "Tú eliges los modelos" : "Choose your own models"} />
+    </h3>
+    <p class="r" data-reveal>
+      {es
+        ? "Cotorra te recomienda una pareja según tus idiomas y tu Mac. Cámbiala en Ajustes cuando quieras."
+        : "Cotorra suggests a pair for your languages and your Mac. Change either one in Settings."}
+    </p>
+  </div>
+  <div class="models-flow r" data-reveal>
+    <p class="models-end">
+      <Icon icon={Mic01Icon} size={22} />
+      {es ? "Tu voz" : "Your voice"}
+    </p>
+    {slots.map(({ name, title, models }) => (
+      <>
+        <i class="models-link" />
+        <fieldset>
+          <legend>{title}</legend>
+          {models.map(([model, trait], i) => (
+            <label>
+              <input type="radio" {name} checked={i === 0} />
+              <b>{model}</b>
+              <span class="models-trait">
+                <span>{trait}</span>
+              </span>
+            </label>
+          ))}
+        </fieldset>
+      </>
+    ))}
+    <i class="models-link"></i>
+    <p class="models-end">
+      <Icon icon={TextFontIcon} size={22} />
+      {es ? "Tu texto" : "Your text"}
+    </p>
+  </div>
+</div>

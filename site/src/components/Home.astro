@@ -1,10 +1,20 @@
 ---
-import { GithubIcon, PlayIcon } from "@hugeicons/core-free-icons";
-import Personalization from "./Personalization.astro";
+import {
+  CreditCardNotAcceptIcon,
+  GithubIcon,
+  InfinityIcon,
+  UserBlock01Icon,
+  WifiOff01Icon,
+} from "@hugeicons/core-free-icons";
 import Demo from "./Demo.astro";
+import Format from "./Format.astro";
 import Icon from "./Icon.astro";
 import Layout from "./Layout.astro";
+import Models from "./Models.astro";
+import Personalization from "./Personalization.astro";
+import Words from "./Words.astro";
 import { repo, buildGuide, license } from "../links";
+import "../styles/motion.css";
 import "../styles/home.css";
 
 interface Props {
@@ -19,194 +29,123 @@ const title = es
 const description = es
   ? "Una alternativa de código abierto a Wispr Flow y Willow para Mac. Personaliza tu vocabulario, el tono y los modelos de dictado sin conexión."
   : "An open-source alternative to Wispr Flow and Willow for Mac. Choose your vocabulary, writing style and local speech models.";
-const steps = es
-  ? [
-      [
-        "Haz una lista",
-        "Di «primero», «segundo» y «tercero». Cotorra numera los puntos y coloca cada uno en su línea.",
-      ],
-      [
-        "Cambia de párrafo",
-        "Haz una pausa, di «nuevo párrafo» y sigue hablando. La siguiente frase empieza después de una línea en blanco.",
-      ],
-      [
-        "Ahórrate las repeticiones",
-        "Guarda tu dirección como «mi oficina» en Atajos de texto. La próxima vez, basta con decir esas dos palabras.",
-      ],
-    ]
-  : [
-      [
-        "Make a list",
-        "Say “first”, “second” and “third”. Cotorra numbers the items and puts each one on its own line.",
-      ],
-      [
-        "Start a paragraph",
-        "Pause, say “new paragraph” and keep talking. The next sentence starts after a blank line.",
-      ],
-      [
-        "Skip the repetition",
-        "Save your address as “my office” in Text shortcuts. Next time, just say those two words.",
-      ],
-    ];
+const facts = [
+  { icon: WifiOff01Icon, text: es ? "Sin conexión" : "Works offline" },
+  { icon: UserBlock01Icon, text: es ? "Sin cuenta" : "No account" },
+  {
+    icon: CreditCardNotAcceptIcon,
+    text: es ? "Sin suscripción" : "No subscription",
+  },
+  { icon: InfinityIcon, text: es ? "Sin límite de palabras" : "No word limit" },
+];
 ---
 
 <Layout {lang} {title} {description}>
+  <Fragment slot="head">
+    <!-- Turns the animated styles on before the first paint, and off again if
+         the script that plays the scenes never arrives. -->
+    <script is:inline>
+      (function () {
+        var root = document.documentElement;
+        if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+        root.classList.add("anim");
+        setTimeout(function () {
+          if (!("scenes" in root.dataset)) root.classList.remove("anim");
+        }, 5000);
+      })();
+    </script>
+  </Fragment>
   <section class="hero">
     <div class="wrap">
-      <p class="positioning">
-        {es
-          ? "Una alternativa de código abierto a Wispr Flow y Willow"
-          : "An open-source alternative to Wispr Flow and Willow"}
-      </p>
       <h1>
-        {es ? "Habla." : "You speak."}{" "}
-        <span>{es ? "Cotorra escribe." : "Cotorra writes."}</span>
+        <Words text={es ? "Habla." : "You speak."} />{" "}
+        <span class="break">
+          <Words
+            text={es ? "Cotorra escribe." : "Cotorra writes."}
+            from={es ? 1 : 2}
+          />
+        </span>
       </h1>
       <p class="lead">
-        {es
-          ? "Mantén pulsada Fn y habla. Al soltarla, Cotorra escribe en tu app con tu vocabulario y el tono que elijas, incluso sin conexión."
-          : "Hold Fn and speak. Let go and Cotorra types in your app using your vocabulary and the tone you choose, even offline."}
+        <span>
+          {es
+            ? "Una alternativa de código abierto a Wispr Flow y Willow."
+            : "An open-source alternative to Wispr Flow and Willow."}
+        </span>{" "}
+        <span>
+          {es
+            ? "Gratis, sin cuenta y sin conexión."
+            : "Free, no account, works offline."}
+        </span>
       </p>
       <div class="actions">
         <a class="primary" href={repo}>
           <Icon icon={GithubIcon} size={21} />
           {es ? "Ver en GitHub" : "View on GitHub"}
         </a>
-        <a href="#demo" data-replay>
-          <Icon icon={PlayIcon} size={17} />
-          {es ? "Ver demo" : "Watch demo"}
-        </a>
       </div>
-      <p class="spec">
-        {es
-          ? "Gratis para Mac con Apple Silicon. "
-          : "Free for Apple Silicon Macs. "}
-        <a href={buildGuide(es)}>
-          {es ? "Compila desde el código" : "Build from source"}
-        </a>
-        {es
-          ? " mientras preparamos el instalador."
-          : " while we prepare the installer."}
-      </p>
       <Demo {es} />
     </div>
   </section>
   <Personalization {es} />
-  <section id="how" class="wrap split steps">
-    <div>
-      <h2>
-        {es ? "De una frase a una lista." : "One sentence. A whole to-do list."}
-      </h2>
-      <dl class="transcript">
-        <dt>{es ? "Tú dices" : "You say"}</dt>
-        <dd>
-          {es
-            ? "«Para mañana necesito tres cosas, primero, revisar el contrato, segundo, llamar al gestor y, tercero, enviar la factura.»"
-            : "“Three things for tomorrow, first, review the contract, second, call the accountant and third, send the invoice.”"}
-        </dd>
-        <dt>{es ? "Cotorra escribe" : "Cotorra writes"}</dt>
-        <dd>
-          {es
-            ? "Para mañana necesito tres cosas:"
-            : "Three things for tomorrow:"}
-          <ol>
-            <li>{es ? "Revisar el contrato" : "Review the contract"}</li>
-            <li>{es ? "Llamar al gestor" : "Call the accountant"}</li>
-            <li>{es ? "Enviar la factura" : "Send the invoice"}</li>
-          </ol>
-        </dd>
-      </dl>
-    </div>
-    <ol class="features">
-      {steps.map(([heading, text]) => (
-        <li>
-          <h3>{heading}</h3>
-          <p>{text}</p>
-        </li>
-      ))}
-    </ol>
-  </section>
+  <Format {es} />
   <section class="local">
     <div class="wrap split">
       <div>
-        <h2>
-          {es ? "Tu voz se queda en tu Mac." : "Your voice stays on your Mac."}
+        <h2 data-reveal>
+          <Words
+            text={
+              es
+                ? "Tu voz se queda en tu Mac."
+                : "Your voice stays on your Mac."
+            }
+          />
         </h2>
-        <p>
+        <p class="r" data-reveal>
           {es
-            ? "Tu Mac reconoce la voz y limpia el texto. Una vez descargados los modelos, puedes apagar el wifi y seguir dictando. Sin cuenta, sin suscripción y sin límite de palabras."
-            : "Your Mac handles speech recognition and cleanup. Once the models are downloaded, you can turn off Wi-Fi and keep dictating. No account, subscription or word limit."}
+            ? "Tu Mac reconoce la voz y limpia el texto. El audio nunca sale de él."
+            : "Your Mac handles speech recognition and cleanup. The audio never leaves it."}
         </p>
-        <h3 id="models">
-          {es ? "Tú eliges los modelos" : "Choose your own models"}
-        </h3>
-        <p>
-          {es
-            ? "Cotorra te recomienda una combinación según tus idiomas y la memoria del Mac. Puedes cambiar cada modelo por separado en Ajustes."
-            : "Cotorra suggests a pair based on your languages and your Mac’s memory. You can change either model in Settings."}
-        </p>
-        <dl class="models">
-          <dt>{es ? "Para reconocer tu voz" : "For speech recognition"}</dt>
-          <dd>
-            {es ? "Empieza con " : "Start with "}
-            <strong>Parakeet Ultra</strong>
-            {es
-              ? " para español e inglés o elige "
-              : " for English and Spanish, or switch to "}
-            <strong>Whisper</strong>
-            {es
-              ? " si dictas en otros idiomas, como japonés."
-              : " for languages such as Japanese."}
-          </dd>
-          <dt>{es ? "Para dar forma al texto" : "For text cleanup"}</dt>
-          <dd>
-            {es ? "Elige " : "Choose "}
-            <strong>Gemma 4 E2B</strong>
-            {es
-              ? " para aprovechar tu vocabulario y dar formato a listas, o "
-              : " for vocabulary hints and formatted lists, or "}
-            <strong>Spokenly Cleanup 1</strong>
-            {es
-              ? " si prefieres un modelo más ligero y rápido."
-              : " for a lighter, faster option."}
-          </dd>
-        </dl>
-      </div>
-      <div>
-        <figure>
-          <a href={`/summary-${lang}.png`}>
-            <img
-              src={`/summary-${lang}.png`}
-              width="1900"
-              height="1180"
-              loading="lazy"
-              alt={
-                es
-                  ? "Ampliar la pantalla Resumen de Cotorra con los dictados recientes"
-                  : "Enlarge Cotorra’s Summary screen with recent dictations"
-              }
-            />
-          </a>
-          <figcaption>
-            {es
-              ? "Resumen de Cotorra con datos de ejemplo"
-              : "Cotorra’s Summary screen with sample data"}
-          </figcaption>
-        </figure>
-        <p>
-          {es
-            ? "La app guarda el historial y las grabaciones en tu Mac. Tú decides cuánto conservar. Si conectas un servicio externo, puede recibir texto."
-            : "The app saves history and recordings on your Mac. You choose how much to keep. Optional integrations can receive text if you enable them."}
-        </p>
-        <a href={privacy}>
-          {es ? "Cómo protege tus datos" : "How Cotorra handles your data"}
+        <ul class="facts" data-reveal>
+          {facts.map(({ icon, text }, i) => (
+            <li class="r" style={`--i:${i}`}>
+              <Icon {icon} size={18} />
+              {text}
+            </li>
+          ))}
+        </ul>
+        <a class="more" href={privacy}>
+          {es ? "Cómo protege tus datos" : "How Cotorra handles your data"} →
         </a>
       </div>
+      <figure class="r" data-reveal>
+        <a href={`/summary-${lang}.png`}>
+          <img
+            src={`/summary-${lang}.png`}
+            width="1900"
+            height="1180"
+            loading="lazy"
+            alt={
+              es
+                ? "Ampliar la pantalla Resumen de Cotorra con los dictados recientes"
+                : "Enlarge Cotorra’s Summary screen with recent dictations"
+            }
+          />
+        </a>
+        <figcaption>
+          {es
+            ? "Resumen de Cotorra con datos de ejemplo"
+            : "Cotorra’s Summary screen with sample data"}
+        </figcaption>
+      </figure>
     </div>
+    <Models {es} />
   </section>
   <section id="mac" class="wrap split faq">
     <div>
-      <h2>{es ? "Antes de empezar" : "Before you start"}</h2>
+      <h2 data-reveal>
+        <Words text={es ? "Antes de empezar" : "Before you start"} />
+      </h2>
       <p>
         {es
           ? "Cotorra es un proyecto independiente basado en "
@@ -217,12 +156,48 @@ const steps = es
           : " by CJ Pais. Read, change and share the code under the "}
         <a href={license}>{es ? "licencia MIT" : "MIT license"}</a>.
       </p>
-      <a class="source" href={buildGuide(es)}>
-        {es ? "Cómo compilar Cotorra" : "How to build Cotorra"} →
-      </a>
     </div>
     <div>
       <slot />
     </div>
   </section>
+  <section class="cta" data-scene data-once data-steps="700,1800">
+    <div class="wrap">
+      <h2 class="cta-logo" aria-label="Cotorra">
+        <img src="/mark.svg" width="76" height="76" alt="" />
+        <span class="grow" data-at="1">
+          <span>
+            {[..."Cotorra"].map((letter, i) => (
+              <span class="w" style={`--i:${i}`}>
+                {letter}
+              </span>
+            ))}
+          </span>
+        </span>
+      </h2>
+      <p class="cta-line r" data-reveal>
+        {es
+          ? "Gratis y de código abierto, para Mac con Apple Silicon."
+          : "Free and open source, for Apple Silicon Macs."}
+      </p>
+      <div class="actions r" style="--i:1" data-reveal>
+        <a class="primary" href={repo}>
+          <Icon icon={GithubIcon} size={21} />
+          {es ? "Ver en GitHub" : "View on GitHub"}
+        </a>
+      </div>
+      <p class="cta-note r" style="--i:2" data-reveal>
+        {es
+          ? "Mientras preparamos el instalador, "
+          : "While we prepare the installer, "}
+        <a href={buildGuide(es)}>
+          {es ? "compílala desde el código" : "build it from source"}
+        </a>
+        .
+      </p>
+    </div>
+  </section>
 </Layout>
+<script>
+  import "../scripts/scenes";
+</script>

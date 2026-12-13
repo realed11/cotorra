@@ -1,0 +1,199 @@
+/* "Format with your voice": three rows on one side, one stage on the other. */
+.format {
+  max-width: 69rem;
+  display: grid;
+  grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr);
+  align-items: center;
+  gap: clamp(2rem, 6vw, 6rem);
+  padding-block: clamp(3rem, 6vw, 6rem) clamp(4rem, 8vw, 8rem);
+  scroll-margin-top: 1rem;
+}
+.format fieldset {
+  margin-top: clamp(1.5rem, 3vw, 2.5rem);
+}
+/* A row is a radio button: its line of text opens when it is the one
+   playing, and the rule under it fills while its scene lasts. */
+.format-tab {
+  position: relative;
+  display: block;
+  padding: 1.05rem 0 1.1rem;
+  cursor: pointer;
+}
+.format-tab input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.format-title {
+  display: block;
+  color: #8a9a95;
+  font-size: 1.3rem;
+  font-weight: 570;
+  letter-spacing: -0.04em;
+  transition: color 0.3s ease;
+}
+.format-tab:hover .format-title,
+.format-tab input:checked ~ .format-title {
+  color: var(--ink);
+}
+.format-text {
+  display: grid;
+  grid-template-rows: 0fr;
+  color: var(--body);
+  letter-spacing: -0.015em;
+  opacity: 0;
+  transition:
+    grid-template-rows 0.5s var(--out),
+    opacity 0.35s ease;
+}
+.format-text > span {
+  min-height: 0;
+  overflow: hidden;
+  padding-top: 0.3rem;
+}
+.format-tab input:checked ~ .format-text {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+.format-bar {
+  position: absolute;
+  inset: auto 0 0;
+  height: 1px;
+  background: var(--line);
+}
+.format-bar::after {
+  content: "";
+  position: absolute;
+  inset: -0.5px 0;
+  background: var(--green);
+  transform: scaleX(0);
+  transform-origin: left;
+}
+.format-tab input:checked ~ .format-bar::after {
+  transform: none;
+}
+.anim .format-tab input:checked ~ .format-bar::after {
+  animation: fill var(--time) linear both;
+}
+@keyframes fill {
+  from {
+    transform: scaleX(0);
+  }
+}
+.format-tab input:focus-visible ~ .format-title {
+  outline: 3px solid #0274c9;
+  outline-offset: 4px;
+}
+
+.format-stage {
+  display: flex;
+  flex-direction: column;
+  padding: clamp(1.1rem, 3vw, 2.25rem) clamp(1.1rem, 3vw, 2.25rem) 1.2rem;
+}
+.format-pages {
+  position: relative;
+  display: grid;
+  min-height: 11.5rem;
+  padding: 1.1rem 1.4rem 1.6rem;
+  font-size: clamp(1.02rem, 1.5vw, 1.2rem);
+  font-weight: 500;
+  line-height: 1.45;
+  letter-spacing: -0.03em;
+}
+.format-empty {
+  position: absolute;
+  top: 1.25rem;
+  left: 1.4rem;
+  margin: 0;
+}
+.format-empty:not(.on) {
+  visibility: hidden;
+}
+.format-page {
+  grid-area: 1 / 1;
+  visibility: hidden;
+}
+.format:has(.format-tab:nth-of-type(1) input:checked)
+  .format-page:nth-of-type(1),
+.format:has(.format-tab:nth-of-type(2) input:checked)
+  .format-page:nth-of-type(2),
+.format:has(.format-tab:nth-of-type(3) input:checked)
+  .format-page:nth-of-type(3) {
+  visibility: visible;
+}
+@supports not selector(:has(*)) {
+  .format-page:nth-of-type(1) {
+    visibility: visible;
+  }
+}
+.format-page p,
+.format-page ol {
+  margin: 0;
+}
+.format-page ol {
+  padding-left: 1.4em;
+  margin-top: 0.3rem;
+}
+/* "New paragraph": the second sentence starts right under the first and
+   moves down as the blank line opens. */
+.format-break {
+  padding-top: 1.45em;
+  transition: padding-top 0.6s var(--pop) 0.5s;
+}
+.anim .format-break:not(.on) {
+  padding-top: 0;
+  transition: none;
+}
+.format-break .rise {
+  display: inline-block;
+}
+/* The shortcut's text opens in the sentence. */
+.format-address {
+  transition-delay: 0.35s;
+}
+.format-address > span {
+  border-radius: 0.3em;
+}
+.anim .format-address.on > span {
+  animation: fixed 1.6s ease-out 0.5s both;
+}
+.format .voice {
+  margin-top: 0.6rem;
+  min-height: 6.6rem;
+}
+/* Still, the page already holds its text: nobody is dictating. */
+html:not(.anim) .format .voice {
+  display: none;
+}
+html:not(.anim) .format-stage {
+  padding-bottom: clamp(1.1rem, 3vw, 2.25rem);
+}
+.anim .format .said-track {
+  display: grid;
+  mask-image: none;
+  overflow: visible;
+}
+.said-phrase {
+  grid-area: 1 / 1;
+  text-align: center;
+  transition:
+    opacity 0.25s ease,
+    transform 0.4s var(--out);
+}
+.said-phrase.command {
+  color: #9df0c8;
+  font-weight: 550;
+}
+.anim .said-phrase:not(.on) {
+  opacity: 0;
+  transform: translateY(0.5em);
+}
+@media (max-width: 53rem) {
+  .format {
+    grid-template-columns: 1fr;
+  }
+}
