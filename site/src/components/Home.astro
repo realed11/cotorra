@@ -1,5 +1,6 @@
 ---
 import { GithubIcon, PlayIcon } from "@hugeicons/core-free-icons";
+import Personalization from "./Personalization.astro";
 import Demo from "./Demo.astro";
 import Icon from "./Icon.astro";
 import Layout from "./Layout.astro";
@@ -16,8 +17,8 @@ const title = es
   ? "Cotorra · Dictado local y de código abierto para Mac"
   : "Cotorra · Open-source, offline voice dictation for Mac";
 const description = es
-  ? "Una alternativa de código abierto a Wispr Flow y Willow para Mac. Dicta en tus apps, corrige sobre la marcha y trabaja sin conexión tras descargar los modelos."
-  : "An open-source alternative to Wispr Flow and Willow for Mac. Dictate in your apps, correct yourself as you speak and work offline after setup.";
+  ? "Una alternativa de código abierto a Wispr Flow y Willow para Mac. Personaliza tu vocabulario, el tono y los modelos de dictado sin conexión."
+  : "An open-source alternative to Wispr Flow and Willow for Mac. Choose your vocabulary, writing style and local speech models.";
 const steps = es
   ? [
       [
@@ -63,8 +64,8 @@ const steps = es
       </h1>
       <p class="lead">
         {es
-          ? "Mantén pulsada Fn y dicta en cualquier app. Al soltarla, tu Mac puntúa el texto y elimina las muletillas, incluso sin conexión."
-          : "Hold Fn and speak in any app. Let go and your Mac adds punctuation, removes filler words and types for you, even offline."}
+          ? "Mantén pulsada Fn y habla. Al soltarla, Cotorra escribe en tu app con tu vocabulario y el tono que elijas, incluso sin conexión."
+          : "Hold Fn and speak. Let go and Cotorra types in your app using your vocabulary and the tone you choose, even offline."}
       </p>
       <div class="actions">
         <a class="primary" href={repo}>
@@ -90,6 +91,7 @@ const steps = es
       <Demo {es} />
     </div>
   </section>
+  <Personalization {es} />
   <section id="how" class="wrap split steps">
     <div>
       <h2>
@@ -135,6 +137,62 @@ const steps = es
             ? "Tu Mac reconoce la voz y limpia el texto. Una vez descargados los modelos, puedes apagar el wifi y seguir dictando. Sin cuenta, sin suscripción y sin límite de palabras."
             : "Your Mac handles speech recognition and cleanup. Once the models are downloaded, you can turn off Wi-Fi and keep dictating. No account, subscription or word limit."}
         </p>
+        <h3 id="models">
+          {es ? "Tú eliges los modelos" : "Choose your own models"}
+        </h3>
+        <p>
+          {es
+            ? "Cotorra te recomienda una combinación según tus idiomas y la memoria del Mac. Puedes cambiar cada modelo por separado en Ajustes."
+            : "Cotorra suggests a pair based on your languages and your Mac’s memory. You can change either model in Settings."}
+        </p>
+        <dl class="models">
+          <dt>{es ? "Para reconocer tu voz" : "For speech recognition"}</dt>
+          <dd>
+            {es ? "Empieza con " : "Start with "}
+            <strong>Parakeet Ultra</strong>
+            {es
+              ? " para español e inglés o elige "
+              : " for English and Spanish, or switch to "}
+            <strong>Whisper</strong>
+            {es
+              ? " si dictas en otros idiomas, como japonés."
+              : " for languages such as Japanese."}
+          </dd>
+          <dt>{es ? "Para dar forma al texto" : "For text cleanup"}</dt>
+          <dd>
+            {es ? "Elige " : "Choose "}
+            <strong>Gemma 4 E2B</strong>
+            {es
+              ? " para aprovechar tu vocabulario y dar formato a listas, o "
+              : " for vocabulary hints and formatted lists, or "}
+            <strong>Spokenly Cleanup 1</strong>
+            {es
+              ? " si prefieres un modelo más ligero y rápido."
+              : " for a lighter, faster option."}
+          </dd>
+        </dl>
+      </div>
+      <div>
+        <figure>
+          <a href={`/summary-${lang}.png`}>
+            <img
+              src={`/summary-${lang}.png`}
+              width="1900"
+              height="1180"
+              loading="lazy"
+              alt={
+                es
+                  ? "Ampliar la pantalla Resumen de Cotorra con los dictados recientes"
+                  : "Enlarge Cotorra’s Summary screen with recent dictations"
+              }
+            />
+          </a>
+          <figcaption>
+            {es
+              ? "Resumen de Cotorra con datos de ejemplo"
+              : "Cotorra’s Summary screen with sample data"}
+          </figcaption>
+        </figure>
         <p>
           {es
             ? "La app guarda el historial y las grabaciones en tu Mac. Tú decides cuánto conservar. Si conectas un servicio externo, puede recibir texto."
@@ -144,26 +202,6 @@ const steps = es
           {es ? "Cómo protege tus datos" : "How Cotorra handles your data"}
         </a>
       </div>
-      <figure>
-        <a href={`/summary-${lang}.png`}>
-          <img
-            src={`/summary-${lang}.png`}
-            width="1900"
-            height="1180"
-            loading="lazy"
-            alt={
-              es
-                ? "Ampliar la pantalla Resumen de Cotorra con los dictados recientes"
-                : "Enlarge Cotorra’s Summary screen with recent dictations"
-            }
-          />
-        </a>
-        <figcaption>
-          {es
-            ? "Resumen de Cotorra con datos de ejemplo"
-            : "Cotorra’s Summary screen with sample data"}
-        </figcaption>
-      </figure>
     </div>
   </section>
   <section id="mac" class="wrap split faq">

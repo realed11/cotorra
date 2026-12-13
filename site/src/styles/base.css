@@ -199,8 +199,8 @@ footer .brand {
   background: white;
   padding: 0.65rem 1rem;
   border-radius: 0.5rem;
-  transform: translateY(-160%);
+  clip-path: inset(50%);
 }
 .skip:focus {
-  transform: none;
+  clip-path: none;
 }

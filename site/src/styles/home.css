@@ -165,6 +165,23 @@ h1 {
 .local p {
   margin: 1.5rem 0 1rem;
 }
+.local h3 {
+  margin-top: 2rem;
+  font-size: 1.45rem;
+}
+.local h3 + p {
+  margin-top: 0.6rem;
+}
+.models dt {
+  font-weight: 580;
+  letter-spacing: -0.02em;
+}
+.models dd {
+  margin: 0.25rem 0 1rem;
+  color: var(--body);
+  line-height: 1.6;
+  letter-spacing: -0.015em;
+}
 .local a {
   color: var(--green);
   font-weight: 550;
@@ -196,6 +213,8 @@ h1 {
   font-weight: 570;
   color: var(--green);
 }
+#personal,
+#models,
 #how,
 #mac {
   scroll-margin-top: 1rem;
