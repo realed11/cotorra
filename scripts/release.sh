@@ -15,7 +15,8 @@
 # ~/.tauri/cotorra-updater.key). Lose that key and installed copies can no
 # longer be updated.
 #
-# Prints what to upload. Nothing is published from here.
+# Prints what to upload and what to change in the Homebrew tap. Nothing is
+# published from here.
 set -euo pipefail
 # A CDPATH would make `cd` print the folder it picked into the paths below.
 unset CDPATH
@@ -159,6 +160,16 @@ elif ! xcrun stapler validate "$dmg" >/dev/null 2>&1; then
     echo "warning: the disk image has no notarisation ticket stapled (APPLE_API_ISSUER, APPLE_API_KEY and APPLE_API_KEY_PATH notarise it here)" >&2
 fi
 
+# The website and the READMEs link to the image of the latest release under a
+# name that does not change with the version. Copied last, so it carries the
+# stapled ticket.
+unversioned=$bundle/dmg/Cotorra.dmg
+cp "$dmg" "$unversioned"
+checksum=$(shasum -a 256 "$dmg" | cut -d' ' -f1)
+
 echo "Built Cotorra $version. To publish:"
 echo "  gh release create v$version --repo $repo --draft --generate-notes \\"
-echo "    \"$dmg\" \"$archive\" \"$bundle/latest.json\""
+echo "    \"$dmg\" \"$unversioned\" \"$archive\" \"$bundle/latest.json\""
+echo "Once it is public, in Casks/cotorra.rb of ${repo%%/*}/homebrew-cotorra:"
+echo "  version \"$version\""
+echo "  sha256 \"$checksum\""
