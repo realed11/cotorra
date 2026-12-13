@@ -1,32 +1,70 @@
-# Cotorra
+<p align="center">
+  <img src="src-tauri/icons/128x128.png" width="92" alt="">
+</p>
+<h1 align="center">Cotorra</h1>
+<p align="center">
+  <strong>Offline voice dictation for Mac</strong><br>
+  An open-source alternative to Wispr Flow and Willow.
+</p>
+<p align="center">
+  <a href="https://cotorra-mac.vercel.app/">Website</a> ·
+  <a href="#build">Build from source</a> ·
+  <a href="https://cotorra-mac.vercel.app/privacy/">Privacy</a> ·
+  <a href="README.es.md">Español</a>
+</p>
 
-Open-source voice dictation for macOS that runs entirely on your Mac. Hold a key, speak, and cleaned-up text appears in whatever app you are using.
+Hold <kbd>Fn</kbd> and speak in the app you’re using. Change your mind halfway through a sentence. When you let go, Cotorra inserts the corrected text at your cursor. Speech recognition and cleanup run on your Mac, even offline after setup.
 
-> Early development. There are no public builds yet.
+<p align="center">
+  <a href="https://cotorra-mac.vercel.app/#demo"><img width="720" src="docs/demo-en.gif" alt="Simulated dictation. The speaker changes Tuesday to Wednesday. Cotorra inserts “Let’s meet on Wednesday at 10:30.”"></a>
+</p>
 
-## What it does
+**Available from source** for Apple Silicon Macs (M1 or later) running macOS 14 or newer. The signed installer is still in development. Follow [releases](https://github.com/realed11/cotorra/releases) for updates.
 
-- **Dictation anywhere**: hold `Fn` to talk, double-tap for hands-free, `Esc` to cancel.
-- **Local speech recognition**: open models (Parakeet, Whisper) running on Apple Silicon.
-- **Local cleanup**: a small on-device language model removes fillers, fixes punctuation and applies your self-corrections, using the app you are in and your own vocabulary as context.
-- **Out of the way**: a small pill appears only while you dictate, wherever you drag it.
-- **No account or telemetry.** Dictation runs locally. Optional post-processing providers and custom hooks can receive text if you configure them. See [Privacy](site/src/pages/privacy.astro) for storage, permissions and network access.
+## Try it in your own words
 
-## Requirements
+- **Write a message.** Say “Um, let’s meet on Tuesday, no, sorry, Wednesday at ten thirty.” Cotorra writes “Let’s meet on Wednesday at 10:30.”
+- **Dictate a list.** Say “first”, “second” and “third” to number items. Pause around “new line” or “new paragraph” to control the layout.
+- **Teach it a name.** Add a spelling to Vocabulary, or let Cotorra learn from names you correct after dictating.
+- **Reuse a phrase.** Set up “my office” as a text shortcut for your full address. Choose a tone for different apps.
+- **Transcribe a recording.** Drop an audio or video file onto the window and find the result in Dictations.
 
-macOS 14 or later on Apple Silicon.
+<details>
+<summary>See the Summary screen with sample data</summary>
 
-## Development
+![Cotorra’s Summary screen with recent dictations, word count and estimated time saved](site/public/summary-en.png)
 
-You need [Rust](https://rustup.rs/), [Bun](https://bun.sh/), CMake (`brew install cmake`) and the Xcode Command Line Tools.
+</details>
 
-```bash
-bun install
-scripts/build-llama-server.sh   # once: builds the sidecar that runs the cleanup model
+## Build
+
+Install the Xcode Command Line Tools, [Rust](https://rustup.rs/), [Bun](https://bun.sh/) and [CMake](https://cmake.org/download/). Then run the following in Terminal.
+
+```sh
+git clone https://github.com/realed11/cotorra.git
+cd cotorra
+bun install --frozen-lockfile
+scripts/build-llama-server.sh
 bun run tauri dev
 ```
 
-See [AGENTS.md](AGENTS.md) for the architecture and conventions.
+The script builds the local cleanup server. Run it once and again when the pinned version of llama.cpp changes. For subsequent development sessions, use `bun run tauri dev`.
+
+1. Choose your languages and grant Microphone and Accessibility access so Cotorra can hear you and insert text.
+2. Download the models. The default pair takes about 1.4 GB on Macs with less than 16 GB of memory and 3.9 GB on larger Macs. Your language choices can change the download.
+3. Open a note, hold <kbd>Fn</kbd>, speak and release. Double-tap <kbd>Fn</kbd> to dictate hands-free and tap again to finish. Press <kbd>Esc</kbd> to cancel.
+
+## Privacy
+
+No account, subscription, word limit or app telemetry. By default, Cotorra keeps the last 200 dictations and their recordings locally. Cancelled audio may be kept for recovery. You can change retention in Settings.
+
+The app connects to download models and check for updates. Optional processing services and custom hooks can receive text if you configure them. Read [what Cotorra stores, reads and sends](https://cotorra-mac.vercel.app/privacy/) before sharing logs or changing integrations.
+
+## Contribute
+
+[Report a bug or suggest a feature](https://github.com/realed11/cotorra/issues/new). For dictation issues, include a fictional sentence, the result you expected, the actual result, your language and the selected models. Keep private recordings, logs and keys out of public issues.
+
+For code changes, see the [architecture and conventions](AGENTS.md). If you fix a cleanup error, add a regression case to [the sample set](bench/cleanup/samples.json) and describe how you tested it in your pull request.
 
 ## Credits
 

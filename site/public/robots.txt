@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://cotorra-mac.vercel.app/sitemap.xml

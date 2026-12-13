@@ -15,13 +15,19 @@ To check a change, run `bun run check` and `bun run build`. Use
 scripted example. Test pause and resume, reduced motion and the static result
 with JavaScript off. It never requests microphone access.
 
-## Before launch
+## Deployment
 
-- The Mac button is disabled. Once a signed, notarised DMG is public, link it
-  from `src/components/Home.astro`. Check the repository URL, the model credits,
-  the build instructions and the privacy pages in both languages.
+Deploy the `site/` directory to the Cotorra project on Vercel. The production
+URL is [cotorra-mac.vercel.app](https://cotorra-mac.vercel.app/). If the domain
+changes, update `astro.config.mjs`, `public/robots.txt` and both project READMEs.
+The canonical URLs and sitemap use the Astro site setting.
+
+- GitHub and the build guide are the current installation paths. Once a signed,
+  notarised DMG is public, link it from `src/components/Home.astro` and update
+  the two READMEs. Verify the download from both language versions.
 - The model sizes come from `src-tauri/src/catalog/catalog.json` and
   `src-tauri/src/cleanup/models.rs` in the app.
 - Vercel Web Analytics is included only when the build environment has
-  `VERCEL_ENV=production`. Enable it in the hosting project at launch.
-  Fonts and icons are bundled locally.
+  `VERCEL_ENV=production`. Fonts and icons are bundled locally.
+- The two Summary screenshots use fictional dictations and statistics. Keep
+  personal recordings, app data and provider keys out of published assets.

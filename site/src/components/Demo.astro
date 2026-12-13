@@ -20,7 +20,7 @@ const written = es
   : "Let’s meet on Wednesday at 10:30.";
 ---
 
-<figure id="demo" data-state="done" data-spoken={spoken} data-written={written}>
+<figure id="demo" data-state="done">
   <figcaption class="sr">
     {es ? "Ejemplo de dictado. Dices" : "Dictation example. You say"} «{spoken}»{" "}
     {es ? "Cotorra escribe" : "Cotorra writes"} «{written}»
@@ -45,7 +45,6 @@ const written = es
     <div class="message">
       <p>{es ? "Hola, Alex:" : "Hi Alex,"}</p>
       <p>
-        <span class="speech">{es ? "Tú dices" : "You say"}</span>
         <span data-result>{written}</span>
         <span class="caret"></span>
       </p>
@@ -55,50 +54,57 @@ const written = es
       {es ? "Enviar" : "Send"}
     </div>
   </div>
-  <div class="meter" aria-hidden="true">
-    <img src="/mark.svg" width="24" height="24" alt="" />
-    <div class="bars">
-      {[5, 12, 19, 9, 15, 8, 4].map((height, i) => (
-        <i style={`height:${height}px;animation-delay:-${i * 193}ms`}></i>
+  <div class="caption" aria-hidden="true">
+    <strong>{es ? "Tú dices" : "You say"}</strong>
+    <span>
+      {spoken.split(" ").map((word) => (
+        <span data-word>{word} </span>
       ))}
-    </div>
+    </span>
   </div>
-  <button
-    type="button"
-    class="playback"
-    data-pause={es ? "Pausar el ejemplo" : "Pause demo"}
-    data-play={es ? "Reproducir el ejemplo" : "Play demo"}
-    hidden
-  >
-    <Icon icon={PauseIcon} size={17} />
-    <Icon icon={PlayIcon} size={17} />
-  </button>
+  <div class="controls">
+    <div class="meter" aria-hidden="true">
+      <img src="/mark.svg" width="24" height="24" alt="" />
+      <div class="bars">
+        {[5, 12, 19, 9, 15, 8, 4].map((height, i) => (
+          <i style={`height:${height}px;animation-delay:-${i * 193}ms`}></i>
+        ))}
+      </div>
+    </div>
+    <button
+      type="button"
+      class="playback"
+      data-pause={es ? "Pausar el ejemplo" : "Pause demo"}
+      data-play={es ? "Reproducir el ejemplo" : "Play demo"}
+      hidden
+    >
+      <Icon icon={PauseIcon} size={17} />
+      <Icon icon={PlayIcon} size={17} />
+    </button>
+  </div>
+  <p class="note">
+    {es
+      ? "Ejemplo simulado · Sin acceso al micrófono"
+      : "Simulated example · No microphone access"}
+  </p>
 </figure>
 <script>
   const demo = document.querySelector<HTMLElement>("#demo")!;
   const button = demo.querySelector("button")!;
-  const result = demo.querySelector<HTMLElement>("[data-result]")!;
+  const words = demo.querySelectorAll<HTMLElement>("[data-word]");
   const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
-  const { spoken, written } = demo.dataset;
-  // A single timer drives both the dictated words and the final text. Focus
-  // changes, pause and reduced motion never leave a second loop running.
-  const frames = [
-    { state: "done", text: written!, ms: 4600 },
-    ...spoken!.split(" ").map((_, i, words) => ({
-      state: "speaking",
-      text: words.slice(0, i + 1).join(" "),
-      ms: 215,
-    })),
-    { state: "correcting", text: spoken!, ms: 1450 },
-  ];
-  let frame = 0;
+  // Pasting is atomic. Only the caption follows the spoken words.
+  let index = 0;
   let timer: number;
-  let paused = false;
+  let paused = reduced.matches;
   function show() {
     window.clearTimeout(timer);
-    const current = frames[frame];
-    result.textContent = current.text;
-    demo.dataset.state = current.state;
+    const done = index >= words.length;
+    demo.dataset.state = done ? "done" : "speaking";
+    words.forEach((word, i) => {
+      word.classList.toggle("pending", i > index);
+      word.classList.toggle("current", i === index);
+    });
     const playing = !paused && !document.hidden;
     demo.classList.toggle("paused", !playing);
     button.setAttribute(
@@ -106,22 +112,31 @@ const written = es
       (paused ? button.dataset.play : button.dataset.pause)!,
     );
     if (playing) {
-      timer = window.setTimeout(() => {
-        frame = (frame + 1) % frames.length;
-        show();
-      }, current.ms);
+      timer = window.setTimeout(
+        () => {
+          index = done ? 0 : index + 1;
+          show();
+        },
+        done ? 4500 : index === words.length - 1 ? 600 : 250,
+      );
     }
   }
   function reset() {
     paused = reduced.matches;
-    frame = 0;
+    index = paused ? words.length : 0;
     show();
   }
   button.hidden = false;
   button.addEventListener("click", () => {
     paused = !paused;
-    if (!paused && !frame) frame = 1;
+    if (!paused && index >= words.length) index = 0;
     show();
+  });
+  document.querySelector("[data-replay]")?.addEventListener("click", () => {
+    paused = false;
+    index = 0;
+    show();
+    button.focus({ preventScroll: true });
   });
   document.addEventListener("visibilitychange", show);
   reduced.addEventListener("change", reset);
@@ -130,9 +145,9 @@ const written = es
 <style>
   figure {
     position: relative;
-    margin: clamp(2.5rem, 6vh, 4rem) auto 0;
+    margin: clamp(1.7rem, 4vh, 3rem) auto 0;
     width: min(37rem, 100%);
-    scroll-margin-top: 20vh;
+    scroll-margin-top: 10vh;
     color: #232722;
     text-align: left;
   }
@@ -221,24 +236,50 @@ const written = es
   .message {
     padding: 1.15rem 1.45rem;
     font-size: 1.03rem;
-    min-height: 10.8rem;
+    min-height: 9rem;
+    padding-bottom: 3.8rem;
     letter-spacing: -0.02em;
   }
   .message p + p {
     margin-top: 0.65rem;
   }
-  .speech {
-    display: none;
-    background: #e4f6ed;
-    color: #17694f;
-    font-size: 0.78rem;
-    padding: 0.12rem 0.5rem;
-    border-radius: 0.4rem;
-    margin-right: 0.45rem;
-    font-weight: 550;
+  .caption {
+    margin: 1.25rem auto 0;
+    color: white;
+    display: flex;
+    align-items: baseline;
+    gap: 0.9rem;
+    line-height: 1.45;
+    text-wrap: pretty;
+    border-radius: 1.1rem;
+    padding: 0.85rem 1.25rem;
+    background: #062d2adb;
+    backdrop-filter: blur(18px);
+    box-shadow: inset 0 1px 0 #ffffff35;
   }
-  figure:not([data-state="done"]) .speech {
-    display: inline-block;
+  .caption strong {
+    color: #a5edca;
+    white-space: nowrap;
+    font-size: 0.83rem;
+    font-weight: 580;
+  }
+  .pending {
+    color: #b7cec9;
+  }
+  .current {
+    background: #326e5f;
+    border-radius: 0.22rem;
+    box-shadow: 0 0 0 2px #326e5f;
+  }
+  [data-state="speaking"] [data-result] {
+    display: none;
+  }
+  .note {
+    margin-top: 0.7rem;
+    text-align: center;
+    color: white;
+    font-size: 0.78rem;
+    text-shadow: 0 1px 4px #063732;
   }
   .caret {
     display: inline-block;
@@ -247,10 +288,6 @@ const written = es
     vertical-align: -0.18em;
     margin-left: 2px;
     background: #2489fc;
-  }
-  [data-state="speaking"] [data-result],
-  [data-state="correcting"] [data-result] {
-    color: #52605b;
   }
   .send {
     position: absolute;
@@ -263,6 +300,9 @@ const written = es
     gap: 0.45rem;
     font-weight: 500;
     font-size: 0.81rem;
+  }
+  .controls {
+    position: relative;
   }
   .meter {
     position: relative;
@@ -287,14 +327,14 @@ const written = es
   }
   .playback {
     position: absolute;
-    bottom: 0.22rem;
+    bottom: 0;
     left: calc(50% + 4.65rem);
     display: grid;
     place-items: center;
-    width: 2.3rem;
-    height: 2.3rem;
+    width: 2.75rem;
+    height: 2.75rem;
     border-radius: 50%;
-    background: #062c2d75;
+    background: #062c2dbd;
     color: white;
     border: 1px solid #ffffff66;
   }
@@ -319,6 +359,15 @@ const written = es
     }
   }
   @media (max-width: 35rem) {
+    .caption {
+      padding: 0.75rem 1rem;
+      font-size: 0.93rem;
+      display: block;
+    }
+    .caption strong {
+      display: block;
+      margin-bottom: 0.25rem;
+    }
     .toolbar {
       height: 2.5rem;
       padding: 0 1rem;
@@ -345,7 +394,8 @@ const written = es
     .message {
       padding: 1rem;
       font-size: 0.95rem;
-      min-height: 12.35rem;
+      min-height: 10rem;
+      padding-bottom: 3.6rem;
     }
     .send {
       right: 1rem;

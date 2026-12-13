@@ -1,9 +1,11 @@
 ---
-import { AppleIcon, SourceCodeIcon } from "@hugeicons/core-free-icons";
+import { GithubIcon, PlayIcon } from "@hugeicons/core-free-icons";
 import Demo from "./Demo.astro";
 import Icon from "./Icon.astro";
 import Layout from "./Layout.astro";
+import { repo, buildGuide, license } from "../links";
 import "../styles/home.css";
+
 interface Props {
   lang: "es" | "en";
 }
@@ -11,129 +13,109 @@ const { lang } = Astro.props;
 const es = lang === "es";
 const privacy = es ? "/es/privacidad/" : "/privacy/";
 const title = es
-  ? "Cotorra · Dictado por voz para Mac"
-  : "Cotorra · Voice dictation for Mac";
+  ? "Cotorra · Dictado local y de código abierto para Mac"
+  : "Cotorra · Open-source, offline voice dictation for Mac";
 const description = es
-  ? "Dicta en cualquier app de tu Mac. Cotorra elimina muletillas, puntúa y aplica tus correcciones. Gratis, de código abierto y sin conexión tras la descarga inicial."
-  : "Dictate in any Mac app. Cotorra removes filler words, adds punctuation and keeps your corrections. Free, open source and offline after setup.";
+  ? "Una alternativa de código abierto a Wispr Flow y Willow para Mac. Dicta en tus apps, corrige sobre la marcha y trabaja sin conexión tras descargar los modelos."
+  : "An open-source alternative to Wispr Flow and Willow for Mac. Dictate in your apps, correct yourself as you speak and work offline after setup.";
 const steps = es
   ? [
       [
-        "Mantén pulsada la tecla Fn",
-        "Coloca el cursor en un correo, una nota o un chat. Pulsa Fn dos veces si prefieres dictar sin mantenerla pulsada.",
+        "Haz una lista",
+        "Di «primero», «segundo» y «tercero». Cotorra numera los puntos y coloca cada uno en su línea.",
       ],
       [
-        "Habla con naturalidad",
-        "Puedes dudar, repetirte o cambiar de idea. Cotorra quita las muletillas, añade puntuación y usa los nombres de tu vocabulario.",
+        "Cambia de párrafo",
+        "Haz una pausa, di «nuevo párrafo» y sigue hablando. La siguiente frase empieza después de una línea en blanco.",
       ],
       [
-        "Suelta la tecla",
-        "El texto aparece donde dejaste el cursor. Si cambias de idea antes de terminar, pulsa Esc para cancelar.",
+        "Ahórrate las repeticiones",
+        "Guarda tu dirección como «mi oficina» en Atajos de texto. La próxima vez, basta con decir esas dos palabras.",
       ],
     ]
   : [
       [
-        "Hold down Fn",
-        "Put your cursor in an email, a note or a chat. Double-tap Fn to dictate hands-free.",
+        "Make a list",
+        "Say “first”, “second” and “third”. Cotorra numbers the items and puts each one on its own line.",
       ],
       [
-        "Speak naturally",
-        "Pause, repeat yourself or change your mind. Cotorra removes fillers, adds punctuation and uses the names in your vocabulary.",
+        "Start a paragraph",
+        "Pause, say “new paragraph” and keep talking. The next sentence starts after a blank line.",
       ],
       [
-        "Let go",
-        "Your text appears where you left the cursor. Press Esc to cancel before you finish.",
+        "Skip the repetition",
+        "Save your address as “my office” in Text shortcuts. Next time, just say those two words.",
       ],
-    ];
-const comparison = es
-  ? [
-      ["Precio", "Gratis, sin límite de palabras", "Cuota mensual o anual"],
-      ["Cuenta", "Sin registro", "Suele requerir registro"],
-      [
-        "Dictado sin conexión",
-        "Sí, tras descargar los modelos",
-        "Depende del servicio",
-      ],
-      ["Código fuente", "Licencia MIT", "Depende del servicio"],
-    ]
-  : [
-      ["Price", "Free, with no word limit", "Monthly or yearly fee"],
-      ["Account", "None needed", "Usually required"],
-      [
-        "Offline dictation",
-        "Yes, after downloading the models",
-        "Varies by service",
-      ],
-      ["Source code", "Open under the MIT license", "Varies by service"],
     ];
 ---
 
 <Layout {lang} {title} {description}>
   <section class="hero">
     <div class="wrap">
+      <p class="positioning">
+        {es
+          ? "Una alternativa de código abierto a Wispr Flow y Willow"
+          : "An open-source alternative to Wispr Flow and Willow"}
+      </p>
       <h1>
         {es ? "Habla." : "You speak."}{" "}
         <span>{es ? "Cotorra escribe." : "Cotorra writes."}</span>
       </h1>
       <p class="lead">
         {es
-          ? "Dicta en cualquier app. Cotorra limpia y puntúa tu texto."
-          : "Dictate in any app. Cotorra cleans up your words."}{" "}
-        <span>
-          {es
-            ? "Gratis, de código abierto y 100 % en tu Mac."
-            : "Free, open source and entirely on your Mac."}
-        </span>
+          ? "Mantén pulsada Fn y dicta en cualquier app. Al soltarla, tu Mac puntúa el texto y elimina las muletillas, incluso sin conexión."
+          : "Hold Fn and speak in any app. Let go and your Mac adds punctuation, removes filler words and types for you, even offline."}
       </p>
       <div class="actions">
-        <button disabled>
-          <Icon icon={AppleIcon} size={22} />
-          {es ? "Próximamente para Mac" : "Coming soon for Mac"}
-        </button>
-        <a href="#open-source">
-          <Icon icon={SourceCodeIcon} />
-          {es ? "Código abierto" : "Open source"}
+        <a class="primary" href={repo}>
+          <Icon icon={GithubIcon} size={21} />
+          {es ? "Ver en GitHub" : "View on GitHub"}
+        </a>
+        <a href="#demo" data-replay>
+          <Icon icon={PlayIcon} size={17} />
+          {es ? "Ver demo" : "Watch demo"}
         </a>
       </div>
       <p class="spec">
         {es
-          ? "macOS 14 o posterior con Apple Silicon"
-          : "macOS 14 or later on Apple Silicon"}
+          ? "Gratis para Mac con Apple Silicon. "
+          : "Free for Apple Silicon Macs. "}
+        <a href={buildGuide(es)}>
+          {es ? "Compila desde el código" : "Build from source"}
+        </a>
+        {es
+          ? " mientras preparamos el instalador."
+          : " while we prepare the installer."}
       </p>
       <Demo {es} />
     </div>
   </section>
-  <section class="wrap split steps">
+  <section id="how" class="wrap split steps">
     <div>
       <h2>
-        {es
-          ? "De tu voz al texto con una tecla."
-          : "One key from speech to text."}
+        {es ? "De una frase a una lista." : "One sentence. A whole to-do list."}
       </h2>
       <dl class="transcript">
         <dt>{es ? "Tú dices" : "You say"}</dt>
         <dd>
-          {es ? (
-            <>
-              <s>Eh,</s> podemos vernos <s>el martes, no, perdón,</s> el
-              miércoles a las diez y media.
-            </>
-          ) : (
-            <>
-              <s>Um,</s> let’s meet on <s>Tuesday, no, sorry,</s> Wednesday at
-              ten thirty.
-            </>
-          )}
+          {es
+            ? "«Para mañana necesito tres cosas, primero, revisar el contrato, segundo, llamar al gestor y, tercero, enviar la factura.»"
+            : "“Three things for tomorrow, first, review the contract, second, call the accountant and third, send the invoice.”"}
         </dd>
         <dt>{es ? "Cotorra escribe" : "Cotorra writes"}</dt>
         <dd>
           {es
-            ? "Podemos vernos el miércoles a las 10:30."
-            : "Let’s meet on Wednesday at 10:30."}
+            ? "Para mañana necesito tres cosas:"
+            : "Three things for tomorrow:"}
+          <ol>
+            <li>{es ? "Revisar el contrato" : "Review the contract"}</li>
+            <li>{es ? "Llamar al gestor" : "Call the accountant"}</li>
+            <li>{es ? "Enviar la factura" : "Send the invoice"}</li>
+          </ol>
         </dd>
       </dl>
     </div>
-    <ol>
+    <ol class="features">
       {steps.map(([heading, text]) => (
         <li>
           <h3>{heading}</h3>
@@ -142,7 +124,7 @@ const comparison = es
       ))}
     </ol>
   </section>
-  <section class="local" id="open-source">
+  <section class="local">
     <div class="wrap split">
       <div>
         <h2>
@@ -150,37 +132,57 @@ const comparison = es
         </h2>
         <p>
           {es
-            ? "Tu Mac reconoce la voz y limpia el texto con modelos abiertos. Una vez descargados, puedes apagar el wifi y seguir dictando. Sin cuenta, sin telemetría y sin montar un servidor."
-            : "Your Mac transcribes speech and cleans up text using open models. Once they’re downloaded, turn off Wi-Fi and keep dictating. No account, telemetry or server to set up."}
+            ? "Tu Mac reconoce la voz y limpia el texto. Una vez descargados los modelos, puedes apagar el wifi y seguir dictando. Sin cuenta, sin suscripción y sin límite de palabras."
+            : "Your Mac handles speech recognition and cleanup. Once the models are downloaded, you can turn off Wi-Fi and keep dictating. No account, subscription or word limit."}
+        </p>
+        <p>
+          {es
+            ? "La app guarda el historial y las grabaciones en tu Mac. Tú decides cuánto conservar. Si conectas un servicio externo, puede recibir texto."
+            : "The app saves history and recordings on your Mac. You choose how much to keep. Optional integrations can receive text if you enable them."}
         </p>
         <a href={privacy}>
           {es ? "Cómo protege tus datos" : "How Cotorra handles your data"}
         </a>
       </div>
-      <table>
-        <thead>
-          <tr>
-            <td></td>
-            <th scope="col">Cotorra</th>
-            <th scope="col">
-              {es ? "Apps de suscripción" : "Subscription apps"}
-            </th>
-          </tr>
-        </thead>
-        <tbody>
-          {comparison.map(([key, value, other]) => (
-            <tr>
-              <th scope="row">{key}</th>
-              <td>{value}</td>
-              <td>{other}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+      <figure>
+        <a href={`/summary-${lang}.png`}>
+          <img
+            src={`/summary-${lang}.png`}
+            width="1900"
+            height="1180"
+            loading="lazy"
+            alt={
+              es
+                ? "Ampliar la pantalla Resumen de Cotorra con los dictados recientes"
+                : "Enlarge Cotorra’s Summary screen with recent dictations"
+            }
+          />
+        </a>
+        <figcaption>
+          {es
+            ? "Resumen de Cotorra con datos de ejemplo"
+            : "Cotorra’s Summary screen with sample data"}
+        </figcaption>
+      </figure>
     </div>
   </section>
   <section id="mac" class="wrap split faq">
-    <h2>{es ? "Antes de empezar" : "Before you start"}</h2>
+    <div>
+      <h2>{es ? "Antes de empezar" : "Before you start"}</h2>
+      <p>
+        {es
+          ? "Cotorra es un proyecto independiente basado en "
+          : "Cotorra is an independent project built on "}
+        <a href="https://github.com/cjpais/Handy">Handy</a>
+        {es
+          ? ", de CJ Pais. Puedes leer, modificar y compartir el código bajo la "
+          : " by CJ Pais. Read, change and share the code under the "}
+        <a href={license}>{es ? "licencia MIT" : "MIT license"}</a>.
+      </p>
+      <a class="source" href={buildGuide(es)}>
+        {es ? "Cómo compilar Cotorra" : "How to build Cotorra"} →
+      </a>
+    </div>
     <div>
       <slot />
     </div>

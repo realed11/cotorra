@@ -3,6 +3,7 @@ import "@fontsource-variable/inter/index.css";
 import "../styles/base.css";
 import Analytics from "@vercel/analytics/astro";
 import { Globe02Icon } from "@hugeicons/core-free-icons";
+import { repo, license } from "../links";
 import Icon from "./Icon.astro";
 
 interface Props {
@@ -17,6 +18,8 @@ const home = es ? "/es/" : "/";
 const privacy = es ? "/es/privacidad/" : "/privacy/";
 const enPath = policy ? "/privacy/" : "/";
 const esPath = policy ? "/es/privacidad/" : "/es/";
+const absolute = (path: string) => new URL(path, Astro.site).href;
+const canonical = absolute(Astro.url.pathname);
 const other = es ? "en" : "es";
 ---
 
@@ -30,22 +33,29 @@ const other = es ? "en" : "es";
     <meta property="og:title" content={title} />
     <meta property="og:description" content={description} />
     <meta property="og:type" content="website" />
+    <meta property="og:url" content={canonical} />
+    <meta property="og:image" content={absolute(`/share-${lang}.png`)} />
+    <meta property="og:image:alt" content={title} />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="canonical" href={canonical} />
+    <link rel="alternate" hreflang="x-default" href={absolute(enPath)} />
     <link rel="icon" href="/mark.svg" type="image/svg+xml" />
-    <link rel="alternate" hreflang="en" href={enPath} />
-    <link rel="alternate" hreflang="es" href={esPath} />
+    <link rel="alternate" hreflang="en" href={absolute(enPath)} />
+    <link rel="alternate" hreflang="es" href={absolute(esPath)} />
   </head>
   <body>
+    <a class="skip" href="#content">
+      {es ? "Saltar al contenido" : "Skip to content"}
+    </a>
     <header class="top wrap">
       <a class="brand" href={home}>
         <img src="/mark.svg" alt="" width="34" height="34" />
         Cotorra
       </a>
       <nav aria-label={es ? "Principal" : "Main"}>
-        <a href={home + "#demo"}>{es ? "Cómo funciona" : "How it works"}</a>
-        <a href={home + "#open-source"}>
-          {es ? "Código abierto" : "Open source"}
-        </a>
-        <a href={home + "#mac"}>{es ? "Requisitos" : "Requirements"}</a>
+        <a href={home + "#how"}>{es ? "Cómo funciona" : "How it works"}</a>
+        <a href={repo}>GitHub</a>
+        <a href={home + "#mac"}>{es ? "Preguntas frecuentes" : "FAQ"}</a>
         <a href={privacy} aria-current={policy ? "page" : undefined}>
           {es ? "Privacidad" : "Privacy"}
         </a>
@@ -60,7 +70,7 @@ const other = es ? "en" : "es";
         {es ? "English" : "Español"}
       </a>
     </header>
-    <main>
+    <main id="content">
       <slot />
     </main>
     <footer class="wrap">
@@ -72,7 +82,8 @@ const other = es ? "en" : "es";
         {es ? "Hecha por" : "Made by"}{" "}
         <a href="https://github.com/realed11">realed11</a>
       </span>
-      <a href={home + "#open-source"}>{es ? "Licencia MIT" : "MIT license"}</a>
+      <a href={repo}>GitHub</a>
+      <a href={license}>{es ? "Licencia MIT" : "MIT license"}</a>
       <a href={policy ? home : privacy}>
         {policy ? (es ? "Inicio" : "Home") : es ? "Privacidad" : "Privacy"}
       </a>

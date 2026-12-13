@@ -9,16 +9,24 @@
     #ecf8e6 53%,
     #fff8df 64%
   );
-  padding: calc(var(--nav) + clamp(3rem, 7vh, 6rem)) 0 3rem;
+  padding: calc(var(--nav) + clamp(1.3rem, 4vh, 3.5rem)) 0 3rem;
   margin-top: calc(-1 * var(--nav));
 }
 .hero::before {
   content: "";
   position: absolute;
   inset: auto 0 0;
-  height: 62%;
+  height: 59%;
   background: url("/sierra.svg") center bottom / 100% 100% no-repeat;
   z-index: -1;
+}
+.positioning {
+  color: #155347;
+  font-size: clamp(0.9rem, 1.15vw, 1.04rem);
+  font-weight: 560;
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+  margin-bottom: 0.9rem;
 }
 h1 {
   font-size: clamp(3.35rem, 6.3vw, 6.5rem);
@@ -42,7 +50,7 @@ h1 {
   gap: 0.65rem;
 }
 .actions {
-  margin: 1.9rem auto 0.88rem;
+  margin: 1.4rem auto 0.8rem;
   flex-wrap: wrap;
 }
 .actions > * {
@@ -61,12 +69,22 @@ h1 {
 .actions a:hover {
   background: white;
 }
-.actions button {
+.actions .primary {
   background: #0a503e;
   box-shadow:
     inset 0 1px 2px #ffffff57,
     0 3px 6px #16443520;
   color: white;
+}
+.actions .primary:hover {
+  background: #093d32;
+  color: white;
+}
+.actions a {
+  transition: background-color 160ms ease;
+}
+.actions a:active {
+  transform: translateY(1px);
 }
 .spec {
   color: #415c55;
@@ -86,17 +104,17 @@ h1 {
   line-height: 1.65;
   letter-spacing: -0.015em;
 }
-.steps ol {
+.features {
   list-style: none;
   padding: 0;
   counter-reset: step;
 }
-.steps li {
+.features li {
   position: relative;
   padding-left: 3.2rem;
   counter-increment: step;
 }
-.steps li::before {
+.features li::before {
   content: counter(step);
   position: absolute;
   left: 0;
@@ -109,12 +127,12 @@ h1 {
   color: var(--green);
   background: #e2f5ee;
 }
-.steps li + li {
+.features li + li {
   margin-top: 1.75rem;
   border-top: 1px solid var(--line);
   padding-top: 1.75rem;
 }
-.steps li + li::before {
+.features li + li::before {
   top: 1.5rem;
 }
 .steps p {
@@ -133,8 +151,9 @@ h1 {
   font-size: 1.16rem;
   line-height: 1.45;
 }
-.transcript s {
-  color: #677971;
+.transcript ol {
+  padding-left: 1.45em;
+  margin-top: 0.25rem;
 }
 .transcript dd:last-child {
   color: var(--green);
@@ -150,30 +169,36 @@ h1 {
   color: var(--green);
   font-weight: 550;
 }
-table {
-  border-collapse: collapse;
-  text-align: left;
-  font-size: 0.92rem;
-  color: var(--body);
+.local .split,
+.steps {
+  align-items: center;
 }
-td,
-th {
-  padding: 1rem 0.5rem;
-  border-bottom: 1px solid #cbded2;
-  font-weight: 400;
+.local img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 0.9rem;
+  box-shadow:
+    0 1.25rem 3.5rem -1.2rem #123b353d,
+    0 0 0 1px #07382e1c;
 }
-th {
-  font-weight: 550;
-  color: var(--ink);
+.local figcaption {
+  text-align: center;
+  font-size: 0.8rem;
+  color: var(--muted);
+  margin-top: 1rem;
 }
-th:first-child {
-  padding-left: 0;
+.faq h2 + p {
+  margin: 1.25rem 0 0;
 }
-tr > :nth-child(2) {
+.source {
+  display: inline-block;
+  font-weight: 570;
   color: var(--green);
-  font-weight: 580;
-  background: #e0f1e7;
-  padding-inline: 1rem;
+}
+#how,
+#mac {
+  scroll-margin-top: 1rem;
 }
 .faq details {
   border-bottom: 1px solid var(--line);
@@ -194,13 +219,13 @@ summary::-webkit-details-marker {
   display: none;
 }
 summary::after {
-  content: "+";
+  content: "+" / "";
   font-size: 1.5rem;
   line-height: 1;
   font-weight: 400;
 }
 [open] summary::after {
-  content: "−";
+  content: "−" / "";
 }
 .faq p {
   padding-bottom: 1.4rem;
@@ -210,7 +235,7 @@ summary::after {
     grid-template-columns: 1fr;
   }
   .hero {
-    padding-block: calc(var(--nav) + 2.8rem) 2.5rem;
+    padding-block: calc(var(--nav) + 2rem) 2rem;
   }
   .hero::before {
     height: 55%;
@@ -230,16 +255,23 @@ summary::after {
   }
   .actions {
     margin-top: 1.4rem;
+    gap: 0.45rem;
   }
   .actions > * {
-    font-size: 0.92rem;
     height: 2.9rem;
+    padding-inline: 0.85rem;
+    gap: 0.4rem;
+    font-size: 0.87rem;
   }
-  .actions a {
-    display: none;
+  .positioning {
+    max-width: 22rem;
+    margin-inline: auto;
   }
   .spec {
-    font-size: 0.77rem;
+    max-width: 23rem;
+    margin-inline: auto;
+    text-wrap: balance;
+    font-size: 0.8rem;
   }
   .hero::before {
     height: 48%;
@@ -248,21 +280,12 @@ summary::after {
   .hero {
     padding-top: calc(var(--nav) + 1.8rem);
   }
-  table {
-    font-size: 0.78rem;
-    overflow-wrap: anywhere;
-    table-layout: fixed;
-    width: 100%;
-  }
-  tr > :nth-child(2),
-  td,
-  th {
-    padding: 0.7rem 0.45rem;
-  }
 }
-
-@media (min-width: 40rem) {
-  .lead span {
-    display: block;
+@media (max-width: 22rem) {
+  .actions > * {
+    padding-inline: 0.75rem;
+  }
+  .actions svg {
+    display: none;
   }
 }

@@ -191,3 +191,16 @@ footer .brand {
     scroll-behavior: smooth;
   }
 }
+.skip {
+  position: fixed;
+  top: 0.75rem;
+  left: 0.75rem;
+  z-index: 3;
+  background: white;
+  padding: 0.65rem 1rem;
+  border-radius: 0.5rem;
+  transform: translateY(-160%);
+}
+.skip:focus {
+  transform: none;
+}
