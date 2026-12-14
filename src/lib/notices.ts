@@ -71,6 +71,10 @@ const NOTICE_DISPLAY: Record<NoticeCode, NoticeDisplay> = {
   DictationCancelled: {
     title: "errors.dictationCancelledTitle",
   },
+  // Its button installs the version instead of undoing anything.
+  UpdateAvailable: {
+    title: "errors.updateAvailableTitle",
+  },
   MicrophoneChanged: {
     title: "errors.microphoneChangedTitle",
     explanation: (t) => t("errors.microphoneChanged"),

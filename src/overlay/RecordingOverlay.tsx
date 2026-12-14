@@ -369,7 +369,9 @@ const RecordingOverlay: React.FC = () => {
                   className="card-action"
                   onClick={() => commands.runNoticeAction(action)}
                 >
-                  {t("overlay.undo")}
+                  {action.kind === "install_update"
+                    ? t("overlay.update")
+                    : t("overlay.undo")}
                 </button>
               ) : (
                 explanation && <span>{explanation}</span>

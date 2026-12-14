@@ -1711,7 +1711,11 @@ export type NoticeAction =
 /**
  * Undo a cancel: transcribe the kept recording and paste it.
  */
-{ kind: "recover_dictation"; entry_id: number }
+{ kind: "recover_dictation"; entry_id: number } | 
+/**
+ * Not an undo: install the version the notice announces and restart.
+ */
+{ kind: "install_update" }
 /**
  * The frontend maps each code to its text in `src/lib/notices.ts`.
  */
@@ -1738,7 +1742,11 @@ export type NoticeCode = "TranscriptionFailed" | "PasteFailed" | "NoMicrophone" 
  * The recording microphone changed without the user choosing it;
  * `detail` is its name.
  */
-"MicrophoneChanged"
+"MicrophoneChanged" | 
+/**
+ * A newer version is published; `detail` is its number.
+ */
+"UpdateAvailable"
 export type NoticeLevel = 
 /**
  * Nothing came out, or Handy can't do its job.

@@ -911,6 +911,7 @@
     "wordLearnedTitle": "Añadido al vocabulario: {{detail}}",
     "dictationCancelledTitle": "Dictado cancelado. ¿Ha sido sin querer?",
     "microphoneChangedTitle": "Usando {{detail}}",
+    "updateAvailableTitle": "Cotorra {{detail}} ya está disponible",
     "microphoneChanged": "Cotorra usará este micrófono para dictar"
   },
   "notices": {
@@ -938,7 +939,8 @@
     "transcribing": "Transcribiendo",
     "processing": "Puliendo",
     "dismiss": "Cerrar",
-    "undo": "Deshacer"
+    "undo": "Deshacer",
+    "update": "Actualizar"
   },
   "secureInput": {
     "blockedWithCulprit_one": "{{name}} puede estar bloqueando 1 atajo",

@@ -209,6 +209,7 @@ fn initialize_core_logic(app_handle: &AppHandle) {
     }
     app_handle.manage(tray::TrayState::new());
     app_handle.manage(mic_monitor::MicMonitor::default());
+    app_update::watch(app_handle);
     app_handle.manage(TranscriptionJobManager::new(app_handle));
 
     // Note: Shortcuts are NOT initialized here.

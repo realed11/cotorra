@@ -1,15 +1,86 @@
 //! Looking for a newer version and installing it, for the window's update
-//! button. The window names no server, proxy or header: every request goes to
+//! button and for the indicator's card. [`watch`] looks from the backend, so
+//! a copy whose window is never opened still learns of a release: closing the
+//! window only hides it, and one left open for five days never saw 0.1.1.
+//! The window names no server, proxy or header: every request goes to
 //! the address in `tauri.conf.json`, and the window has no permission for the
 //! updater plugin's own commands (`window_permissions.rs`).
 
+use crate::notices::{self, Notice, NoticeAction, NoticeCode, NoticeSource};
 use crate::settings::{get_settings, update_checks_effectively_enabled};
+use log::{debug, error, info};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter};
 use tauri_plugin_updater::{Update, UpdaterExt};
 
 /// Carries how much of the update has been downloaded, from 0 to 100.
 const DOWNLOAD_PROGRESS: &str = "update-download-progress";
+
+/// Tells the window that a newer version was found, for its sidebar.
+const FOUND: &str = "update-available";
+
+/// The first look waits for the network of a copy started at login.
+const FIRST_LOOK: Duration = Duration::from_secs(60);
+const LOOK_EVERY: Duration = Duration::from_secs(60 * 60);
+/// The card goes by itself after a few seconds, so a version still not
+/// installed is announced again, but not every hour.
+const TELL_AGAIN_AFTER: Duration = Duration::from_secs(24 * 60 * 60);
+
+/// Looks for a newer version for as long as the app runs. One that is found
+/// is offered on the indicator's card, with a button that installs it, and
+/// in the window's sidebar.
+pub fn watch(app: &AppHandle) {
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let mut told = None;
+        tokio::time::sleep(FIRST_LOOK).await;
+        loop {
+            match newest(&app).await {
+                Ok(Some(update)) => {
+                    let _ = app.emit(FOUND, ());
+                    let now = Instant::now();
+                    if is_due(told, now) {
+                        told = Some(now);
+                        info!("Version {} is out: offered on the card", update.version);
+                        notices::inform(
+                            &app,
+                            Notice::new(NoticeCode::UpdateAvailable, NoticeSource::Dictation)
+                                .with_detail(update.version.clone())
+                                .with_action(NoticeAction::InstallUpdate),
+                        );
+                    }
+                }
+                Ok(None) => {}
+                Err(e) => debug!("Could not look for an update: {e}"),
+            }
+            tokio::time::sleep(LOOK_EVERY).await;
+        }
+    });
+}
+
+/// Whether a version found now is announced, given when one last was.
+fn is_due(told: Option<Instant>, now: Instant) -> bool {
+    told.is_none_or(|told| now.duration_since(told) >= TELL_AGAIN_AFTER)
+}
+
+/// The card's button: installs the newest version and restarts into it. The
+/// card is gone by then, so a failure opens the window, whose sidebar offers
+/// the update again.
+pub fn install_in_background(app: &AppHandle) {
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        match install_update(app.clone()).await {
+            Ok(true) => app.restart(),
+            Ok(false) => info!("The update offered on the card is no longer published"),
+            Err(e) => {
+                error!("Could not install the update from the card: {e}");
+                crate::show_main_window(&app);
+                let _ = app.emit(FOUND, ());
+            }
+        }
+    });
+}
 
 /// Whether a newer version is published.
 #[tauri::command]
@@ -92,8 +163,17 @@ fn percent(received: u64, total: Option<u64>) -> u8 {
 
 #[cfg(test)]
 mod tests {
-    use super::{percent, OneInstall};
+    use super::{is_due, percent, OneInstall, TELL_AGAIN_AFTER};
     use std::sync::atomic::AtomicBool;
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn a_version_is_announced_when_found_and_again_a_day_later() {
+        let found = Instant::now();
+        assert!(is_due(None, found));
+        assert!(!is_due(Some(found), found + Duration::from_secs(3600)));
+        assert!(is_due(Some(found), found + TELL_AGAIN_AFTER));
+    }
 
     #[test]
     fn a_second_install_is_refused_while_one_runs_and_after_it_replaced_the_app() {

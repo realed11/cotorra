@@ -71,6 +71,8 @@ pub enum NoticeCode {
     /// The recording microphone changed without the user choosing it;
     /// `detail` is its name.
     MicrophoneChanged,
+    /// A newer version is published; `detail` is its number.
+    UpdateAvailable,
 }
 
 impl NoticeCode {
@@ -89,9 +91,10 @@ impl NoticeCode {
             | Self::FilePostProcessFailed
             | Self::CleanupFailed
             | Self::NoTextField => NoticeLevel::Warning,
-            Self::WordLearned | Self::DictationCancelled | Self::MicrophoneChanged => {
-                NoticeLevel::Info
-            }
+            Self::WordLearned
+            | Self::DictationCancelled
+            | Self::MicrophoneChanged
+            | Self::UpdateAvailable => NoticeLevel::Info,
         }
     }
 
@@ -114,6 +117,7 @@ impl NoticeCode {
             Self::WordLearned => &strings.word_learned_title,
             Self::DictationCancelled => &strings.dictation_cancelled_title,
             Self::MicrophoneChanged => &strings.microphone_changed_title,
+            Self::UpdateAvailable => &strings.update_available_title,
         }
     }
 }
@@ -126,6 +130,8 @@ pub enum NoticeAction {
     ForgetWords { words: Vec<String> },
     /// Undo a cancel: transcribe the kept recording and paste it.
     RecoverDictation { entry_id: i64 },
+    /// Not an undo: install the version the notice announces and restart.
+    InstallUpdate,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -298,6 +304,7 @@ pub fn run_notice_action(app: AppHandle, action: NoticeAction) {
         NoticeAction::RecoverDictation { entry_id } => {
             crate::recovery::recover_in_background(&app, entry_id)
         }
+        NoticeAction::InstallUpdate => crate::app_update::install_in_background(&app),
     }
 }
 
