@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { relaunch } from "@tauri-apps/plugin-process";
 import { listen } from "@tauri-apps/api/event";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { commands } from "@/bindings";
 import { ProgressBar } from "../shared";
 import { useSettings } from "../../hooks/useSettings";
@@ -12,6 +13,9 @@ interface UpdateCheckerProps {
    *  link, only a check in progress, its answer, or an update. */
   quiet?: boolean;
 }
+
+/** How old the last answer may be before the app asks again. */
+const CHECK_AGAIN_AFTER_MS = 60 * 60 * 1000;
 
 const UpdateChecker: React.FC<UpdateCheckerProps> = ({
   className = "",
@@ -38,6 +42,7 @@ const UpdateChecker: React.FC<UpdateCheckerProps> = ({
 
   const upToDateTimeoutRef = useRef<ReturnType<typeof setTimeout>>();
   const isManualCheckRef = useRef(false);
+  const lastCheckRef = useRef(0);
 
   useEffect(() => {
     // Wait for settings to load before doing anything
@@ -60,11 +65,26 @@ const UpdateChecker: React.FC<UpdateCheckerProps> = ({
       handleManualUpdateCheck();
     });
 
+    // Closing the window only hides it, so the check above runs once per
+    // launch, and Cotorra stays open for days: ask again when the window
+    // comes back, and every hour while it is open.
+    const checkIfStale = () => {
+      if (Date.now() - lastCheckRef.current >= CHECK_AGAIN_AFTER_MS) {
+        checkQuietly();
+      }
+    };
+    const staleTimer = setInterval(checkIfStale, CHECK_AGAIN_AFTER_MS);
+    const focusUnlisten = getCurrentWindow().onFocusChanged(({ payload }) => {
+      if (payload) checkIfStale();
+    });
+
     return () => {
       if (upToDateTimeoutRef.current) {
         clearTimeout(upToDateTimeoutRef.current);
       }
+      clearInterval(staleTimer);
       updateUnlisten.then((fn) => fn());
+      focusUnlisten.then((fn) => fn());
     };
   }, [settingsLoaded, updateChecksEnabled]);
 
@@ -72,6 +92,7 @@ const UpdateChecker: React.FC<UpdateCheckerProps> = ({
   const checkForUpdates = async () => {
     if (!updateChecksEnabled || isChecking) return;
 
+    lastCheckRef.current = Date.now();
     try {
       setIsChecking(true);
       const update = await commands.updateAvailable();
@@ -98,6 +119,22 @@ const UpdateChecker: React.FC<UpdateCheckerProps> = ({
     } finally {
       setIsChecking(false);
       isManualCheckRef.current = false;
+    }
+  };
+
+  /** Asks again with nothing shown unless the answer changed: no "checking"
+   *  line each time the window comes back. */
+  const checkQuietly = async () => {
+    if (!updateChecksEnabled) return;
+
+    lastCheckRef.current = Date.now();
+    try {
+      const update = await commands.updateAvailable();
+      if (update.status === "error") throw update.error;
+      setUpdateAvailable(update.data);
+      if (update.data) setShowUpToDate(false);
+    } catch (error) {
+      console.error("Failed to check for updates:", error);
     }
   };
 
