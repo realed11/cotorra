@@ -111,7 +111,6 @@ fn category(name: &str) -> AppCategory {
 
 fn tone(name: &str) -> CleanupTone {
     match name {
-        "formal" => CleanupTone::Formal,
         "casual" => CleanupTone::Casual,
         "very casual" => CleanupTone::VeryCasual,
         _ => CleanupTone::None,
@@ -193,7 +192,8 @@ async fn clean_sample(
     pieces: bool,
 ) -> (String, CleanupOutcome, Duration, Option<String>) {
     let settings = get_default_settings();
-    let rules = Rules::new(&settings, None, sample.lang.as_deref());
+    let rules = Rules::new(&settings, None, sample.lang.as_deref())
+        .in_tone(sample.tone.as_deref().map_or(CleanupTone::None, tone));
     let spoken = output_rules::dictated(&sample.text, settings.voice_press_enter, &rules).text;
     let category = sample.category.as_deref().map(category);
     let input = PromptInput {
@@ -201,7 +201,7 @@ async fn clean_sample(
         language: sample.lang.as_deref(),
         app: sample.app.as_deref(),
         category,
-        tone: sample.tone.as_deref().map(tone),
+        tone: None,
         vocabulary: &sample.vocabulary,
         before: sample.before.as_deref(),
         names: &sample.names,

@@ -65,23 +65,23 @@ const es: Copy = {
     },
     tone: {
       title: "Un dictado, tres tonos.",
-      text: "Mayúsculas y puntuación a la medida de cada app. Tus palabras no cambian.",
+      text: "Mayúsculas y punto final a la medida de cada app. Tus palabras no cambian.",
       legend: "Cambia de app para comparar",
       samples: [
         {
           category: "Correo",
-          tone: "Formal",
+          tone: "Tal como lo dictas",
           text: "Gracias, Marta. Nos vemos mañana.",
         },
         {
           category: "Mensajes de trabajo",
           tone: "Cercano",
-          text: "Gracias Marta, nos vemos mañana",
+          text: "Gracias, Marta. Nos vemos mañana",
         },
         {
           category: "Mensajes personales",
           tone: "Muy informal",
-          text: "gracias marta nos vemos mañana",
+          text: "gracias, marta. nos vemos mañana",
         },
       ],
     },

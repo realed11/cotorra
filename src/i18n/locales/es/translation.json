@@ -1092,9 +1092,7 @@
   },
   "style": {
     "title": "Tono",
-    "subtitle": "Elige cómo escribe Cotorra según dónde dictes. El tono solo cambia mayúsculas y puntuación; las palabras siguen siendo las tuyas.",
-    "needsCleanup": "El estilo lo aplica la limpieza con IA. Actívala y descarga un modelo para usarlo.",
-    "openCleanup": "Abrir ajustes de limpieza",
+    "subtitle": "Elige cómo escribe Cotorra según dónde dictes. El tono solo cambia las mayúsculas y el punto final; las palabras siguen siendo las tuyas.",
     "categories": {
       "personal": {
         "name": "Mensajes personales",
@@ -1120,23 +1118,18 @@
     "tones": {
       "none": {
         "name": "Tal como lo dictas",
-        "description": "Solo limpia, sin aplicar ningún tono.",
-        "example": "Hola, Marta, ¿te viene bien mañana a las diez?"
-      },
-      "formal": {
-        "name": "Formal",
-        "description": "Frases completas y toda la puntuación.",
-        "example": "Hola, Marta. ¿Te viene bien mañana a las diez?"
+        "description": "Mayúsculas y puntuación como las dices.",
+        "example": "Gracias, Marta. Nos vemos mañana."
       },
       "casual": {
         "name": "Cercano",
-        "description": "Puntuación relajada, mayúsculas normales.",
-        "example": "Hola Marta, ¿te viene bien mañana a las diez"
+        "description": "Igual, pero sin el punto final.",
+        "example": "Gracias, Marta. Nos vemos mañana"
       },
       "very_casual": {
         "name": "Muy informal",
-        "description": "Todo en minúsculas y sin punto final.",
-        "example": "hola marta, te viene bien mañana a las diez"
+        "description": "Todo en minúsculas y sin el punto final.",
+        "example": "gracias, marta. nos vemos mañana"
       }
     }
   },

@@ -259,14 +259,7 @@ function App() {
         >
           {page === "home" && <Home onShowAll={showHistory} />}
           {page === "dictations" && <Dictations />}
-          {page === "style" && (
-            <Style
-              onOpenCleanupSettings={() => {
-                setCurrentSection("cleanup");
-                setSettingsOpen(true);
-              }}
-            />
-          )}
+          {page === "style" && <Style />}
           {page === "dictionary" && <Dictionary />}
           {page === "shortcuts" && <Shortcuts />}
         </AppShell>

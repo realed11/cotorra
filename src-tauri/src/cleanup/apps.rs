@@ -336,7 +336,7 @@ mod tests {
             CleanupTone::Casual
         );
         assert_eq!(tones.for_category(AppCategory::Work), CleanupTone::Casual);
-        assert_eq!(tones.for_category(AppCategory::Email), CleanupTone::Formal);
+        assert_eq!(tones.for_category(AppCategory::Email), CleanupTone::None);
         assert_eq!(tones.for_category(AppCategory::Other), CleanupTone::None);
     }
 }

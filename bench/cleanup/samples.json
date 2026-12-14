@@ -462,5 +462,27 @@
     "expected": "Creo que deberíamos quedar el martes por la tarde.",
     "must_contain": ["deberíamos quedar"],
     "must_not_contain": ["eh"]
+  },
+  {
+    "id": "es-tone-casual-no-final-stop",
+    "lang": "es",
+    "app": "Slack",
+    "category": "work",
+    "tone": "casual",
+    "text": "Gracias, Marta. Nos vemos mañana.",
+    "expected": "Gracias, Marta. Nos vemos mañana",
+    "must_contain": ["Gracias, Marta. Nos vemos mañana"],
+    "must_not_contain": ["mañana."]
+  },
+  {
+    "id": "en-tone-very-casual-lower-case",
+    "lang": "en",
+    "app": "Messages",
+    "category": "personal",
+    "tone": "very casual",
+    "text": "Thanks, Marta. See you on Thursday.",
+    "expected": "thanks, marta. see you on thursday",
+    "must_contain": ["thanks, marta. see you on thursday"],
+    "must_not_contain": ["Thanks", "Marta", "Thursday", "thursday."]
   }
 ]

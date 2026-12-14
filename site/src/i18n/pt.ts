@@ -67,23 +67,23 @@ const pt: Copy = {
     },
     tone: {
       title: "Um ditado, três tons.",
-      text: "Maiúsculas e pontuação adaptadas a cada app. Suas palavras continuam as mesmas.",
+      text: "Maiúsculas e ponto final adaptados a cada app. Suas palavras continuam as mesmas.",
       legend: "Troque de app para comparar",
       samples: [
         {
           category: "E-mail",
-          tone: "Formal",
+          tone: "Como você dita",
           text: "Obrigado, Marta. A gente se vê amanhã.",
         },
         {
           category: "Chat de trabalho",
           tone: "Casual",
-          text: "Obrigado Marta, a gente se vê amanhã",
+          text: "Obrigado, Marta. A gente se vê amanhã",
         },
         {
           category: "Chat pessoal",
           tone: "Bem casual",
-          text: "obrigado marta a gente se vê amanhã",
+          text: "obrigado, marta. a gente se vê amanhã",
         },
       ],
     },

@@ -688,14 +688,13 @@ pub fn names_for(transcript: &str, names: &[String]) -> Vec<String> {
     .collect()
 }
 
-/// What the model is told about one dictation: the app and its tone when the
-/// context is known, `vocabulary` (see [`vocabulary_for`]) and the names
+/// What the model is told about one dictation: the app when the context is
+/// known, `vocabulary` (see [`vocabulary_for`]) and the names
 /// around the cursor (see [`names_for`]).
 pub fn prompt_input<'a>(
     transcript: &'a str,
     language: Option<&'a str>,
     context: Option<&'a DictationContext>,
-    settings: &AppSettings,
     vocabulary: &'a [String],
 ) -> PromptInput<'a> {
     let category = context
@@ -705,7 +704,9 @@ pub fn prompt_input<'a>(
         language,
         app: context.map(|context| context.app_name.as_str()),
         category,
-        tone: category.map(|category| settings.cleanup_tones.for_category(category)),
+        // The tone is written in code on the text to paste
+        // (`output_rules::tone`): the model did not hold to it.
+        tone: None,
         vocabulary,
         before: context
             .and_then(|context| context.text_before_cursor.as_deref())
@@ -1044,7 +1045,6 @@ impl CleanupManager {
             transcript,
             language.as_deref(),
             context,
-            settings,
             &settings.custom_words,
         );
 
@@ -1197,19 +1197,12 @@ mod tests {
 
     #[test]
     fn the_context_gives_the_app_its_category_and_its_tone() {
-        let settings = get_default_settings();
         let vocabulary = vec!["Rumbo".to_string()];
         let context = slack();
-        let input = prompt_input(
-            "hola a todos",
-            Some("es"),
-            Some(&context),
-            &settings,
-            &vocabulary,
-        );
+        let input = prompt_input("hola a todos", Some("es"), Some(&context), &vocabulary);
         assert_eq!(input.app, Some("Slack"));
         assert_eq!(input.category, Some(AppCategory::Work));
-        assert_eq!(input.tone, Some(CleanupTone::Casual));
+        assert_eq!(input.tone, None, "the tone is not the model's to write");
         assert_eq!(input.before, Some("Creo que"));
         assert_eq!(input.vocabulary, ["Rumbo".to_string()]);
         assert_eq!(input.language, Some("es"));
@@ -1256,29 +1249,16 @@ mod tests {
 
     #[test]
     fn the_context_names_reach_the_prompt_input() {
-        let settings = get_default_settings();
         let context = slack();
-        let input = prompt_input("hola a todos", None, Some(&context), &settings, &[]);
+        let input = prompt_input("hola a todos", None, Some(&context), &[]);
         assert_eq!(input.names, ["Ainhoa".to_string()]);
-        assert!(prompt_input("hola", None, None, &settings, &[])
-            .names
-            .is_empty());
-    }
-
-    #[test]
-    fn the_tone_is_the_users_for_that_category() {
-        let mut settings = get_default_settings();
-        settings.cleanup_tones.work = CleanupTone::Formal;
-        let context = slack();
-        let input = prompt_input("hola a todos", None, Some(&context), &settings, &[]);
-        assert_eq!(input.tone, Some(CleanupTone::Formal));
+        assert!(prompt_input("hola", None, None, &[]).names.is_empty());
     }
 
     #[test]
     fn without_context_only_the_vocabulary_is_passed() {
-        let settings = get_default_settings();
         let vocabulary = vec!["Rumbo".to_string()];
-        let input = prompt_input("hola a todos", None, None, &settings, &vocabulary);
+        let input = prompt_input("hola a todos", None, None, &vocabulary);
         assert_eq!(input.app, None);
         assert_eq!(input.category, None);
         assert_eq!(input.tone, None);
@@ -1288,10 +1268,9 @@ mod tests {
 
     #[test]
     fn text_before_a_finished_sentence_is_not_passed() {
-        let settings = get_default_settings();
         let mut context = slack();
         context.text_before_cursor = Some("Nos vemos mañana.".to_string());
-        let input = prompt_input("hola a todos", None, Some(&context), &settings, &[]);
+        let input = prompt_input("hola a todos", None, Some(&context), &[]);
         assert_eq!(input.before, None);
     }
 
@@ -1892,7 +1871,6 @@ mod tests {
             _ => AppCategory::Other,
         };
         let tone = |name: &str| match name {
-            "formal" => CleanupTone::Formal,
             "casual" => CleanupTone::Casual,
             "very casual" => CleanupTone::VeryCasual,
             _ => CleanupTone::None,

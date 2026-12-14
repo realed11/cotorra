@@ -1516,9 +1516,10 @@ export type CleanupModelsChanged = { models: CleanupModelInfo[] }
  */
 export type CleanupTone = 
 /**
- * No tone line: plain cleanup.
+ * The text as it was cleaned. "formal" was a tone up to 0.1.2 and
+ * never wrote anything else, so a stored one reads as this.
  */
-"none" | "formal" | "casual" | "very_casual"
+"none" | "casual" | "very_casual"
 /**
  * The tone for each app category (see `cleanup::apps`).
  */

@@ -17,7 +17,8 @@
 //!    items in [`punctuation`]). A transcript pasted without the cleanup keeps what
 //!    was said.
 //! 3. [`rewrite`], after the cleanup: leaked tags are stripped and a looping
-//!    text gives way to the transcript (both from `cleanup::guard`),
+//!    text gives way to the transcript (both from `cleanup::guard`), the
+//!    app's [`tone`] sets the capitals and the final stop,
 //!    dictionary [`corrections`] and text shortcuts are applied, and doubled
 //!    [`punctuation`] is collapsed.
 //! 4. [`Rules::join`]: the text meets what is before the cursor.
@@ -30,6 +31,7 @@ pub mod join;
 pub mod lists;
 pub mod numbers;
 pub mod punctuation;
+pub mod tone;
 pub mod voice_commands;
 
 use crate::cleanup::{apps, guard};
@@ -62,6 +64,8 @@ pub struct Rules<'a> {
     corrections: &'a [corrections::DictionaryCorrection],
     shortcuts: &'a [text_shortcuts::TextShortcut],
     casing: Casing,
+    /// The tone of the app the text goes into, when the app is known.
+    tone: CleanupTone,
 }
 
 impl<'a> Rules<'a> {
@@ -99,6 +103,7 @@ impl<'a> Rules<'a> {
         Self {
             corrections: &settings.dictionary_corrections,
             shortcuts: &settings.text_shortcuts,
+            tone: tone.unwrap_or(CleanupTone::None),
             casing: Casing {
                 protected,
                 lowercase_tone: tone == Some(CleanupTone::VeryCasual),
@@ -107,6 +112,14 @@ impl<'a> Rules<'a> {
                 }),
             },
         }
+    }
+
+    /// These rules for an app whose tone is `tone`, for the benchmark, which
+    /// names a sample's tone and no app.
+    pub fn in_tone(mut self, tone: CleanupTone) -> Self {
+        self.tone = tone;
+        self.casing.lowercase_tone = tone == CleanupTone::VeryCasual;
+        self
     }
 
     /// `text`, joined to what is before the cursor in `context`.
@@ -191,7 +204,8 @@ pub fn rewrite(text: &str, spoken: &str, rules: &Rules) -> String {
     } else {
         scrubbed.as_str()
     };
-    let text = corrections::apply(text, rules.corrections);
+    let text = tone::in_tone(text, rules.tone, &rules.casing.protected);
+    let text = corrections::apply(&text, rules.corrections);
     let text = text_shortcuts::expand(&text, rules.shortcuts);
     let text = punctuation::collapse_doubled(&text);
     // A line break asked for at either end is not something a model keeps,

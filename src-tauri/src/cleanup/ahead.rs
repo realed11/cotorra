@@ -185,7 +185,6 @@ impl WorkAhead {
             &spoken,
             language.as_deref(),
             context.as_ref(),
-            &settings,
             &settings.custom_words,
         );
         let pieces = split::pieces(&spoken);

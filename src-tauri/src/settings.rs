@@ -411,9 +411,10 @@ pub enum CleanupModelId {
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Type)]
 #[serde(rename_all = "snake_case")]
 pub enum CleanupTone {
-    /// No tone line: plain cleanup.
+    /// The text as it was cleaned. "formal" was a tone up to 0.1.2 and
+    /// never wrote anything else, so a stored one reads as this.
+    #[serde(alias = "formal")]
     None,
-    Formal,
     Casual,
     VeryCasual,
 }
@@ -441,7 +442,7 @@ impl Default for CleanupTones {
         Self {
             personal: CleanupTone::Casual,
             work: CleanupTone::Casual,
-            email: CleanupTone::Formal,
+            email: CleanupTone::None,
             other: CleanupTone::None,
         }
     }
@@ -1570,7 +1571,7 @@ mod tests {
         );
         assert_eq!(settings.cleanup_tones.personal, CleanupTone::Casual);
         assert_eq!(settings.cleanup_tones.work, CleanupTone::Casual);
-        assert_eq!(settings.cleanup_tones.email, CleanupTone::Formal);
+        assert_eq!(settings.cleanup_tones.email, CleanupTone::None);
         assert_eq!(settings.cleanup_tones.other, CleanupTone::None);
     }
 
@@ -1585,6 +1586,10 @@ mod tests {
         assert!(!settings.cleanup_enabled);
         assert_eq!(settings.cleanup_model, CleanupModelId::SpokenlyCleanup1);
         assert_eq!(settings.cleanup_tones.email, CleanupTone::VeryCasual);
+        // "formal" is no longer a tone: it never wrote anything of its own.
+        let formal: CleanupTones =
+            serde_json::from_value(serde_json::json!({ "work": "formal" })).expect("parses");
+        assert_eq!(formal.work, CleanupTone::None);
         // A category the store does not name keeps its default.
         assert_eq!(settings.cleanup_tones.personal, CleanupTone::Casual);
         assert_eq!(

@@ -1092,9 +1092,7 @@
   },
   "style": {
     "title": "Tone",
-    "subtitle": "Choose how Cotorra writes depending on where you dictate. A tone only changes capitals and punctuation; the words stay yours.",
-    "needsCleanup": "Style is applied by the AI cleanup. Turn it on and download a model to use it.",
-    "openCleanup": "Open cleanup settings",
+    "subtitle": "Choose how Cotorra writes depending on where you dictate. A tone only changes capitals and the final full stop; the words stay yours.",
     "categories": {
       "personal": {
         "name": "Personal messages",
@@ -1120,23 +1118,18 @@
     "tones": {
       "none": {
         "name": "As dictated",
-        "description": "Clean up only, with no tone applied.",
-        "example": "Hi Marta, does tomorrow at ten work for you?"
-      },
-      "formal": {
-        "name": "Formal",
-        "description": "Full sentences and full punctuation.",
-        "example": "Hi Marta. Does tomorrow at ten work for you?"
+        "description": "Capitals and punctuation as you said them.",
+        "example": "Thanks, Marta. See you tomorrow."
       },
       "casual": {
         "name": "Casual",
-        "description": "Relaxed punctuation, normal capitals.",
-        "example": "Hi Marta, does tomorrow at ten work for you"
+        "description": "The same, without the final full stop.",
+        "example": "Thanks, Marta. See you tomorrow"
       },
       "very_casual": {
         "name": "Very casual",
-        "description": "Lowercase, no final full stop.",
-        "example": "hi marta, does tomorrow at ten work for you"
+        "description": "All lowercase, without the final full stop.",
+        "example": "thanks, marta. see you tomorrow"
       }
     }
   },

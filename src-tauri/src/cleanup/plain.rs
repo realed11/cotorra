@@ -26,7 +26,7 @@
 //!   without a comma;
 //! - a question word that may be missing its accent: one after a verb that
 //!   asks ("investiga como lo hacen");
-//! - a tone to write in, a term of the dictionary or a name on screen that
+//! - a term of the dictionary or a name on screen that
 //!   the piece may hold under another spelling, or a sentence before the
 //!   cursor that the text carries on.
 //!
@@ -36,7 +36,6 @@
 
 use super::guard::fold_char;
 use super::prompt::PromptInput;
-use crate::settings::CleanupTone;
 
 /// Sounds and words that are never part of the sentence. Those that open a
 /// sentence are gone by the time this looks (`fillers::strip_openers`).
@@ -358,7 +357,6 @@ pub(super) fn ends_sentence(between: &str) -> bool {
 /// What sends a piece to the model. The log names it, never the text.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Sign {
-    Tone,
     Language,
     ContinuesASentence,
     TermSpeltOtherwise,
@@ -602,9 +600,6 @@ fn capitalised(text: String) -> String {
 /// calls for one: the text with the rules every reply gets. Otherwise, what
 /// calls for the model.
 pub fn judged(input: &PromptInput<'_>) -> Result<String, Sign> {
-    if !matches!(input.tone, None | Some(CleanupTone::None)) {
-        return Err(Sign::Tone);
-    }
     let known = input.language.is_some_and(|language| {
         ["es", "en"]
             .iter()
@@ -873,15 +868,8 @@ mod tests {
     }
 
     #[test]
-    fn a_tone_a_term_or_another_language_goes_to_the_model() {
+    fn a_term_or_another_language_goes_to_the_model() {
         let text = "Mañana tengo reunión con el equipo de producto a las diez.";
-        let formal = PromptInput {
-            text,
-            language: Some("es"),
-            tone: Some(CleanupTone::Formal),
-            ..PromptInput::default()
-        };
-        assert_eq!(without_model(&formal), None);
 
         // "Bercel" may be the dictionary's "Vercel"; one already written
         // right needs nobody.

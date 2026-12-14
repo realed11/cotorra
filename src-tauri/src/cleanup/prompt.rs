@@ -164,7 +164,6 @@ pub fn language_name(code: &str) -> Option<&'static str> {
 fn tone_name(tone: CleanupTone) -> Option<&'static str> {
     match tone {
         CleanupTone::None => None,
-        CleanupTone::Formal => Some("formal"),
         CleanupTone::Casual => Some("casual"),
         CleanupTone::VeryCasual => Some("very casual"),
     }

@@ -66,23 +66,23 @@ const fr: Copy = {
     },
     tone: {
       title: "Une dictée, trois tons.",
-      text: "Majuscules et ponctuation adaptées à chaque app. Vos mots restent les mêmes.",
+      text: "Majuscules et point final adaptés à chaque app. Vos mots restent les mêmes.",
       legend: "Changez d’app pour comparer",
       samples: [
         {
           category: "E-mail",
-          tone: "Formel",
+          tone: "Tel que dicté",
           text: "Merci, Marta. On se voit demain.",
         },
         {
           category: "Messagerie pro",
           tone: "Décontracté",
-          text: "Merci Marta, on se voit demain",
+          text: "Merci, Marta. On se voit demain",
         },
         {
           category: "Messagerie perso",
           tone: "Très décontracté",
-          text: "merci marta on se voit demain",
+          text: "merci, marta. on se voit demain",
         },
       ],
     },

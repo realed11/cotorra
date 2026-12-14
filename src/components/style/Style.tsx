@@ -7,7 +7,7 @@ import {
   Message01Icon,
 } from "@hugeicons/core-free-icons";
 import { Icon } from "../ui/Icon";
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { commands } from "@/bindings";
 import type { AppCategory, CleanupTone } from "@/bindings";
@@ -20,37 +20,22 @@ const CATEGORIES = [
   { id: "other", icon: GridViewIcon },
 ] as const satisfies readonly { id: AppCategory; icon: unknown }[];
 
-const TONES: CleanupTone[] = ["none", "formal", "casual", "very_casual"];
+const TONES: CleanupTone[] = ["none", "casual", "very_casual"];
 
 const DEFAULT_TONES: Record<AppCategory, CleanupTone> = {
   personal: "casual",
   work: "casual",
-  email: "formal",
+  email: "none",
   other: "none",
 };
 
-interface StyleProps {
-  onOpenCleanupSettings: () => void;
-}
-
-/** How the cleanup writes, by the kind of app the dictation goes into. A tone
- *  only changes capitals and punctuation; the words stay the speaker's. */
-export const Style: React.FC<StyleProps> = ({ onOpenCleanupSettings }) => {
+/** How Cotorra writes, by the kind of app the dictation goes into. A tone
+ *  only changes capitals and the final stop (`output_rules/tone.rs`); the
+ *  words stay the speaker's. */
+export const Style: React.FC = () => {
   const { t } = useTranslation();
   const { getSetting, refreshSettings } = useSettings();
   const [category, setCategory] = useState<AppCategory>("personal");
-  // The tones only apply once the cleanup can run.
-  const [ready, setReady] = useState(true);
-
-  const cleanupEnabled = getSetting("cleanup_enabled") ?? true;
-  const chosenModel = getSetting("cleanup_model");
-  useEffect(() => {
-    void commands.getCleanupModels().then((models) => {
-      const chosen = models.find((model) => model.id === chosenModel);
-      setReady(cleanupEnabled && (chosen?.downloaded ?? false));
-    });
-  }, [cleanupEnabled, chosenModel]);
-
   const tones = { ...DEFAULT_TONES, ...getSetting("cleanup_tones") };
 
   const choose = async (tone: CleanupTone) => {
@@ -62,19 +47,6 @@ export const Style: React.FC<StyleProps> = ({ onOpenCleanupSettings }) => {
     <>
       <PageHeader title={t("style.title")} subtitle={t("style.subtitle")} />
       <div className="flex flex-col gap-6">
-        {!ready && (
-          <div className="flex items-center justify-between gap-4 rounded-[14px] bg-warning-wash px-4 py-3 text-[13.5px]">
-            <span>{t("style.needsCleanup")}</span>
-            <button
-              type="button"
-              className="shrink-0 rounded-full bg-background px-3.5 py-1.5 text-[13px] font-medium transition-transform duration-150 active:scale-[0.97]"
-              onClick={onOpenCleanupSettings}
-            >
-              {t("style.openCleanup")}
-            </button>
-          </div>
-        )}
-
         <div
           role="tablist"
           className="flex w-fit gap-1 rounded-full bg-field p-1"
@@ -108,7 +80,7 @@ export const Style: React.FC<StyleProps> = ({ onOpenCleanupSettings }) => {
             </p>
           </div>
 
-          <div role="radiogroup" className="grid grid-cols-2 gap-2.5">
+          <div role="radiogroup" className="grid grid-cols-3 gap-2.5">
             {TONES.map((tone) => {
               const selected = tones[category] === tone;
               return (

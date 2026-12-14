@@ -64,23 +64,23 @@ const en: Copy = {
     },
     tone: {
       title: "One dictation, three tones.",
-      text: "Capitals and punctuation to suit each app. Your words stay the same.",
+      text: "Capitals and the final full stop to suit each app. Your words stay the same.",
       legend: "Switch apps to compare",
       samples: [
         {
           category: "Email",
-          tone: "Formal",
+          tone: "As dictated",
           text: "Thanks, Marta. See you tomorrow.",
         },
         {
           category: "Work chat",
           tone: "Casual",
-          text: "Thanks Marta, see you tomorrow",
+          text: "Thanks, Marta. See you tomorrow",
         },
         {
           category: "Personal chat",
           tone: "Very casual",
-          text: "thanks marta see you tomorrow",
+          text: "thanks, marta. see you tomorrow",
         },
       ],
     },
