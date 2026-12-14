@@ -173,10 +173,34 @@ fn strip_at(text: &str, start: usize, out: &mut String, language: Option<&str>) 
     start + removed
 }
 
+/// What a sentence opens with when it greets or answers before it says
+/// anything: the comma after these words is theirs, not the hesitation's.
+const ADDRESSES: &[&str] = &[
+    "hola", "buenas", "buenos", "oye", "mira", "sí", "no", "vale", "claro", "gracias", "perfecto",
+    "hi", "hello", "hey", "yes", "yeah", "ok", "okay", "thanks", "sure",
+];
+
+/// How long a greeting or an answer is at most, in words: "Buenos días
+/// Marta". A longer start is a clause that the sentence carries on.
+const ADDRESS_WORDS: usize = 3;
+
+/// Whether `lead`, a sentence up to a hesitation, is a greeting or an answer
+/// that the rest does not carry on: "Hola, Marta", "Hi Marta", "Sí,
+/// perfecto".
+fn is_address(lead: &str) -> bool {
+    let mut words = lead
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|word| !word.is_empty());
+    let first = words.next().map(str::to_lowercase).unwrap_or_default();
+    ADDRESSES.contains(&first.as_str()) && words.count() < ADDRESS_WORDS
+}
+
 /// `text` without a hesitation sound set off by commas inside a sentence:
 /// "went up by, uh, twenty percent" → "went up by twenty percent". The commas
 /// were only there for it, unless what comes before is the sentence's
-/// opener, whose comma stays with it: "So, um, I talked" → "So, I talked".
+/// opener, whose comma stays with it ("So, um, I talked" → "So, I talked"),
+/// or a greeting or an answer ("Hola, Marta, eh, al final no puedo" → "Hola,
+/// Marta, al final no puedo").
 /// Discourse words stay: "el lunes, o sea, mañana" means something.
 pub fn strip_hesitations(text: &str, language: Option<&str>) -> String {
     let mut out = String::with_capacity(text.len());
@@ -195,7 +219,8 @@ pub fn strip_hesitations(text: &str, language: Option<&str>) -> String {
                     .unwrap_or_default()
                     .trim_start();
                 let opener = format!("{sentence}, ");
-                let opens = !sentence.is_empty() && openers_len(&opener, language) == opener.len();
+                let opens = !sentence.is_empty()
+                    && (openers_len(&opener, language) == opener.len() || is_address(sentence));
                 // The comma after the filler goes too, and one space stays.
                 out.push_str(if opens { ", " } else { " " });
                 rest = &after[len + 2..];
@@ -299,6 +324,41 @@ mod tests {
             "Sí, umbral alto, vale.",
         ] {
             assert_eq!(strip_hesitations(text, ES), text, "{text}");
+        }
+    }
+
+    /// "Hola, Marta al final no puedo" reads as if Marta could not.
+    #[test]
+    fn the_comma_of_a_greeting_or_an_answer_stays() {
+        for (said, kept) in [
+            (
+                "Hola, Marta, eh, al final no puedo ir el jueves.",
+                "Hola, Marta, al final no puedo ir el jueves.",
+            ),
+            (
+                "Te escribo luego. Sí, perfecto, em, nos vemos allí.",
+                "Te escribo luego. Sí, perfecto, nos vemos allí.",
+            ),
+        ] {
+            assert_eq!(strip_hesitations(said, ES), kept);
+        }
+        assert_eq!(
+            strip_hesitations("Hi Marta, um, I can't make it on Thursday.", EN),
+            "Hi Marta, I can't make it on Thursday."
+        );
+        // A clause the sentence carries on keeps neither comma, whatever it
+        // opens with.
+        for (said, kept) in [
+            (
+                "No creo que deberíamos, eh, quedar.",
+                "No creo que deberíamos quedar.",
+            ),
+            (
+                "Mira lo que te dije ayer, eh, sigue igual.",
+                "Mira lo que te dije ayer sigue igual.",
+            ),
+        ] {
+            assert_eq!(strip_hesitations(said, ES), kept);
         }
     }
 

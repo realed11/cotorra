@@ -438,5 +438,29 @@
     "text": "Er kommt morgen mit dem Zug nach Berlin. Um sechs Uhr treffen wir uns am Bahnhof.",
     "expected": "Er kommt morgen mit dem Zug nach Berlin. Um sechs Uhr treffen wir uns am Bahnhof.",
     "must_contain": ["Er kommt", "Um sechs|Um 6"]
+  },
+  {
+    "id": "es-greeting-keeps-its-comma",
+    "lang": "es",
+    "text": "Hola, Marta, eh, al final no puedo ir el jueves.",
+    "expected": "Hola, Marta, al final no puedo ir el jueves.",
+    "must_contain": ["Marta, al final"],
+    "must_not_contain": ["eh"]
+  },
+  {
+    "id": "en-greeting-keeps-its-comma",
+    "lang": "en",
+    "text": "Hi Marta, um, I can't make it on Thursday.",
+    "expected": "Hi Marta, I can't make it on Thursday.",
+    "must_contain": ["Marta, I can't"],
+    "must_not_contain": ["um"]
+  },
+  {
+    "id": "es-hesitation-inside-a-clause",
+    "lang": "es",
+    "text": "Creo que deberíamos, eh, quedar el martes por la tarde.",
+    "expected": "Creo que deberíamos quedar el martes por la tarde.",
+    "must_contain": ["deberíamos quedar"],
+    "must_not_contain": ["eh"]
   }
 ]
