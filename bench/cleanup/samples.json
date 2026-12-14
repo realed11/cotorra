@@ -376,5 +376,67 @@
     "expected": "The flight leaves on Thursday at noon.",
     "must_contain": ["Thursday", "noon|12"],
     "must_not_contain": ["Monday", "mean"]
+  },
+  {
+    "id": "es-practice-phrase",
+    "lang": "es",
+    "text": "Eh, quedamos el martes a las 5, no, perdona, a las 6.",
+    "expected": "Quedamos el martes a las 6.",
+    "must_contain": ["Quedamos el martes a las 6"],
+    "must_not_contain": ["Eh", "Ahora", "perdona", "5"]
+  },
+  {
+    "id": "en-practice-phrase",
+    "lang": "en",
+    "text": "Um, let's meet on Tuesday at five, no, sorry, at six.",
+    "expected": "Let's meet on Tuesday at six.",
+    "must_contain": ["Let's meet on Tuesday at six|Let's meet on Tuesday at 6"],
+    "must_not_contain": ["Um", "sorry", "five", "5"]
+  },
+  {
+    "id": "fr-practice-phrase",
+    "lang": "fr",
+    "text": "Euh, on se voit mardi à cinq heures, non, pardon, à six heures.",
+    "expected": "On se voit mardi à six heures.",
+    "must_contain": ["On se voit mardi à six heures|On se voit mardi à 6 heures"],
+    "must_not_contain": ["Euh", "pardon", "cinq"]
+  },
+  {
+    "id": "de-practice-phrase",
+    "lang": "de",
+    "text": "Ähm, wir treffen uns am Dienstag um fünf, nein, Entschuldigung, um sechs.",
+    "expected": "Wir treffen uns am Dienstag um sechs.",
+    "must_contain": ["Wir treffen uns am Dienstag um sechs|Wir treffen uns am Dienstag um 6"],
+    "must_not_contain": ["Ähm", "Entschuldigung", "fünf"]
+  },
+  {
+    "id": "it-practice-phrase",
+    "lang": "it",
+    "text": "Ehm, ci vediamo martedì alle cinque, no, scusa, alle sei.",
+    "expected": "Ci vediamo martedì alle sei.",
+    "must_contain": ["Ci vediamo martedì alle sei|Ci vediamo martedì alle 6"],
+    "must_not_contain": ["Ehm", "scusa", "cinque"]
+  },
+  {
+    "id": "pt-practice-phrase",
+    "lang": "pt",
+    "text": "Hum, combinamos na terça às cinco, não, desculpa, às seis.",
+    "expected": "Combinamos na terça às seis.",
+    "must_contain": ["Combinamos na terça às seis|Combinamos na terça às 6"],
+    "must_not_contain": ["Hum", "desculpa", "cinco"]
+  },
+  {
+    "id": "pt-sound-is-a-word",
+    "lang": "pt",
+    "text": "Um amigo meu chega amanhã de manhã ao Porto. Em casa está tudo pronto para ele.",
+    "expected": "Um amigo meu chega amanhã de manhã ao Porto. Em casa está tudo pronto para ele.",
+    "must_contain": ["Um amigo meu", "Em casa"]
+  },
+  {
+    "id": "de-sound-is-a-word",
+    "lang": "de",
+    "text": "Er kommt morgen mit dem Zug nach Berlin. Um sechs Uhr treffen wir uns am Bahnhof.",
+    "expected": "Er kommt morgen mit dem Zug nach Berlin. Um sechs Uhr treffen wir uns am Bahnhof.",
+    "must_contain": ["Er kommt", "Um sechs|Um 6"]
   }
 ]

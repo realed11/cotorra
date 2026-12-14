@@ -155,10 +155,16 @@ pub fn dictated(transcript: &str, press_enter: bool, rules: &Rules) -> Dictated 
 /// sentence per item numbered, list items without a final stop. `language` is the dictation's code, when known.
 pub fn cleaned(reply: &str, language: Option<&str>) -> String {
     let text = numbers::in_figures(reply, language);
-    let text = fillers::strip_hesitations(&text);
-    let text = fillers::strip_openers(&text);
+    let text = fillers::strip_hesitations(&text, language);
+    let text = fillers::strip_openers(&text, language);
     let text = lists::sentences_to_lists(&text);
     punctuation::list_items_without_period(&text)
+}
+
+/// Whether `word` is a sound of hesitating ("eh", "um") in a dictation in
+/// `language`, when that is known: never a word of what was said.
+pub fn is_hesitation_sound(word: &str, language: Option<&str>) -> bool {
+    fillers::is_sound(word, language)
 }
 
 /// The line breaks `text` opens and closes with.

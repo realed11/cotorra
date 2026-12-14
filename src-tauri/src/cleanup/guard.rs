@@ -710,6 +710,75 @@ pub fn restore_dropped_words(original: &str, cleaned: &str) -> String {
     out
 }
 
+/// `cleaned` without a word the model wrote where the speaker only
+/// hesitated. The small model made "Ahora quedamos el martes" of "Eh,
+/// quedamos el martes", three times out of three, and of the first run's
+/// practice sentence at that. A sound is not a word, so neither is what
+/// stands for it: a word never said in the piece, between two words the
+/// reply kept (or before its first), goes when nothing but sounds of
+/// hesitating was said there. Whatever stands for something said stays: a
+/// figure for its number ("Um, five people" → "5 people"), a word spelt
+/// right.
+///
+/// Taking the sounds out before the model reads the piece was tried and
+/// dropped: a piece that opens cleanly made both models clean less of the
+/// rest (a bare "So" kept, a question left without its marks).
+pub fn drop_words_for_sounds(original: &str, cleaned: &str, language: Option<&str>) -> String {
+    let said = word_spans(original);
+    let kept = word_spans(cleaned);
+    let said_words: Vec<String> = said.iter().map(|(word, _, _)| word.clone()).collect();
+    let kept_words: Vec<String> = kept.iter().map(|(word, _, _)| word.clone()).collect();
+    let Some(matched) = align(&said_words, &kept_words) else {
+        return cleaned.to_string();
+    };
+    let is_sound = |i: usize| {
+        let (_, start, end) = &said[i];
+        crate::output_rules::is_hesitation_sound(&original[*start..*end], language)
+    };
+    // Where each cut starts and ends in `cleaned`: the word and what
+    // follows it, up to the next word.
+    let mut cuts: Vec<(usize, usize)> = Vec::new();
+    for j in 0..kept.len().saturating_sub(1) {
+        if matched[j].is_some() || said_words.contains(&kept_words[j]) {
+            continue;
+        }
+        let Some(after) = matched[j + 1] else {
+            continue;
+        };
+        let before = match j {
+            0 => Some(0),
+            j => matched[j - 1].map(|before| before + 1),
+        };
+        let only_sounds = before.is_some_and(|from| from < after && (from..after).all(&is_sound));
+        if only_sounds {
+            cuts.push((kept[j].1, kept[j + 1].1));
+        }
+    }
+    if cuts.is_empty() {
+        return cleaned.to_string();
+    }
+    let mut out = String::with_capacity(cleaned.len());
+    let mut at = 0;
+    for (start, end) in cuts {
+        out.push_str(&cleaned[at..start]);
+        // The next word takes the capital of the one that goes.
+        let capital = cleaned[start..]
+            .chars()
+            .next()
+            .is_some_and(char::is_uppercase);
+        let mut rest = cleaned[end..].chars();
+        match rest.next() {
+            Some(first) if capital => {
+                out.extend(first.to_uppercase());
+                at = end + first.len_utf8();
+            }
+            _ => at = end,
+        }
+    }
+    out.push_str(&cleaned[at..]);
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1305,5 +1374,87 @@ mod tests {
             "\"Yes,\" she said, \"now.\""
         );
         assert_eq!(tidy("x", "\""), "\"");
+    }
+
+    #[test]
+    fn a_word_written_for_a_hesitation_sound_goes() {
+        let es = Some("es");
+        assert_eq!(
+            drop_words_for_sounds(
+                "Eh, quedamos el martes a las 5, no, perdona, a las 6.",
+                "Ahora quedamos el martes a las 6.",
+                es
+            ),
+            "Quedamos el martes a las 6."
+        );
+        // Inside a sentence, and after another one.
+        assert_eq!(
+            drop_words_for_sounds(
+                "Vale. Eh, quedamos el martes y, eh, llevamos el portátil.",
+                "Vale. Ahora, quedamos el martes y entonces llevamos el portátil.",
+                es
+            ),
+            "Vale. Quedamos el martes y llevamos el portátil."
+        );
+        assert_eq!(
+            drop_words_for_sounds(
+                "Hum, encontramo-nos na terça às seis.",
+                "Agora encontramo-nos na terça às seis.",
+                Some("pt")
+            ),
+            "Encontramo-nos na terça às seis."
+        );
+    }
+
+    #[test]
+    fn a_word_that_stands_for_something_said_stays() {
+        for (language, original, reply) in [
+            // A figure for its number, a word spelt right.
+            (
+                "en",
+                "Um, five people are coming on Tuesday.",
+                "5 people are coming on Tuesday.",
+            ),
+            (
+                "es",
+                "Eh, kedamos el martes a las seis.",
+                "Quedamos el martes a las seis.",
+            ),
+            // Said, only elsewhere: moved, not made up.
+            (
+                "es",
+                "Eh, quedamos el martes, y ahora te llamo.",
+                "Ahora quedamos el martes, y te llamo.",
+            ),
+            // No sound was said there.
+            (
+                "es",
+                "Bueno, quedamos el martes a las seis.",
+                "Entonces quedamos el martes a las seis.",
+            ),
+            (
+                "es",
+                "Quedamos el martes a las seis.",
+                "Ahora quedamos el martes a las seis.",
+            ),
+            // "Um" is the Portuguese for "a", not a sound.
+            (
+                "pt",
+                "Um amigo meu chega amanhã ao Porto.",
+                "O amigo meu chega amanhã ao Porto.",
+            ),
+            // The sound itself, kept: the rules after the model take it out.
+            (
+                "es",
+                "Eh, quedamos el martes a las seis.",
+                "Eh, quedamos el martes a las seis.",
+            ),
+        ] {
+            assert_eq!(
+                drop_words_for_sounds(original, reply, Some(language)),
+                reply,
+                "{original}"
+            );
+        }
     }
 }

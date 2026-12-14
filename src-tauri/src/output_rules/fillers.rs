@@ -15,13 +15,45 @@
 //! "So far" mean something, except "pues", which opens a sentence as a
 //! filler with or without one ("Pues lo que quiero es…"). An opener that is
 //! the whole sentence ("Bueno." or "Pues nada.") stays: it is what was said.
+//!
+//! Which sounds depends on the dictation's language, because one language's
+//! sound is another's word ([`own_sounds`]). Taken out of every text alike,
+//! "um" and "er" cost a Portuguese speaker the first word of "Um amigo meu
+//! chega amanhã" and a German one that of "Er kommt morgen".
 
-/// Openers removed with or without a comma after them.
-const ALWAYS: &[&str] = &[
-    "eh", "em", "ehm", "mm", "mmm", "este", "um", "uh", "uhm", "er", "erm", "hmm", "pues",
-];
+/// Hesitation sounds that are a word in no language: removed whatever the
+/// dictation's language, and when it is not known.
+const SOUNDS: &[&str] = &["eh", "ehm", "mm", "mmm", "hm", "hmm", "uh", "uhm", "erm"];
 
-/// Openers removed only when a comma follows them. Longer first.
+/// The sounds a language hesitates with that are a word in some other: "um"
+/// opens a Portuguese sentence as "a" and a German one as "at", "em" is
+/// Portuguese for "in", "er" German for "he", "hum" an English verb and
+/// "heu" a Catalan one. Spanish and English share theirs, as before there
+/// were lists by language: neither has a word among the other's sounds. A
+/// language without a list here keeps to [`SOUNDS`], and so does a dictation
+/// whose language is not known.
+fn own_sounds(language: Option<&str>) -> &'static [&'static str] {
+    match language.and_then(|code| code.split(['-', '_']).next()) {
+        Some("es" | "en") => &["em", "um", "er"],
+        Some("pt") => &["hum", "hã", "ahn"],
+        Some("fr") => &["euh", "heu", "hum"],
+        Some("de") => &["äh", "ähm", "öhm"],
+        _ => &[],
+    }
+}
+
+/// The hesitation sounds of a dictation in `language`, which are never words
+/// of their own there.
+fn sounds(language: Option<&str>) -> impl Iterator<Item = &'static str> {
+    SOUNDS.iter().chain(own_sounds(language)).copied()
+}
+
+/// Discourse words that open a sentence as a filler with or without a comma
+/// after them.
+const WITHOUT_COMMA: &[&str] = &["pues"];
+
+/// Openers removed only when a comma follows them: "Este, no sé" has a
+/// filler, "Este coche" does not.
 const WITH_COMMA: &[&str] = &[
     "pues nada",
     "pues bueno",
@@ -30,6 +62,7 @@ const WITH_COMMA: &[&str] = &[
     "o sea",
     "a ver",
     "bueno",
+    "este",
     "so um",
     "so uh",
     "you know",
@@ -38,30 +71,48 @@ const WITH_COMMA: &[&str] = &[
     "basically",
 ];
 
-/// "este" is a filler only with a comma ("Este, no sé"); "Este coche" is not.
-fn needs_comma(phrase: &str) -> bool {
-    phrase == "este" || WITH_COMMA.contains(&phrase)
+/// Whether `word` is a sound of hesitating in a dictation in `language`.
+pub fn is_sound(word: &str, language: Option<&str>) -> bool {
+    let word = word.to_lowercase();
+    sounds(language).any(|sound| sound == word)
+}
+
+/// What may open a sentence of a dictation in `language` without being part
+/// of it: its hesitation sounds and the discourse words.
+fn openers(language: Option<&str>) -> impl Iterator<Item = &'static str> {
+    sounds(language)
+        .chain(WITH_COMMA.iter().copied())
+        .chain(WITHOUT_COMMA.iter().copied())
+}
+
+/// How many bytes `phrase`, which is in lower case, takes at the start of
+/// `text` in whatever case: "Ähm" is "ähm".
+fn starts_with(text: &str, phrase: &str) -> Option<usize> {
+    let mut letters = text.char_indices();
+    for expected in phrase.chars() {
+        let (_, letter) = letters.next()?;
+        if !letter.to_lowercase().eq(std::iter::once(expected)) {
+            return None;
+        }
+    }
+    Some(letters.next().map_or(text.len(), |(at, _)| at))
 }
 
 /// The opener at the start of `text`, if any: how many bytes it takes,
 /// with the comma and spaces after it.
-fn opener(text: &str) -> Option<usize> {
-    let candidates = WITH_COMMA.iter().chain(ALWAYS.iter());
+fn opener(text: &str, language: Option<&str>) -> Option<usize> {
     let mut best: Option<usize> = None;
-    for phrase in candidates {
-        let matches = text
-            .get(..phrase.len())
-            .is_some_and(|start| start.eq_ignore_ascii_case(phrase));
-        if !matches {
+    for phrase in openers(language) {
+        let Some(len) = starts_with(text, phrase) else {
             continue;
-        }
-        let rest = &text[phrase.len()..];
+        };
+        let rest = &text[len..];
         // "Pues nada." is a sentence; "Pues nada, …" is the longer opener.
         let nada = rest
             .trim_start()
             .get(..4)
             .is_some_and(|word| word.eq_ignore_ascii_case("nada"));
-        if *phrase == "pues" && nada {
+        if phrase == "pues" && nada {
             continue;
         }
         if rest.starts_with(char::is_alphanumeric) {
@@ -69,14 +120,14 @@ fn opener(text: &str) -> Option<usize> {
             continue;
         }
         let comma = rest.starts_with(',');
-        if needs_comma(phrase) && !comma {
+        if WITH_COMMA.contains(&phrase) && !comma {
             continue;
         }
         if !comma && !rest.starts_with(char::is_whitespace) {
             continue;
         }
         let skipped = rest.len() - rest.trim_start_matches([',', ' ']).len();
-        let len = phrase.len() + skipped;
+        let len = len + skipped;
         if best.is_none_or(|best| len > best) {
             best = Some(len);
         }
@@ -85,9 +136,9 @@ fn opener(text: &str) -> Option<usize> {
 }
 
 /// The start of `text` with its openers removed: how many bytes go.
-fn openers_len(text: &str) -> usize {
+fn openers_len(text: &str, language: Option<&str>) -> usize {
     let mut at = 0;
-    while let Some(len) = opener(&text[at..]) {
+    while let Some(len) = opener(&text[at..], language) {
         at += len;
     }
     at
@@ -95,8 +146,8 @@ fn openers_len(text: &str) -> usize {
 
 /// Removes the openers at `start` of `text` into `out`. Returns where the
 /// text continues.
-fn strip_at(text: &str, start: usize, out: &mut String) -> usize {
-    let removed = openers_len(&text[start..]);
+fn strip_at(text: &str, start: usize, out: &mut String, language: Option<&str>) -> usize {
+    let removed = openers_len(&text[start..], language);
     if removed == 0 {
         return start;
     }
@@ -122,32 +173,32 @@ fn strip_at(text: &str, start: usize, out: &mut String) -> usize {
     start + removed
 }
 
-/// Hesitation sounds, which are never words of their own.
-const HESITATIONS: &[&str] = &[
-    "eh", "em", "ehm", "mm", "mmm", "um", "uh", "uhm", "er", "erm",
-];
-
-/// `text` without a hesitation set off by commas inside a sentence: "went
-/// up by, uh, twenty percent" → "went up by twenty percent". The commas were
-/// only there for it. Discourse words stay: "el lunes, o sea, mañana"
-/// means something.
-pub fn strip_hesitations(text: &str) -> String {
+/// `text` without a hesitation sound set off by commas inside a sentence:
+/// "went up by, uh, twenty percent" → "went up by twenty percent". The commas
+/// were only there for it, unless what comes before is the sentence's
+/// opener, whose comma stays with it: "So, um, I talked" → "So, I talked".
+/// Discourse words stay: "el lunes, o sea, mañana" means something.
+pub fn strip_hesitations(text: &str, language: Option<&str>) -> String {
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
     while let Some(comma) = rest.find(", ") {
         out.push_str(&rest[..comma]);
         let after = &rest[comma + 2..];
-        let hesitation = HESITATIONS.iter().find(|sound| {
-            after
-                .get(..sound.len())
-                .is_some_and(|word| word.eq_ignore_ascii_case(sound))
-                && after[sound.len()..].starts_with(", ")
-        });
+        let hesitation = sounds(language)
+            .filter_map(|sound| starts_with(after, sound))
+            .find(|&len| after[len..].starts_with(", "));
         match hesitation {
-            Some(sound) => {
+            Some(len) => {
+                let sentence = out
+                    .rsplit(['.', '?', '!', '…', '\n'])
+                    .next()
+                    .unwrap_or_default()
+                    .trim_start();
+                let opener = format!("{sentence}, ");
+                let opens = !sentence.is_empty() && openers_len(&opener, language) == opener.len();
                 // The comma after the filler goes too, and one space stays.
-                out.push(' ');
-                rest = &after[sound.len() + 2..];
+                out.push_str(if opens { ", " } else { " " });
+                rest = &after[len + 2..];
             }
             None => {
                 out.push_str(", ");
@@ -160,9 +211,9 @@ pub fn strip_hesitations(text: &str) -> String {
 }
 
 /// `text` with the fillers that open its sentences removed.
-pub fn strip_openers(text: &str) -> String {
+pub fn strip_openers(text: &str, language: Option<&str>) -> String {
     let mut out = String::with_capacity(text.len());
-    let mut at = strip_at(text, 0, &mut out);
+    let mut at = strip_at(text, 0, &mut out, language);
     let mut chars = text[at..].char_indices().peekable();
     let base = at;
     let mut sentence_start = false;
@@ -173,7 +224,7 @@ pub fn strip_openers(text: &str) -> String {
         }
         if sentence_start && !c.is_whitespace() && !"¿¡\"“«(".contains(c) {
             // List markers ("1. ", "- ") are not words to strip.
-            at = strip_at(text, index, &mut out);
+            at = strip_at(text, index, &mut out, language);
             sentence_start = false;
             if at > index {
                 continue;
@@ -195,35 +246,50 @@ pub fn strip_openers(text: &str) -> String {
 mod tests {
     use super::*;
 
+    const ES: Option<&str> = Some("es");
+    const EN: Option<&str> = Some("en");
+
     #[test]
     fn fillers_that_open_a_sentence_are_removed() {
         assert_eq!(
-            strip_openers("Bueno, a ver, te cuento lo de ayer. Pues nada, al final no vino nadie. Y bueno, lo dejamos para el lunes."),
+            strip_openers("Bueno, a ver, te cuento lo de ayer. Pues nada, al final no vino nadie. Y bueno, lo dejamos para el lunes.", ES),
             "Te cuento lo de ayer. Al final no vino nadie. Lo dejamos para el lunes."
         );
         assert_eq!(
-            strip_openers("Pues lo que quiero es que nos reunamos."),
+            strip_openers("Pues lo que quiero es que nos reunamos.", ES),
             "Lo que quiero es que nos reunamos."
         );
         assert_eq!(
-            strip_openers("Hola Marta.\nPues, trae el portátil.\nBueno, un saludo."),
+            strip_openers(
+                "Hola Marta.\nPues, trae el portátil.\nBueno, un saludo.",
+                ES
+            ),
             "Hola Marta.\nTrae el portátil.\nUn saludo."
         );
         assert_eq!(
-            strip_openers("So, um, I talked to the client. Uh, they want it in writing."),
+            strip_openers(
+                "So, um, I talked to the client. Uh, they want it in writing.",
+                EN
+            ),
             "I talked to the client. They want it in writing."
         );
-        assert_eq!(strip_openers("¿Vienes? Eh, avísame."), "¿Vienes? Avísame.");
+        assert_eq!(
+            strip_openers("¿Vienes? Eh, avísame.", ES),
+            "¿Vienes? Avísame."
+        );
     }
 
     #[test]
     fn a_hesitation_between_commas_goes_with_them() {
         assert_eq!(
-            strip_hesitations("The rate went up by, uh, 20% because, um, legal waited."),
+            strip_hesitations(
+                "The rate went up by, uh, 20% because, um, legal waited.",
+                EN
+            ),
             "The rate went up by 20% because legal waited."
         );
         assert_eq!(
-            strip_hesitations("Porque, eh, hubo bastantes cosas."),
+            strip_hesitations("Porque, eh, hubo bastantes cosas.", ES),
             "Porque hubo bastantes cosas."
         );
         for text in [
@@ -232,14 +298,30 @@ mod tests {
             "Hola, Emma, ¿qué tal?",
             "Sí, umbral alto, vale.",
         ] {
-            assert_eq!(strip_hesitations(text), text, "{text}");
+            assert_eq!(strip_hesitations(text, ES), text, "{text}");
         }
+    }
+
+    /// Without its comma the opener would pass for a word of the sentence.
+    #[test]
+    fn the_comma_of_an_opener_stays_with_it() {
+        assert_eq!(
+            strip_hesitations("So, um, I talked to them. Bueno, a ver, eh, te cuento.", EN),
+            "So, I talked to them. Bueno, a ver, te cuento."
+        );
+        assert_eq!(
+            strip_openers(
+                &strip_hesitations("So, um, I talked to the client.", EN),
+                EN
+            ),
+            "I talked to the client."
+        );
     }
 
     #[test]
     fn a_lowercase_text_stays_lowercase() {
         assert_eq!(
-            strip_openers("bueno, nos vemos a las ocho"),
+            strip_openers("bueno, nos vemos a las ocho", ES),
             "nos vemos a las ocho"
         );
     }
@@ -257,21 +339,96 @@ mod tests {
             "Vale, nos vemos luego.",
             "Un saludo, eh.",
             "Umbrella sales went up.",
+            "Hum the melody for me.",
         ] {
-            assert_eq!(strip_openers(text), text, "{text}");
+            assert_eq!(strip_openers(text, ES), text, "{text}");
+            assert_eq!(strip_openers(text, EN), text, "{text}");
         }
     }
 
     #[test]
     fn a_filler_that_is_the_whole_sentence_stays() {
-        assert_eq!(strip_openers("Bueno."), "Bueno.");
-        assert_eq!(strip_openers("Pues nada."), "Pues nada.");
-        assert_eq!(strip_openers("Hecho. Bueno, vale."), "Hecho. Vale.");
+        assert_eq!(strip_openers("Bueno.", ES), "Bueno.");
+        assert_eq!(strip_openers("Pues nada.", ES), "Pues nada.");
+        assert_eq!(strip_openers("Hecho. Bueno, vale.", ES), "Hecho. Vale.");
+        assert_eq!(strip_openers("Eh.", ES), "Eh.");
     }
 
     #[test]
     fn list_items_are_left_alone() {
         let list = "Hay que comprar:\n1. Pan\n2. Leche";
-        assert_eq!(strip_openers(list), list);
+        assert_eq!(strip_openers(list, ES), list);
+    }
+
+    /// The words these sentences open with were taken for an English "um",
+    /// "em" and "er", whatever the dictation's language.
+    #[test]
+    fn a_sound_that_is_a_word_in_the_language_stays() {
+        for (language, text) in [
+            ("pt", "Um amigo meu chega amanhã ao Porto."),
+            ("pt", "Em casa está tudo bem. Um dia destes passo por lá."),
+            ("pt-BR", "Comprei dois, um, para ti, e outro para mim."),
+            ("de", "Er kommt morgen mit dem Zug."),
+            ("de", "Um sechs Uhr treffen wir uns. Er weiß es schon."),
+            ("ca", "Em dic Marta. Heu vist el correu?"),
+            ("nl", "Er is een probleem met de server."),
+        ] {
+            let language = Some(language);
+            assert_eq!(strip_openers(text, language), text, "{text}");
+            assert_eq!(strip_hesitations(text, language), text, "{text}");
+        }
+    }
+
+    #[test]
+    fn each_language_loses_its_own_sounds() {
+        for (language, text, without) in [
+            (
+                "pt",
+                "Hum, encontramo-nos na terça. Hã, às seis.",
+                "Encontramo-nos na terça. Às seis.",
+            ),
+            (
+                "fr",
+                "Euh, on se voit mardi, euh, à six heures.",
+                "On se voit mardi à six heures.",
+            ),
+            (
+                "de",
+                "Ähm, wir treffen uns am Dienstag. Äh, um sechs.",
+                "Wir treffen uns am Dienstag. Um sechs.",
+            ),
+            (
+                "it",
+                "Ehm, ci vediamo martedì alle sei.",
+                "Ci vediamo martedì alle sei.",
+            ),
+            (
+                "en",
+                "Um, let's meet on Tuesday. Er, at six.",
+                "Let's meet on Tuesday. At six.",
+            ),
+        ] {
+            let language = Some(language);
+            let cleaned = strip_openers(&strip_hesitations(text, language), language);
+            assert_eq!(cleaned, without, "{text}");
+        }
+    }
+
+    /// With no language to go by, only what is a word nowhere goes.
+    #[test]
+    fn an_unknown_language_loses_the_sounds_that_are_words_nowhere() {
+        assert_eq!(
+            strip_openers("Eh, quedamos el martes. Hmm, a las seis.", None),
+            "Quedamos el martes. A las seis."
+        );
+        for text in [
+            "Um amigo meu chega amanhã.",
+            "Er kommt morgen.",
+            "Em casa está tudo bem.",
+        ] {
+            assert_eq!(strip_openers(text, None), text, "{text}");
+        }
+        assert!(is_sound("Ähm", Some("de")) && !is_sound("Ähm", None));
+        assert!(is_sound("um", Some("en")) && !is_sound("um", Some("pt")));
     }
 }

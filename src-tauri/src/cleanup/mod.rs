@@ -267,7 +267,11 @@ pub async fn clean(
         // That it happened, never the word.
         debug!("Cleanup: a word the model dropped was put back");
     }
-    let cleaned = &restored;
+    let without = guard::drop_words_for_sounds(input.text, &restored, input.language);
+    if without.len() != restored.len() {
+        debug!("Cleanup: a word the model wrote for a hesitation sound was dropped");
+    }
+    let cleaned = &without;
     match guard::rejection(input.text, cleaned, input.vocabulary) {
         Some(rejection) => {
             // Which guard, never the text.
