@@ -183,8 +183,8 @@
   },
   "modelTable": {
     "tags": {
-      "preview": "Vista previa en vivo",
-      "previewTitle": "Muestra tus palabras en la superposición En vivo mientras hablas y las escribe cuando terminas",
+      "preview": "Transcribe en vivo",
+      "previewTitle": "Transcribe mientras hablas y escribe tus palabras cuando terminas",
       "translate": "Traduce",
       "translateTitle": "Puede convertir lo que dices en texto en inglés. Actívalo en la configuración"
     },
@@ -220,7 +220,7 @@
         "3": "Tus palabras aparecen casi al instante",
         "4": "Tus palabras aparecen al instante"
       },
-      "speedPreview": "{{meaning}}, con vista previa en vivo mientras hablas",
+      "speedPreview": "{{meaning}}, transcribe mientras hablas",
       "untimed": "Aún no hemos medido su velocidad",
       "underSeconds": "menos de {{max}} s",
       "betweenSeconds": "{{min}} a {{max}} s",
@@ -248,11 +248,11 @@
       "4": "Muy rápido, las palabras aparecen al instante"
     },
     "speedWordsPreview": {
-      "0": "Muy lento, con vista previa en vivo mientras hablas",
-      "1": "Lento, con vista previa en vivo mientras hablas",
-      "2": "Moderado, con vista previa en vivo mientras hablas",
-      "3": "Rápido, con vista previa en vivo mientras hablas",
-      "4": "Muy rápido, con vista previa en vivo mientras hablas"
+      "0": "Muy lento, transcribe mientras hablas",
+      "1": "Lento, transcribe mientras hablas",
+      "2": "Moderado, transcribe mientras hablas",
+      "3": "Rápido, transcribe mientras hablas",
+      "4": "Muy rápido, transcribe mientras hablas"
     },
     "missingLanguage": "Falta un idioma",
     "allLanguages": "Todos",
@@ -281,7 +281,7 @@
     "modelUnloaded": "Modelo descargado",
     "noModelDownloadRequired": "Sin modelo - descarga requerida",
     "downloadSpeed": "{{speed}} MB/s",
-    "lockedWhileTranscribing": "Podrás cambiar de modelo cuando termine la transcripción en el Historial."
+    "lockedWhileTranscribing": "Podrás cambiar de modelo cuando termine de transcribirse el archivo."
   },
   "settings": {
     "modelSettings": {
@@ -453,15 +453,15 @@
       },
       "startHidden": {
         "label": "Iniciar oculto",
-        "description": "Lanzar en la bandeja del sistema sin abrir la ventana."
+        "description": "Arrancar en la barra de menús sin abrir la ventana."
       },
       "autostart": {
-        "label": "Iniciar al arranque",
-        "description": "Iniciar Cotorra automáticamente cuando inicies sesión en tu computadora."
+        "label": "Abrir al iniciar sesión",
+        "description": "Abrir Cotorra cuando inicies sesión en tu Mac."
       },
       "showTrayIcon": {
-        "label": "Mostrar icono de bandeja",
-        "description": "Mostrar el icono de Cotorra en la bandeja del sistema."
+        "label": "Mostrar icono en la barra de menús",
+        "description": "Mostrar el icono de Cotorra en la barra de menús."
       },
       "overlay": {
         "style": {
@@ -653,6 +653,15 @@
         "title": "Grabaciones",
         "description": "Dónde se guarda el audio de cada dictado",
         "button": "Abrir"
+      },
+      "deleteAll": {
+        "title": "Borrar todos los dictados",
+        "description": "Quita de este Mac todos los dictados y sus grabaciones",
+        "button": "Borrar todo",
+        "confirmTitle": "¿Borrar todos los dictados?",
+        "confirmBody": "Se quitan de este Mac todos los dictados, los archivos transcritos y las grabaciones. No se puede deshacer.",
+        "cancel": "Cancelar",
+        "failed": "Algunos dictados no se han podido borrar"
       }
     },
     "debug": {
@@ -772,7 +781,7 @@
       },
       "holdThreshold": {
         "title": "Umbral de pulsación",
-        "description": "Solo en el modo Automático: cuánto tiempo (en milisegundos) debe mantenerse pulsado el atajo para contar como mantener en lugar de un toque. Redúcelo si la grabación sigue activa tras pulsaciones cortas; auméntalo si los toques deliberados se interpretan como mantener."
+        "description": "En los modos de mantener o tocar: cuánto tiempo (en milisegundos) debe mantenerse pulsado el atajo para contar como mantener en lugar de un toque. Redúcelo si la grabación sigue activa tras pulsaciones cortas; auméntalo si los toques deliberados se interpretan como mantener."
       },
       "reliablePaste": {
         "title": "Pegado fiable (Beta)",
@@ -790,7 +799,7 @@
         "title": "Diagnóstico del teclado",
         "description": "Comprueba si los eventos de teclado llegan a Cotorra. Solo se registra el número de eventos, nunca qué teclas pulsas.",
         "run": "Ejecutar diagnóstico de 10 s",
-        "running": "Escuchando… pulsa tu atajo varias veces (p. ej. Option+Space)",
+        "running": "Escuchando… pulsa tu atajo varias veces (p. ej. Fn)",
         "secureInputLabel": "Secure Input",
         "enabled": "activado",
         "disabled": "desactivado",
@@ -893,7 +902,7 @@
     "recordingFailedTitle": "Error al iniciar la grabación",
     "modelLoadFailed": "Cotorra no pudo cargar este modelo. Inténtalo de nuevo o elige otro.",
     "modelLoadFailedTitle": "Error al cargar el modelo",
-    "noModelSelected": "Descarga o elige un modelo en Configuración > Modelos.",
+    "noModelSelected": "Descarga o elige un modelo en Ajustes, en Modelos.",
     "noModelSelectedTitle": "Ningún modelo seleccionado",
     "modelDownloadFailed": "Error en la descarga",
     "pasteFailedTitle": "Error al pegar el texto",
@@ -940,7 +949,9 @@
     "processing": "Puliendo",
     "dismiss": "Cerrar",
     "undo": "Deshacer",
-    "update": "Actualizar"
+    "update": "Actualizar",
+    "retry": "Reintentar",
+    "checkMicrophone": "Revisar micrófono"
   },
   "secureInput": {
     "blockedWithCulprit_one": "{{name}} puede estar bloqueando 1 atajo",

@@ -71,6 +71,22 @@ pub async fn delete_history_entry(
         .map_err(|e| e.to_string())
 }
 
+/// Deletes every dictation, transcribed file and recording.
+#[tauri::command]
+#[specta::specta]
+pub async fn delete_all_history(
+    history_manager: State<'_, Arc<HistoryManager>>,
+    jobs: State<'_, Arc<TranscriptionJobManager>>,
+) -> Result<(), String> {
+    for id in history_manager.all_ids().map_err(|e| e.to_string())? {
+        jobs.cancel(id);
+    }
+    history_manager
+        .delete_all()
+        .map(|_| ())
+        .map_err(|e| e.to_string())
+}
+
 /// Puts a dictation's text on the clipboard: the "Copy" button of the
 /// Dictations page. Done here because the window is not allowed to write the
 /// clipboard, and so the text does not travel to the window and back.

@@ -9,7 +9,7 @@ use crate::managers::model::ModelManager;
 use crate::managers::transcription::policy::{live_decode, LiveDecode, ModelTraits};
 use crate::managers::transcription::StreamWorkKind;
 use crate::managers::transcription::{Transcription, TranscriptionManager};
-use crate::notices::{self, Notice, NoticeCode, NoticeSource};
+use crate::notices::{self, Notice, NoticeAction, NoticeCode, NoticeSource};
 use crate::output_rules::{self, OutputAction, OutputKey, Rules};
 use crate::settings::{get_settings, AppSettings, OverlayStyle};
 use crate::shortcut;
@@ -91,7 +91,8 @@ fn finish_without_text(
         warn!("The microphone sent only digital silence; nothing was transcribed");
         notices::raise(
             app,
-            Notice::new(NoticeCode::MicrophoneSilent, NoticeSource::Dictation),
+            Notice::new(NoticeCode::MicrophoneSilent, NoticeSource::Dictation)
+                .with_action(NoticeAction::OpenMicrophoneSettings),
         );
     } else {
         utils::hide_recording_overlay(app);
@@ -1209,27 +1210,39 @@ impl ShortcutAction for TranscribeAction {
                             }
 
                             error!("Transcription failed: {}", err);
-                            notices::raise(
-                                &ah,
-                                Notice::new(
-                                    NoticeCode::TranscriptionFailed,
-                                    NoticeSource::Dictation,
-                                )
-                                .with_detail(err.to_string()),
-                            );
-                            // Save entry with empty text so user can retry
-                            if let Some(recording) = wav {
-                                if let Err(save_err) = hm.save_entry(
+                            // The recording is kept with no text, so the
+                            // notice's button, or the Dictations page, can
+                            // transcribe it again.
+                            let kept = wav.and_then(|recording| {
+                                hm.save_entry(
                                     recording,
                                     String::new(),
                                     post_process,
                                     None,
                                     None,
                                     None,
-                                ) {
-                                    error!("Failed to save failed history entry: {}", save_err);
-                                }
-                            }
+                                )
+                                .map_err(|save_err| {
+                                    error!("Failed to save failed history entry: {}", save_err)
+                                })
+                                .ok()
+                            });
+                            let notice = Notice::new(
+                                NoticeCode::TranscriptionFailed,
+                                NoticeSource::Dictation,
+                            )
+                            .with_detail(err.to_string());
+                            notices::raise(
+                                &ah,
+                                match kept {
+                                    Some(entry) => {
+                                        notice.with_action(NoticeAction::RetryDictation {
+                                            entry_id: entry.id,
+                                        })
+                                    }
+                                    None => notice,
+                                },
+                            );
                             set_tray_state(&ah, TrayIconState::Idle);
                             emit_transcription_complete(
                                 &ah,

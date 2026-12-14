@@ -520,6 +520,11 @@ fn apply_on_main(app: &AppHandle) {
 
     let mut menu_ok = false;
     if menu_changed {
+        crate::app_menu::refresh(
+            app,
+            &desired.menu.locale,
+            desired.menu.update_checks_enabled,
+        );
         match build_menu(app, &desired.menu) {
             Ok((menu, tooltip)) => match tray.set_menu(Some(menu)) {
                 Ok(()) => {

@@ -1,4 +1,5 @@
 mod actions;
+mod app_menu;
 mod app_update;
 mod audio_feedback;
 pub mod audio_toolkit;
@@ -111,6 +112,15 @@ fn build_console_filter() -> env_filter::Filter {
     }
 
     builder.build()
+}
+
+/// "Check for Updates..." of either menu: the window comes forward and looks.
+fn check_for_updates(app: &AppHandle) {
+    let settings = settings::get_settings(app);
+    if settings::update_checks_effectively_enabled(&settings) {
+        show_main_window(app);
+        let _ = app.emit("check-for-updates", ());
+    }
 }
 
 fn show_main_window(app: &AppHandle) {
@@ -249,7 +259,7 @@ fn initialize_core_logic(app_handle: &AppHandle) {
     let tray = tray_builder
         .on_menu_event(|app, event| match event.id.as_ref() {
             "settings" => {
-                show_main_window(app);
+                app_menu::open_settings(app, None);
             }
             "secure_input_warning" => {
                 // Full explanation lives in the settings-window banner
@@ -258,13 +268,7 @@ fn initialize_core_logic(app_handle: &AppHandle) {
             "notice" => {
                 show_main_window(app);
             }
-            "check_updates" => {
-                let settings = settings::get_settings(app);
-                if settings::update_checks_effectively_enabled(&settings) {
-                    show_main_window(app);
-                    let _ = app.emit("check-for-updates", ());
-                }
-            }
+            "check_updates" => check_for_updates(app),
             "copy_last_transcript" => {
                 tray::copy_last_transcript(app);
             }
@@ -369,7 +373,8 @@ fn initialize_core_logic(app_handle: &AppHandle) {
                 notices::Notice::new(
                     notices::NoticeCode::MicrophoneSilent,
                     notices::NoticeSource::Dictation,
-                ),
+                )
+                .with_action(notices::NoticeAction::OpenMicrophoneSettings),
             );
         });
     }
@@ -799,6 +804,7 @@ pub fn run(cli_args: CliArgs) {
             commands::history::cancel_history_entry_transcription,
             commands::history::transcribe_file,
             commands::history::update_history_limit,
+            commands::history::delete_all_history,
             commands::history::update_recording_retention_period,
             helpers::clamshell::is_laptop,
             notices::get_active_notices,
@@ -1080,6 +1086,11 @@ pub fn run(cli_args: CliArgs) {
             app.manage(TranscriptionCoordinator::new(app_handle.clone()));
 
             initialize_core_logic(&app_handle);
+
+            if let Err(e) = app_menu::install(&app_handle) {
+                log::warn!("Could not add to the application menu: {e}");
+            }
+            app.on_menu_event(|app, event| app_menu::handle(app, event.id().as_ref()));
 
             // Secure Input monitor (macOS): detects stuck secure input that
             // silently blocks keyed shortcuts, warns the user, and activates

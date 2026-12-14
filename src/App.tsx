@@ -7,6 +7,7 @@ import {
   type ReactNode,
 } from "react";
 import { useTranslation } from "react-i18next";
+import { listen } from "@tauri-apps/api/event";
 import {
   checkAccessibilityPermission,
   checkMicrophonePermission,
@@ -101,6 +102,20 @@ function App() {
 
   useEffect(() => {
     checkOnboardingStatus();
+  }, []);
+
+  // "Settings..." of the menus (Cmd+,) and a notice's button open the
+  // settings, at a section or where they were left.
+  useEffect(() => {
+    const unlisten = listen<string | null>("open-settings", ({ payload }) => {
+      if (payload && payload in SECTIONS_CONFIG) {
+        setCurrentSection(payload as SettingsSection);
+      }
+      setSettingsOpen(true);
+    });
+    return () => {
+      void unlisten.then((stop) => stop());
+    };
   }, []);
 
   // Initialize RTL direction when language changes

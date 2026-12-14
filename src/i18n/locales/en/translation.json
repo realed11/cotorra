@@ -183,8 +183,8 @@
   },
   "modelTable": {
     "tags": {
-      "preview": "Live preview",
-      "previewTitle": "Shows your words in the Live overlay while you talk, then types them when you stop",
+      "preview": "Transcribes live",
+      "previewTitle": "Transcribes while you talk, then types your words when you stop",
       "translate": "Translates",
       "translateTitle": "Can turn what you say into English text. Turn it on in settings"
     },
@@ -220,7 +220,7 @@
         "3": "Your words appear almost right away",
         "4": "Your words appear right away"
       },
-      "speedPreview": "{{meaning}}, with a live preview while you talk",
+      "speedPreview": "{{meaning}}, transcribing while you talk",
       "untimed": "We haven't measured how fast it is yet",
       "underSeconds": "under {{max}} s",
       "betweenSeconds": "{{min}} to {{max}} s",
@@ -248,11 +248,11 @@
       "4": "Very fast, words appear right away"
     },
     "speedWordsPreview": {
-      "0": "Very slow, with a live preview while you talk",
-      "1": "Slow, with a live preview while you talk",
-      "2": "Moderate, with a live preview while you talk",
-      "3": "Fast, with a live preview while you talk",
-      "4": "Very fast, with a live preview while you talk"
+      "0": "Very slow, transcribing while you talk",
+      "1": "Slow, transcribing while you talk",
+      "2": "Moderate, transcribing while you talk",
+      "3": "Fast, transcribing while you talk",
+      "4": "Very fast, transcribing while you talk"
     },
     "missingLanguage": "Missing a language",
     "allLanguages": "All",
@@ -281,7 +281,7 @@
     "modelUnloaded": "Model Unloaded",
     "noModelDownloadRequired": "No Model - Download Required",
     "downloadSpeed": "{{speed}} MB/s",
-    "lockedWhileTranscribing": "You can switch models once History finishes transcribing."
+    "lockedWhileTranscribing": "You can switch models once the file finishes transcribing."
   },
   "settings": {
     "modelSettings": {
@@ -453,15 +453,15 @@
       },
       "startHidden": {
         "label": "Start Hidden",
-        "description": "Launch to system tray without opening the window."
+        "description": "Start in the menu bar without opening the window."
       },
       "autostart": {
-        "label": "Launch on Startup",
-        "description": "Automatically start Cotorra when you log in to your computer."
+        "label": "Open at Login",
+        "description": "Open Cotorra when you log in to your Mac."
       },
       "showTrayIcon": {
-        "label": "Show Tray Icon",
-        "description": "Display the Cotorra icon in the system tray."
+        "label": "Show Menu Bar Icon",
+        "description": "Show the Cotorra icon in the menu bar."
       },
       "overlay": {
         "style": {
@@ -653,6 +653,15 @@
         "title": "Recordings",
         "description": "Where the audio of each dictation is kept",
         "button": "Open"
+      },
+      "deleteAll": {
+        "title": "Delete all dictations",
+        "description": "Removes every dictation and its recording from this Mac",
+        "button": "Delete all",
+        "confirmTitle": "Delete all dictations?",
+        "confirmBody": "Every dictation, transcribed file and recording is removed from this Mac. This can't be undone.",
+        "cancel": "Cancel",
+        "failed": "Some dictations could not be deleted"
       }
     },
     "debug": {
@@ -772,7 +781,7 @@
       },
       "holdThreshold": {
         "title": "Hold Threshold",
-        "description": "Auto mode only: how long (in milliseconds) the shortcut must be held before it counts as a hold instead of a tap. Lower if short holds keep leaving recording on; raise if deliberate taps get treated as holds."
+        "description": "In the hold-or-tap modes: how long (in milliseconds) the shortcut must be held before it counts as a hold instead of a tap. Lower if short holds keep leaving recording on; raise if deliberate taps get treated as holds."
       },
       "reliablePaste": {
         "title": "Reliable Paste (Beta)",
@@ -790,7 +799,7 @@
         "title": "Keyboard Diagnostic",
         "description": "Checks whether keyboard events reach Cotorra. Only event counts are recorded — never which keys you press.",
         "run": "Run 10s diagnostic",
-        "running": "Listening… press your shortcut a few times (e.g. Option+Space)",
+        "running": "Listening… press your shortcut a few times (e.g. Fn)",
         "secureInputLabel": "Secure Input",
         "enabled": "enabled",
         "disabled": "disabled",
@@ -893,7 +902,7 @@
     "recordingFailedTitle": "Failed to Start Recording",
     "modelLoadFailed": "Cotorra couldn't load this model. Try again or choose a different one.",
     "modelLoadFailedTitle": "Failed to Load Model",
-    "noModelSelected": "Download or select a model in Settings > Models.",
+    "noModelSelected": "Download or select a model in Settings, under Models.",
     "noModelSelectedTitle": "No Model Selected",
     "modelDownloadFailed": "Download failed",
     "pasteFailedTitle": "Failed to Paste Text",
@@ -940,7 +949,9 @@
     "processing": "Polishing",
     "dismiss": "Dismiss",
     "undo": "Undo",
-    "update": "Update"
+    "update": "Update",
+    "retry": "Retry",
+    "checkMicrophone": "Check microphone"
   },
   "secureInput": {
     "blockedWithCulprit_one": "{{name}} may be blocking 1 shortcut",

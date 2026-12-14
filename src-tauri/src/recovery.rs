@@ -76,7 +76,8 @@ pub fn recover_in_background(app: &AppHandle, entry_id: i64) {
                 notices::raise(
                     &app,
                     Notice::new(NoticeCode::TranscriptionFailed, NoticeSource::Dictation)
-                        .with_detail(format!("{e:#}")),
+                        .with_detail(format!("{e:#}"))
+                        .with_action(NoticeAction::RetryDictation { entry_id }),
                 );
             }
         });

@@ -68,6 +68,7 @@ Backend, `src-tauri/src/`:
 - `llm_client.rs`: post-processing providers, used by the second shortcut.
 - `shortcut/`: global hotkeys (`handy-keys` on macOS).
 - `overlay.rs`: the indicator panel and its placement.
+- `app_menu.rs`: what is added to the application menu macOS gives the app: "Check for Updates..." and Settings (Cmd+,), which the tray menu has too. `open-settings` is the event that opens the settings modal, at a section or where it was left.
 - `clipboard.rs`, `paste_tx/`, `input.rs`: text insertion.
 - `mic_monitor.rs`: the main window's live microphone level outside a dictation, for the first run's meter. It opens a recorder of its own and sends `mic-level` to the main window only.
 - `engine_supervisor/`: the speech engine runs in a separate worker process.
@@ -103,7 +104,7 @@ Rules:
 - A message from the frontend goes through `notify` in `stores/noticeStore.ts`, the app's only toast.
 - A dictation notice replaces the indicator, so call `raise` instead of hiding it. If a newer session owns the indicator by then, call `raise_without_overlay`.
 
-**Informational notices** (level `Info`: a word learned, a dictation cancelled, the microphone changed) go through `notices::inform`. They show on the indicator's card only, are never stored, and never reach the tray or the main window. While a dictation owns the indicator, one waits for it to end. One may carry a `NoticeAction`, which the card offers as an Undo button and `run_notice_action` carries out. The card dismisses itself when the countdown ring around its close button runs out (4 s, 6 s with a button), and the pointer over it holds it.
+**Informational notices** (level `Info`: a word learned, a dictation cancelled, the microphone changed) go through `notices::inform`. They show on the indicator's card only, are never stored, and never reach the tray or the main window. While a dictation owns the indicator, one waits for it to end. A notice of any level may carry a `NoticeAction`, which the card offers as a button in place of its explanation and `run_notice_action` carries out: Undo for a word learned or a dictation cancelled, Update, Retry on a failed transcription (the recording is kept in the history), Check microphone on a silent one (`ACTION_LABEL` in `overlay/RecordingOverlay.tsx` names each). The card dismisses itself when the countdown ring around its close button runs out (4 s, 6 s with a button), and the pointer over it holds it.
 
 ## Conventions
 

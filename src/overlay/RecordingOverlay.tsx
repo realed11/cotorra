@@ -11,7 +11,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import "./RecordingOverlay.css";
 import { commands, events } from "@/bindings";
-import type { Notice, OverlayAlign } from "@/bindings";
+import type { Notice, NoticeAction, OverlayAlign } from "@/bindings";
 import { syncLanguageFromSettings } from "@/i18n";
 import { noticeDisplay, noticeTitle } from "@/lib/notices";
 import { Icon } from "@/components/ui/Icon";
@@ -28,6 +28,16 @@ type BackendState =
 // What the indicator draws: the live waveform, the "working" spinner, or a
 // notice card.
 type Mode = "listening" | "working" | "notice";
+
+/** What the card's button says: an undo, unless the action is something
+ *  else. */
+const ACTION_LABEL: Record<NoticeAction["kind"], string> = {
+  forget_words: "overlay.undo",
+  recover_dictation: "overlay.undo",
+  install_update: "overlay.update",
+  retry_dictation: "overlay.retry",
+  open_microphone_settings: "overlay.checkMicrophone",
+};
 
 const modeOf = (state: BackendState): Mode =>
   state === "recording" || state === "streaming"
@@ -369,9 +379,7 @@ const RecordingOverlay: React.FC = () => {
                   className="card-action"
                   onClick={() => commands.runNoticeAction(action)}
                 >
-                  {action.kind === "install_update"
-                    ? t("overlay.update")
-                    : t("overlay.undo")}
+                  {t(ACTION_LABEL[action.kind])}
                 </button>
               ) : (
                 explanation && <span>{explanation}</span>

@@ -11,11 +11,13 @@ import { useSettings } from "../../hooks/useSettings";
 interface SoundPickerProps {
   label: string;
   description: string;
+  disabled?: boolean;
 }
 
 export const SoundPicker: React.FC<SoundPickerProps> = ({
   label,
   description,
+  disabled = false,
 }) => {
   const { t } = useTranslation();
   const { getSetting, updateSetting } = useSettings();
@@ -68,11 +70,13 @@ export const SoundPicker: React.FC<SoundPickerProps> = ({
           }
           options={options}
           onOpen={checkCustomSounds}
+          disabled={disabled}
         />
         <Button
           variant="ghost"
           size="sm"
           onClick={handlePlayBothSounds}
+          disabled={disabled}
           title={t("settings.debug.soundTheme.preview")}
           aria-label={t("settings.debug.soundTheme.preview")}
         >

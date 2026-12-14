@@ -1149,6 +1149,17 @@ async updateHistoryLimit(limit: number) : Promise<Result<null, string>> {
     else return { status: "error", error: e  as any };
 }
 },
+/**
+ * Deletes every dictation, transcribed file and recording.
+ */
+async deleteAllHistory() : Promise<Result<null, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("delete_all_history") };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
 async updateRecordingRetentionPeriod(period: string) : Promise<Result<null, string>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("update_recording_retention_period", { period }) };
@@ -1576,7 +1587,11 @@ language_source: LanguageSource | null;
  * recover it.
  */
 cancelled: boolean }
-export type HistoryUpdatePayload = { action: "added"; entry: HistoryEntry } | { action: "updated"; entry: HistoryEntry } | { action: "deleted"; id: number } | { action: "toggled"; id: number }
+export type HistoryUpdatePayload = { action: "added"; entry: HistoryEntry } | { action: "updated"; entry: HistoryEntry } | { action: "deleted"; id: number } | { action: "toggled"; id: number } | 
+/**
+ * Every entry went at once.
+ */
+{ action: "cleared" }
 /**
  * Result of changing keyboard implementation
  */
@@ -1716,7 +1731,16 @@ export type NoticeAction =
 /**
  * Not an undo: install the version the notice announces and restart.
  */
-{ kind: "install_update" }
+{ kind: "install_update" } | 
+/**
+ * Not an undo: transcribe again the recording a failed dictation left
+ * in the history, and paste it.
+ */
+{ kind: "retry_dictation"; entry_id: number } | 
+/**
+ * Not an undo: open the settings where the microphone is chosen.
+ */
+{ kind: "open_microphone_settings" }
 /**
  * The frontend maps each code to its text in `src/lib/notices.ts`.
  */

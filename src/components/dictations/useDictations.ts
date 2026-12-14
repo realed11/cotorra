@@ -56,6 +56,9 @@ export const useDictations = (pageSize: number) => {
         );
       } else if (payload.action === "deleted") {
         setEntries((prev) => prev.filter((entry) => entry.id !== payload.id));
+      } else if (payload.action === "cleared") {
+        setEntries([]);
+        setHasMore(false);
       }
     });
     return () => {

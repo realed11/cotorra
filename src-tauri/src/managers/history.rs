@@ -109,6 +109,9 @@ pub enum HistoryUpdatePayload {
     Deleted { id: i64 },
     #[serde(rename = "toggled")]
     Toggled { id: i64 },
+    /// Every entry went at once.
+    #[serde(rename = "cleared")]
+    Cleared,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, Type)]
@@ -844,6 +847,39 @@ impl HistoryManager {
         let entry = stmt.query_row([id], Self::map_history_entry).optional()?;
 
         Ok(entry)
+    }
+
+    /// The id of every entry, saved ones and transcribed files included.
+    pub fn all_ids(&self) -> Result<Vec<i64>> {
+        let conn = self.get_connection()?;
+        let mut stmt = conn.prepare("SELECT id FROM transcription_history")?;
+        let ids = stmt
+            .query_map([], |row| row.get::<_, i64>(0))?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(ids)
+    }
+
+    /// "Delete all dictations": every entry and its recording, whatever the
+    /// retention spares. The day figures of the summary are counts with no
+    /// text, and stay. An entry whose recording cannot be removed is kept,
+    /// and the error returned once the others are gone.
+    pub fn delete_all(&self) -> Result<usize> {
+        let ids = self.all_ids()?;
+        let mut conn = self.get_connection()?;
+        let mut count = 0;
+        let mut failure = None;
+        for id in ids {
+            match delete_recording(&mut conn, &self.recordings_dir, id, true) {
+                Ok(true) => count += 1,
+                Ok(false) => (),
+                Err(err) => failure = Some(err),
+            }
+        }
+        debug!("Deleted the whole history: {count} entries");
+        if let Err(e) = HistoryUpdatePayload::Cleared.emit(&self.app_handle) {
+            error!("Failed to emit history-updated event: {}", e);
+        }
+        failure.map_or(Ok(count), Err)
     }
 
     pub async fn delete_entry(&self, id: i64) -> Result<()> {

@@ -132,6 +132,11 @@ pub enum NoticeAction {
     RecoverDictation { entry_id: i64 },
     /// Not an undo: install the version the notice announces and restart.
     InstallUpdate,
+    /// Not an undo: transcribe again the recording a failed dictation left
+    /// in the history, and paste it.
+    RetryDictation { entry_id: i64 },
+    /// Not an undo: open the settings where the microphone is chosen.
+    OpenMicrophoneSettings,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -305,6 +310,12 @@ pub fn run_notice_action(app: AppHandle, action: NoticeAction) {
             crate::recovery::recover_in_background(&app, entry_id)
         }
         NoticeAction::InstallUpdate => crate::app_update::install_in_background(&app),
+        NoticeAction::RetryDictation { entry_id } => {
+            crate::recovery::recover_in_background(&app, entry_id)
+        }
+        NoticeAction::OpenMicrophoneSettings => {
+            crate::app_menu::open_settings(&app, Some("general"))
+        }
     }
 }
 
