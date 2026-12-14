@@ -10,7 +10,8 @@
     "secureInputWarning": "⚠ Atajos bloqueados por Secure Input",
     "language": "Idioma",
     "autoLanguage": "Automático",
-    "otherLanguages": "Otros idiomas"
+    "otherLanguages": "Otros idiomas",
+    "showIndicator": "Mostrar el indicador"
   },
   "sidebar": {
     "general": "General",
@@ -466,7 +467,7 @@
       "overlay": {
         "style": {
           "title": "Indicador",
-          "description": "Muestra una pequeña pastilla mientras dictas. Solo aparece durante el dictado, y puedes arrastrarla a cualquier esquina o al centro del borde superior o inferior.",
+          "description": "Muestra una pequeña pastilla mientras dictas. Puedes arrastrarla a cualquier esquina o al centro del borde superior o inferior.",
           "options": {
             "pill": "Visible",
             "none": "Oculto"
@@ -488,6 +489,10 @@
             "center": "Centro",
             "right": "Derecha"
           }
+        },
+        "hoverActions": {
+          "label": "Botones del indicador",
+          "description": "Deja el puntero en el borde del que sale el indicador y aparece con tres botones: abrir Cotorra, copiar el último dictado y añadir un término. Con clic derecho lo ocultas un rato."
         }
       },
       "pasteMethod": {
@@ -933,7 +938,10 @@
     "dictationCancelledTitle": "Dictado cancelado. ¿Ha sido sin querer?",
     "microphoneChangedTitle": "Usando {{detail}}",
     "updateAvailableTitle": "Cotorra {{detail}} ya está disponible",
-    "microphoneChanged": "Cotorra usará este micrófono para dictar"
+    "microphoneChanged": "Cotorra usará este micrófono para dictar",
+    "lastDictationCopiedTitle": "Último dictado copiado",
+    "noDictationToCopyTitle": "Aún no hay ningún dictado que copiar",
+    "indicatorHiddenTitle": "Indicador oculto"
   },
   "notices": {
     "errorOne": "{{n}} error",
@@ -963,7 +971,17 @@
     "undo": "Deshacer",
     "update": "Actualizar",
     "retry": "Reintentar",
-    "checkMicrophone": "Revisar micrófono"
+    "checkMicrophone": "Revisar micrófono",
+    "ready": "Lista",
+    "openApp": "Abrir Cotorra",
+    "copyLast": "Copiar el último dictado",
+    "addTerm": "Añadir un término al vocabulario",
+    "hide": "Ocultar",
+    "hideTenMinutes": "10 min",
+    "hideHour": "1 h",
+    "hideSession": "Sesión",
+    "hideSessionHint": "Hasta que vuelvas a abrir Cotorra",
+    "show": "Mostrar"
   },
   "secureInput": {
     "blockedWithCulprit_one": "{{name}} puede estar bloqueando 1 atajo",

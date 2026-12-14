@@ -2,6 +2,7 @@ import React from "react";
 import { useTranslation } from "react-i18next";
 import { Dropdown } from "../ui/Dropdown";
 import { SettingContainer } from "../ui/SettingContainer";
+import { ToggleSwitch } from "../ui/ToggleSwitch";
 import { useSettings } from "../../hooks/useSettings";
 import type { OverlayAlign, OverlayPosition, OverlayStyle } from "@/bindings";
 
@@ -105,6 +106,22 @@ export const ShowOverlay: React.FC<ShowOverlayProps> = React.memo(
               disabled={isUpdating("overlay_align")}
             />
           </SettingContainer>
+        )}
+
+        {selectedStyle === "pill" && (
+          <ToggleSwitch
+            checked={getSetting("overlay_hover_actions") ?? true}
+            onChange={(enabled) =>
+              updateSetting("overlay_hover_actions", enabled)
+            }
+            isUpdating={isUpdating("overlay_hover_actions")}
+            label={t("settings.advanced.overlay.hoverActions.label")}
+            description={t(
+              "settings.advanced.overlay.hoverActions.description",
+            )}
+            descriptionMode={descriptionMode}
+            grouped={grouped}
+          />
         )}
       </>
     );

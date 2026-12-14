@@ -73,6 +73,12 @@ pub enum NoticeCode {
     MicrophoneChanged,
     /// A newer version is published; `detail` is its number.
     UpdateAvailable,
+    /// The last dictation was copied from the indicator.
+    LastDictationCopied,
+    /// The indicator was asked for the last dictation and there is none.
+    NoDictationToCopy,
+    /// The user hid the indicator for a while from its own menu.
+    IndicatorHidden,
 }
 
 impl NoticeCode {
@@ -94,7 +100,10 @@ impl NoticeCode {
             Self::WordLearned
             | Self::DictationCancelled
             | Self::MicrophoneChanged
-            | Self::UpdateAvailable => NoticeLevel::Info,
+            | Self::UpdateAvailable
+            | Self::LastDictationCopied
+            | Self::NoDictationToCopy
+            | Self::IndicatorHidden => NoticeLevel::Info,
         }
     }
 
@@ -118,6 +127,9 @@ impl NoticeCode {
             Self::DictationCancelled => &strings.dictation_cancelled_title,
             Self::MicrophoneChanged => &strings.microphone_changed_title,
             Self::UpdateAvailable => &strings.update_available_title,
+            Self::LastDictationCopied => &strings.last_dictation_copied_title,
+            Self::NoDictationToCopy => &strings.no_dictation_to_copy_title,
+            Self::IndicatorHidden => &strings.indicator_hidden_title,
         }
     }
 }
@@ -137,6 +149,8 @@ pub enum NoticeAction {
     RetryDictation { entry_id: i64 },
     /// Not an undo: open the settings where the microphone is chosen.
     OpenMicrophoneSettings,
+    /// Undo hiding the indicator from its menu.
+    ShowIndicator,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -316,6 +330,7 @@ pub fn run_notice_action(app: AppHandle, action: NoticeAction) {
         NoticeAction::OpenMicrophoneSettings => {
             crate::app_menu::open_settings(&app, Some("general"))
         }
+        NoticeAction::ShowIndicator => overlay::show_again(&app),
     }
 }
 

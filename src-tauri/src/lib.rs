@@ -272,6 +272,7 @@ fn initialize_core_logic(app_handle: &AppHandle) {
             "copy_last_transcript" => {
                 tray::copy_last_transcript(app);
             }
+            "show_indicator" => overlay::show_again(app),
             "unload_model" => {
                 let transcription_manager = app.state::<Arc<TranscriptionManager>>();
                 if !transcription_manager.is_model_loaded() {
@@ -359,6 +360,7 @@ fn initialize_core_logic(app_handle: &AppHandle) {
 
     // Create the recording overlay window (hidden by default)
     utils::create_recording_overlay(app_handle);
+    overlay::watch_pointer(app_handle);
 
     // Design aid for debug builds: `COTORRA_DEBUG_NOTICE=1` raises a notice a few
     // seconds after launch, so the notice card can be looked at without
@@ -743,6 +745,10 @@ pub fn run(cli_args: CliArgs) {
             commands::change_spoken_punctuation_setting,
             commands::change_email_layout_setting,
             commands::change_paragraph_on_pause_setting,
+            commands::change_overlay_hover_actions_setting,
+            overlay::hide_overlay_for,
+            overlay::copy_last_dictation_from_overlay,
+            overlay::open_app_from_overlay,
             commands::report_frontend_error,
             app_update::update_available,
             app_update::install_update,

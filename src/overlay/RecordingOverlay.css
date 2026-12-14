@@ -102,6 +102,83 @@
   width: 127px;
 }
 
+/* While nothing is dictated the pill holds three buttons. */
+.pill.is-idle {
+  width: 112px;
+  padding: 0 6px;
+}
+
+/* Its menu, on a right click: as wide as its words. */
+.pill.is-menu {
+  width: auto;
+  max-width: 250px;
+  padding: 0 5px 0 13px;
+}
+
+.ind-actions {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.ind-btn {
+  width: 30px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 13px;
+  appearance: none;
+  display: grid;
+  place-items: center;
+  color: rgb(255 255 255 / 78%);
+  background: transparent;
+  cursor: pointer;
+  transition:
+    background-color 120ms ease,
+    color 120ms ease,
+    scale 100ms ease;
+}
+
+.ind-btn:hover,
+.ind-chip:hover {
+  color: var(--ind-fg);
+  background: rgb(255 255 255 / 14%);
+}
+
+.ind-btn:active,
+.ind-chip:active {
+  scale: 0.92;
+}
+
+.ind-menu {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font: 600 12px/1 var(--ind-font);
+  color: var(--ind-fg-dim);
+  white-space: nowrap;
+}
+
+.ind-menu span {
+  margin-right: 4px;
+}
+
+.ind-chip {
+  height: 24px;
+  padding: 0 8px;
+  border: 1px solid rgb(255 255 255 / 30%);
+  border-radius: 12px;
+  appearance: none;
+  font: inherit;
+  color: rgb(255 255 255 / 85%);
+  background: transparent;
+  cursor: pointer;
+  transition:
+    background-color 120ms ease,
+    color 120ms ease,
+    scale 100ms ease;
+}
+
 /* The marks arrive just after the shape. */
 .pill > * {
   opacity: 0;

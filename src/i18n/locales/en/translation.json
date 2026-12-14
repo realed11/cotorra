@@ -10,7 +10,8 @@
     "secureInputWarning": "⚠ Shortcuts blocked by Secure Input",
     "language": "Language",
     "autoLanguage": "Auto",
-    "otherLanguages": "Other Languages"
+    "otherLanguages": "Other Languages",
+    "showIndicator": "Show Indicator"
   },
   "sidebar": {
     "general": "General",
@@ -466,7 +467,7 @@
       "overlay": {
         "style": {
           "title": "Indicator",
-          "description": "Show a small pill while you dictate. It only appears during dictation, and you can drag it to any corner or to the middle of the top or bottom edge.",
+          "description": "Show a small pill while you dictate. You can drag it to any corner or to the middle of the top or bottom edge.",
           "options": {
             "pill": "Shown",
             "none": "Hidden"
@@ -488,6 +489,10 @@
             "center": "Centre",
             "right": "Right"
           }
+        },
+        "hoverActions": {
+          "label": "Indicator buttons",
+          "description": "Rest the pointer on the edge the indicator rises from and it comes up with three buttons: open Cotorra, copy your last dictation, add a term. Right-click it to hide it for a while."
         }
       },
       "pasteMethod": {
@@ -933,7 +938,10 @@
     "dictationCancelledTitle": "Dictation cancelled. Not on purpose?",
     "microphoneChangedTitle": "Using {{detail}}",
     "updateAvailableTitle": "Cotorra {{detail}} is available",
-    "microphoneChanged": "Cotorra will use this microphone for dictation"
+    "microphoneChanged": "Cotorra will use this microphone for dictation",
+    "lastDictationCopiedTitle": "Last dictation copied",
+    "noDictationToCopyTitle": "No dictation to copy yet",
+    "indicatorHiddenTitle": "Indicator hidden"
   },
   "notices": {
     "errorOne": "{{n}} error",
@@ -963,7 +971,17 @@
     "undo": "Undo",
     "update": "Update",
     "retry": "Retry",
-    "checkMicrophone": "Check microphone"
+    "checkMicrophone": "Check microphone",
+    "ready": "Ready",
+    "openApp": "Open Cotorra",
+    "copyLast": "Copy your last dictation",
+    "addTerm": "Add a term to your vocabulary",
+    "hide": "Hide for",
+    "hideTenMinutes": "10 min",
+    "hideHour": "1 h",
+    "hideSession": "Session",
+    "hideSessionHint": "Until Cotorra is next opened",
+    "show": "Show"
   },
   "secureInput": {
     "blockedWithCulprit_one": "{{name}} may be blocking 1 shortcut",

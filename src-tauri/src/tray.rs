@@ -70,6 +70,8 @@ struct MenuInputs {
     downloaded_models: Vec<(String, String)>,
     locale: String,
     update_checks_enabled: bool,
+    /// The user hid the indicator from its menu: a line brings it back.
+    indicator_hidden: bool,
     /// The language submenu, when the selected model has languages to pick.
     language: Option<LanguageMenu>,
 }
@@ -350,6 +352,7 @@ fn compute_desired(app: &AppHandle, icon_state: TrayIconState) -> TrayDesired {
             downloaded_models,
             locale: settings.app_language,
             update_checks_enabled: settings.update_checks_enabled,
+            indicator_hidden: crate::overlay::is_hidden_by_user(),
             language,
         },
     }
@@ -723,6 +726,24 @@ fn build_menu(app: &AppHandle, inputs: &MenuInputs) -> tauri::Result<(Menu<tauri
         menu.remove(&check_updates_i)?;
     }
 
+    // Right above Settings, in either layout.
+    if inputs.indicator_hidden {
+        let show_indicator_i = MenuItem::with_id(
+            app,
+            "show_indicator",
+            &strings.show_indicator,
+            true,
+            None::<&str>,
+        )?;
+        if let Some(at) = menu
+            .items()?
+            .iter()
+            .position(|item| item.id() == settings_i.id())
+        {
+            menu.insert(&show_indicator_i, at)?;
+        }
+    }
+
     // Both layouts start with [version, separator, ...]; slot the warnings in
     // right below the version line so they're the first actionable thing seen.
     let mut tooltip = version_label;
@@ -785,35 +806,38 @@ pub fn recreate_tray_icon(app: &AppHandle) {
     }
 }
 
-pub fn copy_last_transcript(app: &AppHandle) {
+/// Copies the last dictation to the clipboard. Returns whether there was
+/// one and it was copied.
+pub fn copy_last_transcript(app: &AppHandle) -> bool {
     let history_manager = app.state::<Arc<HistoryManager>>();
     let entry = match history_manager.get_latest_completed_entry() {
         Ok(Some(entry)) => entry,
         Ok(None) => {
-            warn!("No completed transcription history entries available for tray copy.");
-            return;
+            warn!("No completed transcription history entries available to copy.");
+            return false;
         }
         Err(err) => {
             error!(
                 "Failed to fetch last completed transcription entry: {}",
                 err
             );
-            return;
+            return false;
         }
     };
 
     let text = last_transcript_text(&entry);
     if text.trim().is_empty() {
-        warn!("Last completed transcription is empty; skipping tray copy.");
-        return;
+        warn!("Last completed transcription is empty; nothing copied.");
+        return false;
     }
 
     if let Err(err) = app.clipboard().write_text(text) {
         error!("Failed to copy last transcript to clipboard: {}", err);
-        return;
+        return false;
     }
 
-    info!("Copied last transcript to clipboard via tray.");
+    info!("Copied last transcript to clipboard.");
+    true
 }
 
 #[cfg(test)]
@@ -945,6 +969,7 @@ mod tests {
             downloaded_models: vec![("small".to_string(), "Small".to_string())],
             locale: "en".to_string(),
             update_checks_enabled: true,
+            indicator_hidden: false,
             language: None,
         }
     }

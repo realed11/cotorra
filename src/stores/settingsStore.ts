@@ -161,6 +161,8 @@ const settingUpdaters: {
   email_layout: (value) => commands.changeEmailLayoutSetting(value as boolean),
   paragraph_on_pause: (value) =>
     commands.changeParagraphOnPauseSetting(value as boolean),
+  overlay_hover_actions: (value) =>
+    commands.changeOverlayHoverActionsSetting(value as boolean),
   word_correction_threshold: (value) =>
     commands.changeWordCorrectionThresholdSetting(value as number),
   paste_delay_ms: (value) =>

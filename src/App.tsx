@@ -80,6 +80,9 @@ function App() {
     useState<SettingsSection>("general");
   const [page, setPage] = useState<Page>("home");
   const [settingsOpen, setSettingsOpen] = useState(false);
+  // The indicator's button asked for the vocabulary's form.
+  const [addingTerm, setAddingTerm] = useState(false);
+  const startedAddingTerm = useCallback(() => setAddingTerm(false), []);
   // The history has its own page.
   const showHistory = useCallback(() => {
     setSettingsOpen(false);
@@ -112,6 +115,18 @@ function App() {
         setCurrentSection(payload as SettingsSection);
       }
       setSettingsOpen(true);
+    });
+    return () => {
+      void unlisten.then((stop) => stop());
+    };
+  }, []);
+
+  // The indicator's "add a term" opens the vocabulary with its form ready.
+  useEffect(() => {
+    const unlisten = listen("add-term", () => {
+      setSettingsOpen(false);
+      setPage("dictionary");
+      setAddingTerm(true);
     });
     return () => {
       void unlisten.then((stop) => stop());
@@ -275,7 +290,12 @@ function App() {
           {page === "home" && <Home onShowAll={showHistory} />}
           {page === "dictations" && <Dictations />}
           {page === "style" && <Style />}
-          {page === "dictionary" && <Dictionary />}
+          {page === "dictionary" && (
+            <Dictionary
+              startAdding={addingTerm}
+              onStartedAdding={startedAddingTerm}
+            />
+          )}
           {page === "shortcuts" && <Shortcuts />}
         </AppShell>
         <FileDropOverlay onDropped={showHistory} />

@@ -84,6 +84,22 @@ pub fn handle(app: &AppHandle, id: &str) {
 }
 
 /// Shows the main window with the settings open over it.
+/// The event that opens the vocabulary page with its field ready for a term.
+pub const ADD_TERM: &str = "add-term";
+
+/// Brings the main window to the front.
+pub fn open_window(app: &AppHandle) {
+    crate::show_main_window(app);
+}
+
+/// Opens the vocabulary page, ready for a term to be typed.
+pub fn add_term(app: &AppHandle) {
+    crate::show_main_window(app);
+    if let Err(e) = app.emit(ADD_TERM, ()) {
+        warn!("Could not ask the window for its vocabulary page: {e}");
+    }
+}
+
 pub fn open_settings(app: &AppHandle, section: Option<&str>) {
     crate::show_main_window(app);
     if let Err(e) = app.emit(OPEN_SETTINGS, section) {

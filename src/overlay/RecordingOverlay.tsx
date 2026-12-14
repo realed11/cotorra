@@ -3,7 +3,9 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
   Alert02Icon,
   AlertCircleIcon,
+  BookEditIcon,
   Cancel01Icon,
+  Copy01Icon,
   InformationCircleIcon,
 } from "@hugeicons/core-free-icons";
 import { motion } from "motion/react";
@@ -11,10 +13,11 @@ import React, { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import "./RecordingOverlay.css";
 import { commands, events } from "@/bindings";
-import type { Notice, NoticeAction, OverlayAlign } from "@/bindings";
+import type { HideFor, Notice, NoticeAction, OverlayAlign } from "@/bindings";
 import { syncLanguageFromSettings } from "@/i18n";
 import { noticeDisplay, noticeTitle } from "@/lib/notices";
 import { Icon } from "@/components/ui/Icon";
+import CotorraGlyph from "@/components/icons/CotorraGlyph";
 
 // What the backend asks the indicator to show.
 type BackendState =
@@ -22,12 +25,13 @@ type BackendState =
   | "streaming"
   | "transcribing"
   | "processing"
+  | "idle"
   | "notice"
   | "live_notice";
 
-// What the indicator draws: the live waveform, the "working" spinner, or a
-// notice card.
-type Mode = "listening" | "working" | "notice";
+// What the indicator draws: the live waveform, the "working" spinner, its
+// buttons while nothing is dictated, or a notice card.
+type Mode = "listening" | "working" | "idle" | "notice";
 
 /** What the card's button says: an undo, unless the action is something
  *  else. */
@@ -37,14 +41,27 @@ const ACTION_LABEL: Record<NoticeAction["kind"], string> = {
   install_update: "overlay.update",
   retry_dictation: "overlay.retry",
   open_microphone_settings: "overlay.checkMicrophone",
+  show_indicator: "overlay.show",
 };
+
+/** The pill's own menu, on a right click: how long to hide it. */
+const HIDE_FOR: { period: HideFor; label: string }[] = [
+  { period: "ten_minutes", label: "overlay.hideTenMinutes" },
+  { period: "hour", label: "overlay.hideHour" },
+  { period: "session", label: "overlay.hideSession" },
+];
+
+// The menu closes itself this long after the pointer leaves the pill.
+const MENU_LEAVE_MS = 1500;
 
 const modeOf = (state: BackendState): Mode =>
   state === "recording" || state === "streaming"
     ? "listening"
     : state === "notice" || state === "live_notice"
       ? "notice"
-      : "working";
+      : state === "idle"
+        ? "idle"
+        : "working";
 
 // The app the dictation will go into, sent at the start of each recording.
 interface TargetApp {
@@ -154,6 +171,9 @@ const RecordingOverlay: React.FC = () => {
   const [app, setApp] = useState<TargetApp | null>(null);
   const [position, setPosition] = useState<"top" | "bottom">("bottom");
   const [align, setAlign] = useState<OverlayAlign>("center");
+  // A right click turned the pill into its menu.
+  const [menu, setMenu] = useState(false);
+  const menuTimer = useRef<ReturnType<typeof setTimeout>>();
 
   const smoothed = useRef<number[]>(Array(16).fill(0));
   const fadeTimer = useRef<ReturnType<typeof setTimeout>>();
@@ -192,6 +212,8 @@ const RecordingOverlay: React.FC = () => {
         setPolishing(event.payload === "processing");
         setMode(next);
         setShown(true);
+        // A dictation that starts over the idle pill gets its waveform.
+        if (next !== "working") setMenu(false);
 
         // Fire and forget: neither may hold up the indicator.
         void syncLanguageFromSettings();
@@ -203,9 +225,12 @@ const RecordingOverlay: React.FC = () => {
         setCaptureReady(false);
         setLocked(false);
         setTapped(false);
-        // The notice keeps rendering while it fades out.
+        // The notice and the menu keep rendering while they fade out.
         clearTimeout(fadeTimer.current);
-        fadeTimer.current = setTimeout(() => setNotice(null), FADE_MS);
+        fadeTimer.current = setTimeout(() => {
+          setNotice(null);
+          setMenu(false);
+        }, FADE_MS);
       }),
 
       listen("recording-ready", () => setCaptureReady(true)),
@@ -238,6 +263,7 @@ const RecordingOverlay: React.FC = () => {
     return () => {
       clearTimeout(fadeTimer.current);
       clearTimeout(snapTimer.current);
+      clearTimeout(menuTimer.current);
       subscriptions.forEach((subscription) =>
         subscription.then((unlisten) => unlisten()),
       );
@@ -274,7 +300,22 @@ const RecordingOverlay: React.FC = () => {
     ? noticeTitle(t, shownNotice)
     : mode === "working"
       ? t(polishing ? "overlay.processing" : "overlay.transcribing")
-      : t("overlay.listening");
+      : mode === "idle"
+        ? t("overlay.ready")
+        : t("overlay.listening");
+
+  // The pill's buttons must not start a drag of it.
+  const noDrag = (event: React.PointerEvent) => event.stopPropagation();
+  const openMenu = (event: React.MouseEvent) => {
+    event.preventDefault();
+    clearTimeout(menuTimer.current);
+    setMenu(true);
+  };
+  const holdMenu = () => clearTimeout(menuTimer.current);
+  const leaveMenu = () => {
+    clearTimeout(menuTimer.current);
+    menuTimer.current = setTimeout(() => setMenu(false), MENU_LEAVE_MS);
+  };
 
   const startDrag = (event: React.PointerEvent) => {
     if (event.button !== 0) return;
@@ -302,39 +343,95 @@ const RecordingOverlay: React.FC = () => {
         className={cx(
           "pill",
           open && !shownNotice && "is-open",
-          `is-${mode}`,
-          handsFree && "is-hands-free",
-          app?.icon && "has-app",
+          menu ? "is-menu" : `is-${mode}`,
+          !menu && handsFree && "is-hands-free",
+          !menu && mode !== "idle" && app?.icon && "has-app",
         )}
         role="status"
         aria-label={label}
         onPointerDown={startDrag}
+        onContextMenu={openMenu}
+        onPointerEnter={holdMenu}
+        onPointerLeave={leaveMenu}
         {...rise(open && !shownNotice, fromTop, PILL_SPRING, PILL_FADE_S, {
           y: 30,
           scaleX: 0.45,
           scaleY: 0.7,
         })}
       >
-        {app?.icon && <img className="ind-app" src={app.icon} alt="" />}
-        {/* The waveform and the spinner share one slot and crossfade, so the
-            pill keeps its size when the recording ends. */}
-        <div className="ind-slot">
-          <div className={cx("ind-wave", !captureReady && "is-arming")}>
-            {levels.map((level, i) => {
-              const loudness = Math.min(1, Math.pow(level, 0.6) * 2);
-              return (
-                <i
-                  key={i}
-                  style={{
-                    height: `${BAR_MIN + loudness * SHAPE[i] * (BAR_MAX - BAR_MIN)}px`,
-                  }}
-                />
-              );
-            })}
+        {menu ? (
+          <div className="ind-menu">
+            <span>{t("overlay.hide")}</span>
+            {HIDE_FOR.map(({ period, label }) => (
+              <button
+                key={period}
+                className="ind-chip"
+                title={
+                  period === "session"
+                    ? t("overlay.hideSessionHint")
+                    : undefined
+                }
+                onPointerDown={noDrag}
+                onClick={() => commands.hideOverlayFor(period)}
+              >
+                {t(label)}
+              </button>
+            ))}
           </div>
-          <span className="ind-spinner" />
-        </div>
-        <Lock />
+        ) : mode === "idle" ? (
+          <div className="ind-actions">
+            <button
+              className="ind-btn"
+              title={t("overlay.openApp")}
+              aria-label={t("overlay.openApp")}
+              onPointerDown={noDrag}
+              onClick={() => commands.openAppFromOverlay(false)}
+            >
+              <CotorraGlyph width={17} height={17} />
+            </button>
+            <button
+              className="ind-btn"
+              title={t("overlay.copyLast")}
+              aria-label={t("overlay.copyLast")}
+              onPointerDown={noDrag}
+              onClick={() => commands.copyLastDictationFromOverlay()}
+            >
+              <Icon icon={Copy01Icon} size={15} strokeWidth={2} />
+            </button>
+            <button
+              className="ind-btn"
+              title={t("overlay.addTerm")}
+              aria-label={t("overlay.addTerm")}
+              onPointerDown={noDrag}
+              onClick={() => commands.openAppFromOverlay(true)}
+            >
+              <Icon icon={BookEditIcon} size={15} strokeWidth={2} />
+            </button>
+          </div>
+        ) : (
+          <>
+            {app?.icon && <img className="ind-app" src={app.icon} alt="" />}
+            {/* The waveform and the spinner share one slot and crossfade, so the
+                pill keeps its size when the recording ends. */}
+            <div className="ind-slot">
+              <div className={cx("ind-wave", !captureReady && "is-arming")}>
+                {levels.map((level, i) => {
+                  const loudness = Math.min(1, Math.pow(level, 0.6) * 2);
+                  return (
+                    <i
+                      key={i}
+                      style={{
+                        height: `${BAR_MIN + loudness * SHAPE[i] * (BAR_MAX - BAR_MIN)}px`,
+                      }}
+                    />
+                  );
+                })}
+              </div>
+              <span className="ind-spinner" />
+            </div>
+            <Lock />
+          </>
+        )}
       </motion.div>
 
       <motion.div

@@ -670,6 +670,10 @@ pub struct AppSettings {
     /// Start a new paragraph where the speaker paused for a while.
     #[serde(default)]
     pub paragraph_on_pause: bool,
+    /// Bring the indicator up, with its buttons, when the pointer rests on
+    /// the edge it rises from.
+    #[serde(default = "default_true")]
+    pub overlay_hover_actions: bool,
 }
 
 fn default_model() -> String {
@@ -1179,6 +1183,7 @@ pub fn get_default_settings() -> AppSettings {
         spoken_punctuation: false,
         email_layout: true,
         paragraph_on_pause: false,
+        overlay_hover_actions: true,
     }
 }
 

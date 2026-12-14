@@ -165,6 +165,14 @@ pub fn get_cursor_position(app_handle: &AppHandle) -> Option<(i32, i32)> {
     enigo.location().ok()
 }
 
+/// The cursor's position, unless the keyboard is in use by a paste: for a
+/// caller that asks many times a second and must never hold one up.
+pub fn cursor_position_if_free(app_handle: &AppHandle) -> Option<(i32, i32)> {
+    let enigo_state = app_handle.try_state::<EnigoState>()?;
+    let enigo = enigo_state.0.try_lock().ok()?;
+    enigo.location().ok()
+}
+
 /// Sends Cmd+V, with the V key resolved for the active keyboard layout so the
 /// paste works regardless of it (e.g., Russian, AZERTY, DVORAK).
 ///

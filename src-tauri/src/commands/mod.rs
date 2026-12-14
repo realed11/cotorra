@@ -92,6 +92,16 @@ pub fn change_paragraph_on_pause_setting(app: AppHandle, enabled: bool) -> Resul
     Ok(())
 }
 
+/// Whether the indicator comes up when the pointer rests on its edge.
+#[tauri::command]
+#[specta::specta]
+pub fn change_overlay_hover_actions_setting(app: AppHandle, enabled: bool) -> Result<(), String> {
+    let mut settings = crate::settings::get_settings(&app);
+    settings.overlay_hover_actions = enabled;
+    crate::settings::write_settings(&app, settings);
+    Ok(())
+}
+
 /// The installed apps among `bundle_ids`, with their names and icons as PNG
 /// data URLs, for the home screen. AppKit wants the main thread.
 #[tauri::command]
