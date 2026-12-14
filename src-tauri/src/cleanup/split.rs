@@ -86,17 +86,26 @@ pub fn balanced(text: &str) -> Vec<Piece<'_>> {
     found
 }
 
-/// Cut at line breaks only.
+/// Cut at line breaks only. The hyphen a "bullet" command opened a line
+/// with is part of the gap before it: it is layout the speaker asked for,
+/// and the model, shown it, may drop it or go on with a list of its own.
 fn lines(text: &str) -> Vec<Piece<'_>> {
     let mut found = Vec::new();
     let mut rest = text;
     while !rest.is_empty() {
-        let is_break = rest.starts_with('\n');
-        let end = rest
-            .find(|c: char| (c == '\n') != is_break)
-            .unwrap_or(rest.len());
+        let breaks = rest.len() - rest.trim_start_matches('\n').len();
+        let opens_line = breaks > 0 || found.is_empty();
+        let bullet = if opens_line && rest[breaks..].starts_with(BULLET) {
+            BULLET.len()
+        } else {
+            0
+        };
+        let end = match breaks + bullet {
+            0 => rest.find('\n').unwrap_or(rest.len()),
+            gap => gap,
+        };
         let (piece, after) = rest.split_at(end);
-        found.push(if is_break {
+        found.push(if breaks + bullet > 0 {
             Piece::Gap(piece)
         } else {
             Piece::Text(piece)
@@ -105,6 +114,9 @@ fn lines(text: &str) -> Vec<Piece<'_>> {
     }
     found
 }
+
+/// What opens an item of the hyphen list a voice command makes.
+const BULLET: &str = "- ";
 
 /// One line, cut at the first sentence end after each [`PIECE_WORDS`]
 /// words.

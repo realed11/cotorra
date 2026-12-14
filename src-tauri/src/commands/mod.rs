@@ -62,6 +62,36 @@ pub fn change_voice_press_enter_setting(app: AppHandle, enabled: bool) -> Result
     Ok(())
 }
 
+/// Whether marks said by name ("coma", "punto") are written as marks.
+#[tauri::command]
+#[specta::specta]
+pub fn change_spoken_punctuation_setting(app: AppHandle, enabled: bool) -> Result<(), String> {
+    let mut settings = crate::settings::get_settings(&app);
+    settings.spoken_punctuation = enabled;
+    crate::settings::write_settings(&app, settings);
+    Ok(())
+}
+
+/// Whether a dictation into an email app is laid out as an email.
+#[tauri::command]
+#[specta::specta]
+pub fn change_email_layout_setting(app: AppHandle, enabled: bool) -> Result<(), String> {
+    let mut settings = crate::settings::get_settings(&app);
+    settings.email_layout = enabled;
+    crate::settings::write_settings(&app, settings);
+    Ok(())
+}
+
+/// Whether a long pause starts a new paragraph.
+#[tauri::command]
+#[specta::specta]
+pub fn change_paragraph_on_pause_setting(app: AppHandle, enabled: bool) -> Result<(), String> {
+    let mut settings = crate::settings::get_settings(&app);
+    settings.paragraph_on_pause = enabled;
+    crate::settings::write_settings(&app, settings);
+    Ok(())
+}
+
 /// The installed apps among `bundle_ids`, with their names and icons as PNG
 /// data URLs, for the home screen. AppKit wants the main thread.
 #[tauri::command]

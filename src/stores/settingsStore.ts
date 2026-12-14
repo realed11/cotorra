@@ -156,6 +156,11 @@ const settingUpdaters: {
     ),
   voice_press_enter: (value) =>
     commands.changeVoicePressEnterSetting(value as boolean),
+  spoken_punctuation: (value) =>
+    commands.changeSpokenPunctuationSetting(value as boolean),
+  email_layout: (value) => commands.changeEmailLayoutSetting(value as boolean),
+  paragraph_on_pause: (value) =>
+    commands.changeParagraphOnPauseSetting(value as boolean),
   word_correction_threshold: (value) =>
     commands.changeWordCorrectionThresholdSetting(value as number),
   paste_delay_ms: (value) =>

@@ -484,5 +484,77 @@
     "expected": "thanks, marta. see you on thursday",
     "must_contain": ["thanks, marta. see you on thursday"],
     "must_not_contain": ["Thanks", "Marta", "Thursday", "thursday."]
+  },
+  {
+    "id": "es-bullet-command",
+    "lang": "es",
+    "app": "Notes",
+    "category": "other",
+    "text": "La compra: viñeta, pan. Viñeta, leche. Viñeta, huevos.",
+    "expected": "La compra:\n- Pan\n- Leche\n- Huevos",
+    "must_contain": ["- Pan", "- Leche", "- Huevos"],
+    "must_not_contain": ["viñeta", "Viñeta", "Pan.", "Huevos."],
+    "lines": 4
+  },
+  {
+    "id": "en-bullet-command",
+    "lang": "en",
+    "app": "Notes",
+    "category": "other",
+    "text": "Bullet, call Ana. Bullet, send the report.",
+    "expected": "- Call Ana\n- Send the report",
+    "must_contain": ["- Call Ana", "- Send the report"],
+    "must_not_contain": ["Bullet", "bullet", "report."],
+    "lines": 2
+  },
+  {
+    "id": "es-email-layout",
+    "lang": "es",
+    "app": "Mail",
+    "category": "email",
+    "text": "Hola Marta, te envío el informe de ventas. Un saludo, Daniel.",
+    "expected": "Hola Marta,\n\nTe envío el informe de ventas.\n\nUn saludo,\nDaniel",
+    "must_contain": ["Hola Marta,\n\nTe envío el informe de ventas.\n\nUn saludo,\nDaniel"],
+    "must_not_contain": ["Daniel."]
+  },
+  {
+    "id": "en-email-layout",
+    "lang": "en",
+    "app": "Mail",
+    "category": "email",
+    "text": "Hi John, the report is attached. Best regards, Ana.",
+    "expected": "Hi John,\n\nThe report is attached.\n\nBest regards,\nAna",
+    "must_contain": ["Hi John,\n\nThe report is attached.\n\nBest regards,\nAna"],
+    "must_not_contain": ["Ana."]
+  },
+  {
+    "id": "es-email-layout-not-in-chat",
+    "lang": "es",
+    "app": "Slack",
+    "category": "work",
+    "text": "Hola Marta, te envío el informe de ventas. Un saludo, Daniel.",
+    "expected": "Hola Marta, te envío el informe de ventas. Un saludo, Daniel.",
+    "must_contain": ["Hola Marta, te envío el informe de ventas. Un saludo, Daniel."],
+    "lines": 1
+  },
+  {
+    "id": "es-spoken-punctuation",
+    "lang": "es",
+    "app": "Notes",
+    "category": "other",
+    "spoken_punctuation": true,
+    "text": "Llegamos a las tres en punto coma creo punto. Lo demás dos puntos pan y leche.",
+    "expected": "Llegamos a las tres en punto, creo. Lo demás: pan y leche.",
+    "must_contain": ["en punto, creo.", "Lo demás: pan y leche"],
+    "must_not_contain": ["coma", "dos puntos", "creo punto"]
+  },
+  {
+    "id": "es-punctuation-words-stay-when-off",
+    "lang": "es",
+    "app": "Notes",
+    "category": "other",
+    "text": "Pon una coma después del punto y sigue.",
+    "expected": "Pon una coma después del punto y sigue.",
+    "must_contain": ["una coma después del punto y sigue"]
   }
 ]

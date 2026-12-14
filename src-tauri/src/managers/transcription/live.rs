@@ -112,6 +112,13 @@ impl<'a> LiveSession<'a> {
         }
     }
 
+    /// Audio is coming again after a long pause.
+    pub(super) fn long_pause(&mut self) {
+        if let LiveDecoder::Chunked(chunks) = &mut self.decoder {
+            chunks.long_pause();
+        }
+    }
+
     /// The live result; `None` to transcribe the recording in batch instead.
     /// `recorded_samples` is the whole recording's length.
     pub(super) fn finish(self, recorded_samples: usize) -> StreamFinalizeReply {

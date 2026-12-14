@@ -574,6 +574,18 @@
           "traditionalTw": "Traditional (Taiwan)",
           "traditionalHk": "Traditional (Hong Kong)"
         }
+      },
+      "spokenPunctuation": {
+        "label": "Dictate punctuation",
+        "description": "Say \"comma\", \"period\", \"colon\", \"question mark\" or \"open parenthesis\" and Cotorra writes the mark. Off, it punctuates from your voice alone."
+      },
+      "paragraphOnPause": {
+        "label": "New paragraph after a long pause",
+        "description": "When you stop for a couple of seconds between two sentences, what follows starts a new paragraph."
+      },
+      "emailLayout": {
+        "label": "Lay out emails",
+        "description": "In an email app, the greeting and the sign-off go on lines of their own."
       }
     },
     "postProcessing": {

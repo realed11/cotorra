@@ -140,6 +140,10 @@ pub type PartialSink = Box<dyn Fn(PartialTranscript) + Send>;
 /// hangover is out. The pause plan then decodes what came before.
 const SPEAKER_IDLE: Duration = Duration::from_millis(200);
 
+/// A silence this long between two sentences starts a new paragraph, when
+/// the user asked for that: well past the second or so of a pause to think.
+const LONG_PAUSE: Duration = Duration::from_millis(2500);
+
 /// Half a second of silence: the warm-up decode as a recording starts.
 const WARM_UP_SAMPLES: usize = 8_000;
 
@@ -930,12 +934,15 @@ impl TranscriptionManager {
 
         // Whether the session has been told of the pause since the last audio.
         let mut idle_told = false;
+        // When the pause the session was told of began.
+        let mut idle_since: Option<Instant> = None;
         loop {
             let cmd = if session.wants_idle() && !idle_told {
                 match rx.recv_timeout(SPEAKER_IDLE) {
                     Ok(cmd) => cmd,
                     Err(mpsc::RecvTimeoutError::Timeout) => {
                         idle_told = true;
+                        idle_since = Some(Instant::now());
                         if !cancelled.load(Ordering::Acquire) {
                             session.idle();
                         }
@@ -956,6 +963,12 @@ impl TranscriptionManager {
                         continue;
                     }
                     idle_told = false;
+                    if idle_since
+                        .take()
+                        .is_some_and(|since| since.elapsed() + SPEAKER_IDLE >= LONG_PAUSE)
+                    {
+                        session.long_pause();
+                    }
                     self.touch_activity();
                     session.feed(pcm);
                 }
@@ -1343,14 +1356,29 @@ fn finish_text_with(
     let output_language = setup.output_language(settings, model_detected_language);
     debug!("Output language evidence: {:?}", output_language);
     // Skip fuzzy correction if the model already got the custom words.
-    post_process_transcription_text(
-        text,
-        settings,
-        setup.custom_words_prompted(),
-        &output_language,
-        &setup.languages,
-    )
+    let finish = |text: String| {
+        post_process_transcription_text(
+            text,
+            settings,
+            setup.custom_words_prompted(),
+            &output_language,
+            &setup.languages,
+        )
+    };
+    // A paragraph break is one a long pause made (`join_transcripts`): each
+    // paragraph is finished on its own, since these steps rebuild the text
+    // from its words and would run them together.
+    if text.contains(PARAGRAPH_BREAK) {
+        text.split(PARAGRAPH_BREAK)
+            .map(|paragraph| finish(paragraph.to_string()))
+            .collect::<Vec<_>>()
+            .join(PARAGRAPH_BREAK)
+    } else {
+        finish(text)
+    }
 }
+
+const PARAGRAPH_BREAK: &str = "\n\n";
 
 /// How every run of one transcription (each chunk, or a whole clip) is
 /// configured on the loaded model, and what post-processing needs to know.

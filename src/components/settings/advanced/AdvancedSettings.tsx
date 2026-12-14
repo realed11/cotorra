@@ -11,6 +11,9 @@ import { PasteMethodSetting } from "../PasteMethod";
 import { ClipboardHandlingSetting } from "../ClipboardHandling";
 import { AutoSubmit } from "../AutoSubmit";
 import { VoicePressEnter } from "../VoicePressEnter";
+import { SpokenPunctuation } from "../SpokenPunctuation";
+import { ParagraphOnPause } from "../ParagraphOnPause";
+import { EmailLayout } from "../EmailLayout";
 import { PostProcessingToggle } from "../PostProcessingToggle";
 import { AppendTrailingSpace } from "../AppendTrailingSpace";
 import { ExperimentalToggle } from "../ExperimentalToggle";
@@ -47,6 +50,9 @@ export const AdvancedSettings: React.FC = () => {
         <ClipboardHandlingSetting descriptionMode="tooltip" grouped={true} />
         <AutoSubmit descriptionMode="tooltip" grouped={true} />
         <VoicePressEnter descriptionMode="tooltip" grouped={true} />
+        <SpokenPunctuation descriptionMode="tooltip" grouped={true} />
+        <ParagraphOnPause descriptionMode="tooltip" grouped={true} />
+        <EmailLayout descriptionMode="tooltip" grouped={true} />
       </SettingsGroup>
 
       <SettingsGroup title={t("settings.advanced.groups.transcription")}>

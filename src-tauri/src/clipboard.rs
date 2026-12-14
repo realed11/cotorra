@@ -222,6 +222,24 @@ pub fn paste(
     result.map(|()| PasteOutcome::Pasted)
 }
 
+/// `text` followed by the clipboard's text, for a dictation that ended with
+/// "paste clipboard". Joined before the paste, so the two land as one, with
+/// any paste method, and the key that follows comes after both. A clipboard
+/// that holds no text adds nothing.
+pub fn with_clipboard_text(app_handle: &AppHandle, text: String) -> String {
+    let copied = match app_handle.clipboard().read_text() {
+        Ok(copied) => copied,
+        Err(e) => {
+            log::debug!("\"Paste clipboard\": the clipboard holds no text ({e})");
+            return text;
+        }
+    };
+    if text.is_empty() || text.ends_with(char::is_whitespace) || copied.is_empty() {
+        return text + &copied;
+    }
+    format!("{text} {copied}")
+}
+
 /// Presses `key` in the focused app, for a dictation that was nothing but
 /// the command. Like [`paste`], call from a worker thread. With the paste
 /// method set to none Cotorra sends no keys at all, so this does nothing.

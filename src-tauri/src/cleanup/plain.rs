@@ -389,7 +389,14 @@ fn sign_in(text: &str) -> Option<Sign> {
     }
     // The speech model closes what it took for a sentence.
     let tail = &trimmed[last.end..];
-    if !tail.contains(['.', '?', '!']) {
+    // An item of the hyphen list a "bullet" command made ends without one
+    // (see `punctuation::list_items_without_period`). A numbered list the
+    // rules made of spoken sentences still goes to the model.
+    let ends_in_bullet = trimmed
+        .lines()
+        .next_back()
+        .is_some_and(|line| line.starts_with("- "));
+    if !tail.contains(['.', '?', '!']) && !ends_in_bullet {
         return Some(Sign::NoFinalStop);
     }
     let inside = &trimmed[..last.end];

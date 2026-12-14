@@ -7,9 +7,11 @@
 //!
 //! In order:
 //!
-//! 1. [`dictated`], before the cleanup: the voice commands are carried out
-//!    on the transcript ([`voice_commands`]). A "press enter" comes off its
-//!    end and line commands become line breaks, so the model never sees a
+//! 1. [`dictated`], before the cleanup: marks said by name are written
+//!    ([`spoken_punctuation`], when the user turned it on) and the voice
+//!    commands are carried out on the transcript ([`voice_commands`]). A
+//!    "press enter" and a "paste clipboard" come off its end, and line and
+//!    bullet commands become line breaks, so the model never sees a
 //!    command. Shown one, it tends to obey it or to drop it as noise.
 //! 2. [`cleaned`], on each reply of the cleanup model that was kept: the
 //!    conventions the model does not hold to on its own, the same however
@@ -20,17 +22,20 @@
 //!    text gives way to the transcript (both from `cleanup::guard`), the
 //!    app's [`tone`] sets the capitals and the final stop,
 //!    dictionary [`corrections`] and text shortcuts are applied, and doubled
-//!    [`punctuation`] is collapsed.
+//!    [`punctuation`] is collapsed. In an email app the greeting and the
+//!    sign-off get lines of their own ([`email`]).
 //! 4. [`Rules::join`]: the text meets what is before the cursor.
 //! 5. [`compose`]: the result is a list of [`OutputAction`]s, so "press
 //!    Enter" is a step of its own and never text.
 
 pub mod corrections;
+pub mod email;
 pub mod fillers;
 pub mod join;
 pub mod lists;
 pub mod numbers;
 pub mod punctuation;
+pub mod spoken_punctuation;
 pub mod tone;
 pub mod voice_commands;
 
@@ -66,6 +71,10 @@ pub struct Rules<'a> {
     casing: Casing,
     /// The tone of the app the text goes into, when the app is known.
     tone: CleanupTone,
+    /// Marks said by name are written as marks.
+    spoken_punctuation: bool,
+    /// The text goes into an email app, and is laid out as an email.
+    email_layout: bool,
 }
 
 impl<'a> Rules<'a> {
@@ -93,17 +102,16 @@ impl<'a> Rules<'a> {
                     .map(|shortcut| shortcut.replacement.clone()),
             )
             .collect();
-        let tone = context.map(|context| {
-            settings.cleanup_tones.for_category(apps::category_for(
-                &context.bundle_id,
-                context.window_title.as_deref(),
-            ))
-        });
+        let category = context
+            .map(|context| apps::category_for(&context.bundle_id, context.window_title.as_deref()));
+        let tone = category.map(|category| settings.cleanup_tones.for_category(category));
         let primary_language = language.and_then(|code| code.split(['-', '_']).next());
         Self {
             corrections: &settings.dictionary_corrections,
             shortcuts: &settings.text_shortcuts,
             tone: tone.unwrap_or(CleanupTone::None),
+            spoken_punctuation: settings.spoken_punctuation,
+            email_layout: settings.email_layout && category == Some(apps::AppCategory::Email),
             casing: Casing {
                 protected,
                 lowercase_tone: tone == Some(CleanupTone::VeryCasual),
@@ -119,6 +127,18 @@ impl<'a> Rules<'a> {
     pub fn in_tone(mut self, tone: CleanupTone) -> Self {
         self.tone = tone;
         self.casing.lowercase_tone = tone == CleanupTone::VeryCasual;
+        self
+    }
+
+    /// These rules for an app of `category` and with marks said by name
+    /// written or not, for the benchmark, whose samples name both.
+    pub fn for_sample(
+        mut self,
+        category: Option<apps::AppCategory>,
+        spoken_punctuation: bool,
+    ) -> Self {
+        self.email_layout = category == Some(apps::AppCategory::Email);
+        self.spoken_punctuation = spoken_punctuation;
         self
     }
 
@@ -148,17 +168,30 @@ pub struct Dictated {
     pub text: String,
     /// The dictation ended with "press enter".
     pub press_enter: bool,
+    /// The dictation ended with "paste clipboard": the clipboard's text
+    /// goes after it.
+    pub paste_clipboard: bool,
 }
 
 /// Carries out the voice commands in `transcript`. `press_enter` is the
 /// setting: with it off, "press enter" is words like any other.
 pub fn dictated(transcript: &str, press_enter: bool, rules: &Rules) -> Dictated {
+    let marked = rules
+        .spoken_punctuation
+        .then(|| spoken_punctuation::apply(transcript, &rules.casing));
+    let transcript = marked.as_deref().unwrap_or(transcript);
     let without_enter = press_enter
         .then(|| voice_commands::split_press_enter(transcript))
         .flatten();
+    let rest = without_enter.unwrap_or(transcript);
+    let without_paste = voice_commands::split_paste_clipboard(rest);
+    let text = voice_commands::apply_line_breaks(without_paste.unwrap_or(rest), &rules.casing);
     Dictated {
-        text: voice_commands::apply_line_breaks(without_enter.unwrap_or(transcript), &rules.casing),
+        // An item a bullet command opened keeps its stop until [`rewrite`]:
+        // without one, the cleanup would ask the model to finish it.
+        text,
         press_enter: without_enter.is_some(),
+        paste_clipboard: without_paste.is_some(),
     }
 }
 
@@ -208,6 +241,13 @@ pub fn rewrite(text: &str, spoken: &str, rules: &Rules) -> String {
     let text = corrections::apply(&text, rules.corrections);
     let text = text_shortcuts::expand(&text, rules.shortcuts);
     let text = punctuation::collapse_doubled(&text);
+    // The items of a list a bullet command made, like the model's.
+    let text = punctuation::list_items_without_period(&text);
+    let text = if rules.email_layout {
+        email::layout(text.trim(), &rules.casing)
+    } else {
+        text
+    };
     // A line break asked for at either end is not something a model keeps,
     // and a stray space there is not something anyone asked for.
     let (opening, closing) = edge_breaks(spoken);
@@ -272,6 +312,7 @@ mod tests {
             Dictated {
                 text: "Eh, la migración a supa base ya está\nMi firma.".to_string(),
                 press_enter: true,
+                paste_clipboard: false,
             }
         );
         // The cleanup's reply to that, with a tag it leaked.
@@ -293,6 +334,7 @@ mod tests {
             Dictated {
                 text: said.to_string(),
                 press_enter: false,
+                paste_clipboard: false,
             }
         );
         assert_eq!(
@@ -300,6 +342,7 @@ mod tests {
             Dictated {
                 text: "Te veo mañana.".to_string(),
                 press_enter: true,
+                paste_clipboard: false,
             }
         );
         assert_eq!(
@@ -307,6 +350,7 @@ mod tests {
             Dictated {
                 text: "Para enviarlo pulsa enter.".to_string(),
                 press_enter: false,
+                paste_clipboard: false,
             }
         );
         // Nothing but the command: no text, and the key.
@@ -315,6 +359,7 @@ mod tests {
             Dictated {
                 text: String::new(),
                 press_enter: true,
+                paste_clipboard: false,
             }
         );
     }

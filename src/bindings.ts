@@ -612,6 +612,39 @@ async changeVoicePressEnterSetting(enabled: boolean) : Promise<Result<null, stri
 }
 },
 /**
+ * Whether marks said by name ("coma", "punto") are written as marks.
+ */
+async changeSpokenPunctuationSetting(enabled: boolean) : Promise<Result<null, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("change_spoken_punctuation_setting", { enabled }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Whether a dictation into an email app is laid out as an email.
+ */
+async changeEmailLayoutSetting(enabled: boolean) : Promise<Result<null, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("change_email_layout_setting", { enabled }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Whether a long pause starts a new paragraph.
+ */
+async changeParagraphOnPauseSetting(enabled: boolean) : Promise<Result<null, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("change_paragraph_on_pause_setting", { enabled }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
  * Writes an uncaught frontend error to the app log, where a blank window
  * would otherwise leave no trace.
  */
@@ -1454,7 +1487,19 @@ dictionary_corrections?: DictionaryCorrection[];
 /**
  * Press Enter when a dictation ends with "press enter" / "pulsa enter".
  */
-voice_press_enter?: boolean }
+voice_press_enter?: boolean; 
+/**
+ * Write "coma", "punto", "question mark"... as the marks they name.
+ */
+spoken_punctuation?: boolean; 
+/**
+ * In an email app, put the greeting and the sign-off on their own lines.
+ */
+email_layout?: boolean; 
+/**
+ * Start a new paragraph where the speaker paused for a while.
+ */
+paragraph_on_pause?: boolean }
 export type AudioDevice = { index: string; name: string; is_default: boolean }
 export type AutoSubmitKey = "enter" | "ctrl_enter" | "cmd_enter"
 export type AutoUnavailableReason = 

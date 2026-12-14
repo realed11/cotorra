@@ -9,7 +9,7 @@ use transcribe_cpp::Transcript;
 use super::policy::ChunkPlan;
 use super::{agreed_language, finish_text_with, join_texts, PartialSink, PartialTranscript};
 use super::{RunSetup, TranscriptionManager};
-use crate::audio_toolkit::chunking::{Chunker, PauseCutter};
+use crate::audio_toolkit::chunking::{Chunker, PauseCutter, AFTER_LONG_PAUSE};
 use crate::engine_supervisor::{CancelMark, EngineError, LoadedInfo};
 use crate::language_detection::Plan;
 use crate::managers::audio::create_detector;
@@ -64,6 +64,13 @@ impl Cutter {
         }
     }
 
+    fn long_pause(&mut self) -> Vec<Vec<f32>> {
+        match self {
+            Self::LongForm(_) => Vec::new(),
+            Self::Pauses(cutter) => cutter.long_pause(),
+        }
+    }
+
     fn finish(&mut self) -> Vec<Vec<f32>> {
         match self {
             Self::LongForm(chunker) => chunker.finish(),
@@ -102,6 +109,9 @@ pub(super) struct ChunkedDecode<'a> {
     failure: Option<EngineError>,
     /// Told the transcript so far each time a chunk is decoded.
     on_partial: Option<PartialSink>,
+    /// The speaker began again after a long pause that closed a chunk: the
+    /// next chunk's text is marked, so it may start a paragraph.
+    after_long_pause: bool,
 }
 
 impl<'a> ChunkedDecode<'a> {
@@ -130,6 +140,7 @@ impl<'a> ChunkedDecode<'a> {
             transcripts: Vec::new(),
             failure: None,
             on_partial: None,
+            after_long_pause: false,
         }
     }
 
@@ -186,6 +197,20 @@ impl<'a> ChunkedDecode<'a> {
         }
         let chunks = self.cutter.idle();
         self.decode(chunks);
+    }
+
+    /// The speaker is talking again after a long pause. When that pause
+    /// closed a chunk, and the user asked for it, what comes next may start
+    /// a paragraph (see `chunking::join_transcripts`).
+    pub(super) fn long_pause(&mut self) {
+        if self.failure.is_some() || !get_settings(&self.tm.app_handle).paragraph_on_pause {
+            return;
+        }
+        let chunks = self.cutter.long_pause();
+        self.decode(chunks);
+        if self.cutter.all_cut() && !self.transcripts.is_empty() && self.failure.is_none() {
+            self.after_long_pause = true;
+        }
     }
 
     /// Decodes what is left. Every chunk's transcript in order and the setup
@@ -255,7 +280,10 @@ impl<'a> ChunkedDecode<'a> {
                 .tm
                 .run_batch(self.mark, chunk, &run_options, &self.model_id)
             {
-                Ok(transcript) => {
+                Ok(mut transcript) => {
+                    if std::mem::take(&mut self.after_long_pause) {
+                        transcript.text.insert(0, AFTER_LONG_PAUSE);
+                    }
                     self.transcripts.push(transcript);
                     // Real-time factor: audio seconds decoded per second of
                     // wall clock. Floored so a near-instant decode reports a

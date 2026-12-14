@@ -68,6 +68,9 @@ struct Sample {
     lines: Option<usize>,
     /// Whether the items of a numbered or bulleted list end in a period.
     list_item_period: Option<bool>,
+    /// The "dictate punctuation" setting, off unless the sample turns it on.
+    #[serde(default)]
+    spoken_punctuation: bool,
 }
 
 /// One sample's result.
@@ -192,10 +195,11 @@ async fn clean_sample(
     pieces: bool,
 ) -> (String, CleanupOutcome, Duration, Option<String>) {
     let settings = get_default_settings();
-    let rules = Rules::new(&settings, None, sample.lang.as_deref())
-        .in_tone(sample.tone.as_deref().map_or(CleanupTone::None, tone));
-    let spoken = output_rules::dictated(&sample.text, settings.voice_press_enter, &rules).text;
     let category = sample.category.as_deref().map(category);
+    let rules = Rules::new(&settings, None, sample.lang.as_deref())
+        .in_tone(sample.tone.as_deref().map_or(CleanupTone::None, tone))
+        .for_sample(category, sample.spoken_punctuation);
+    let spoken = output_rules::dictated(&sample.text, settings.voice_press_enter, &rules).text;
     let input = PromptInput {
         text: &spoken,
         language: sample.lang.as_deref(),

@@ -176,6 +176,8 @@ fn transcribe_and_clean(
     let output_rules::Dictated {
         text: spoken,
         press_enter,
+        // The clipboard is not what it was when the dictation was cancelled.
+        paste_clipboard: _,
     } = output_rules::dictated(&transcript, settings.voice_press_enter, &rules);
 
     let mut cleaned = None;

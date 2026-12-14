@@ -943,6 +943,7 @@ impl ShortcutAction for TranscribeAction {
                             let output_rules::Dictated {
                                 text: spoken,
                                 press_enter,
+                                paste_clipboard,
                             } = output_rules::dictated(
                                 &transcription,
                                 settings.voice_press_enter,
@@ -1064,6 +1065,11 @@ impl ShortcutAction for TranscribeAction {
                                 text.chars().count(),
                                 if press_enter { ", then Enter" } else { "" }
                             );
+                            let text = if paste_clipboard {
+                                utils::with_clipboard_text(&ah, text)
+                            } else {
+                                text
+                            };
                             let actions = output_rules::compose(text, press_enter);
 
                             if actions.is_empty() {

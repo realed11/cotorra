@@ -1,7 +1,11 @@
 //! Voice commands: the few phrases that do something instead of being
 //! written. "nueva línea" / "new line" break the line, "nuevo párrafo" /
-//! "new paragraph" leave a blank line, and "pulsa enter" / "pulsa intro" /
-//! "press enter" at the very end press the key once the text is in.
+//! "new paragraph" leave a blank line, "viñeta" / "bullet" starts an item
+//! of a hyphen list on a line of its own ("Viñeta, pan. Viñeta, leche." →
+//! "- Pan\n- Leche"), and two work at the very end only: "pega el
+//! portapapeles" / "paste clipboard" adds the clipboard's text after what
+//! was said, and "pulsa enter" / "pulsa intro" / "press enter" presses the
+//! key once the text is in.
 //!
 //! Willow's reviewers complained about ordinary words being taken as
 //! commands, so the rule is narrow: **a command is a clause of its own.**
@@ -23,11 +27,29 @@ use crate::text_shortcuts::{words, Word};
 const CLAUSE_MARKS: &[char] = &['.', ',', ';', ':', '!', '?', '…'];
 
 /// What a line command writes, by its words (lowercase, accents folded).
+/// The longer of two that open alike comes first.
 const LINE_COMMANDS: &[(&[&str], &str)] = &[
     (&["nueva", "linea"], "\n"),
     (&["new", "line"], "\n"),
     (&["nuevo", "parrafo"], "\n\n"),
     (&["new", "paragraph"], "\n\n"),
+    (&["nueva", "vineta"], BULLET),
+    (&["vineta"], BULLET),
+    (&["new", "bullet"], BULLET),
+    (&["bullet", "point"], BULLET),
+    (&["bullet"], BULLET),
+];
+
+/// What opens an item of a hyphen list.
+const BULLET: &str = "\n- ";
+
+const PASTE_COMMANDS: &[&[&str]] = &[
+    &["pega", "el", "portapapeles"],
+    &["pegar", "el", "portapapeles"],
+    &["pega", "portapapeles"],
+    &["pegar", "portapapeles"],
+    &["paste", "the", "clipboard"],
+    &["paste", "clipboard"],
 ];
 
 const ENTER_COMMANDS: &[&[&str]] = &[
@@ -37,7 +59,7 @@ const ENTER_COMMANDS: &[&[&str]] = &[
 ];
 
 /// Whether `found` are the words of `command`, with only spaces between them.
-fn says(found: &[Word], command: &[&str], text: &str) -> bool {
+pub(super) fn says(found: &[Word], command: &[&str], text: &str) -> bool {
     found.len() == command.len()
         && found
             .iter()
@@ -89,8 +111,20 @@ fn without_command_tail(after: &str) -> &str {
 /// text that is left when the dictation ends in one, said as a clause of its
 /// own. The command takes its punctuation with it.
 pub fn split_press_enter(text: &str) -> Option<&str> {
+    split_final(text, ENTER_COMMANDS)
+}
+
+/// Takes a "paste clipboard" command off the end of a dictation, as
+/// [`split_press_enter`] takes its own.
+pub fn split_paste_clipboard(text: &str) -> Option<&str> {
+    split_final(text, PASTE_COMMANDS)
+}
+
+/// `text` without the one of `commands` it ends in, said as a clause of its
+/// own.
+fn split_final<'a>(text: &'a str, commands: &[&[&str]]) -> Option<&'a str> {
     let all = words(text);
-    ENTER_COMMANDS.iter().find_map(|command| {
+    commands.iter().find_map(|command| {
         let tail = all.get(all.len().checked_sub(command.len())?..)?;
         let (first, last) = (tail.first()?, tail.last()?);
         let nothing_after = text[last.end..]
@@ -132,8 +166,19 @@ pub fn apply_line_breaks(text: &str, casing: &Casing) -> String {
             index += 1;
             continue;
         }
+        let is_bullet = *line_break == BULLET;
+        // A bullet with nothing after it opens no item.
+        if is_bullet && without_command_tail(&text[end..]).is_empty() {
+            index += 1;
+            continue;
+        }
         push(&mut out, without_pause(&text[copied_to..start]), opens_line);
-        out.push_str(line_break);
+        if is_bullet && (out.is_empty() || out.ends_with('\n')) {
+            // The line is already open: at the start, or after a break.
+            out.push_str(BULLET.trim_start());
+        } else {
+            out.push_str(line_break);
+        }
         opens_line = true;
         copied_to = text.len() - without_command_tail(&text[end..]).len();
         index += command.len();
@@ -162,6 +207,49 @@ mod tests {
         );
         // Without its accent, as a speech model may write it.
         assert_eq!(broken("Uno. Nueva linea. Dos."), "Uno.\nDos.");
+    }
+
+    #[test]
+    fn a_bullet_command_opens_an_item_of_a_hyphen_list() {
+        assert_eq!(
+            broken("La compra: viñeta, pan. Viñeta, leche. Viñeta, huevos."),
+            "La compra:\n- Pan.\n- Leche.\n- Huevos."
+        );
+        assert_eq!(
+            broken("Bullet, call Ana. Bullet point, send the report."),
+            "- Call Ana.\n- Send the report."
+        );
+        assert_eq!(
+            broken("Pendiente. Nueva línea. Viñeta, pan."),
+            "Pendiente.\n- Pan."
+        );
+        // The word inside a clause, and one with nothing after it.
+        assert_eq!(
+            broken("La viñeta del periódico es buena."),
+            "La viñeta del periódico es buena."
+        );
+        assert_eq!(broken("Añade pan. Viñeta."), "Añade pan. Viñeta.");
+    }
+
+    #[test]
+    fn paste_clipboard_comes_off_the_end_only() {
+        assert_eq!(
+            split_paste_clipboard("Mira este enlace: pega el portapapeles."),
+            Some("Mira este enlace:")
+        );
+        assert_eq!(
+            split_paste_clipboard("Here it is. Paste clipboard"),
+            Some("Here it is.")
+        );
+        assert_eq!(split_paste_clipboard("Pega el portapapeles."), Some(""));
+        assert_eq!(
+            split_paste_clipboard("Luego pega el portapapeles en el correo."),
+            None
+        );
+        assert_eq!(
+            split_paste_clipboard("Dile que pega el portapapeles."),
+            None
+        );
     }
 
     #[test]

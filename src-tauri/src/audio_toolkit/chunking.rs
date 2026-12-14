@@ -334,6 +334,9 @@ impl Chunker {
     }
 }
 
+/// The shortest chunk a long pause closes: a short sentence.
+const MIN_LONG_PAUSE_CHUNK_SAMPLES: usize = RATE;
+
 /// A live chunk may be cut at a pause in its audio once it is this long.
 const PAUSE_CUT_SAMPLES: usize = 8 * RATE;
 /// The shortest pause a chunk is cut at before it reaches
@@ -457,6 +460,24 @@ impl PauseCutter {
         self.probs.clear();
         self.probs_from = self.len;
         vec![chunk]
+    }
+
+    /// The speaker was silent for long, and is about to go on: what was said
+    /// before the pause is a chunk, also when it is shorter than a silence
+    /// alone would cut ([`MIN_LONG_PAUSE_CHUNK_SAMPLES`]), so that what comes
+    /// after can start a paragraph. The first chunk keeps its own minimum:
+    /// the language is picked from it.
+    pub fn long_pause(&mut self) -> Vec<Vec<f32>> {
+        let min = if self.start == 0 {
+            self.min_chunk
+        } else {
+            MIN_LONG_PAUSE_CHUNK_SAMPLES
+        };
+        if self.pending() < min {
+            return Vec::new();
+        }
+        self.min_chunk = self.min_chunk.min(min);
+        self.idle()
     }
 
     /// Whether the audio pushed so far ends in silence. Without a VAD, it is
@@ -656,13 +677,23 @@ fn joint(before: &str, after: &str) -> Joint {
     }
 }
 
+/// Opens the text of a chunk the speaker began after a long pause (the
+/// "new paragraph after a long pause" setting). [`join_transcripts`] takes
+/// it out, and starts a paragraph there when a sentence ended before it.
+pub const AFTER_LONG_PAUSE: char = '\u{2029}';
+
 /// Chunk texts in order: a space between two chunks unless either side is
 /// unspaced script. A stop the model put where a chunk was cut in the middle
-/// of a sentence is taken out (see [`joint`]).
+/// of a sentence is taken out (see [`joint`]). A chunk marked
+/// [`AFTER_LONG_PAUSE`] starts a paragraph when the text before it ends a
+/// sentence by the same signs: a pause to think in the middle of one is not
+/// a new paragraph.
 pub fn join_transcripts<S: AsRef<str>>(texts: &[S]) -> String {
     let mut joined = String::new();
     let mut last: Option<char> = None;
     for text in texts {
+        // The mark is white space to `trim`: look for it first.
+        let after_long_pause = text.as_ref().starts_with(AFTER_LONG_PAUSE);
         let text = text.as_ref().trim();
         let Some(first) = text.chars().next() else {
             continue;
@@ -676,7 +707,11 @@ pub fn join_transcripts<S: AsRef<str>>(texts: &[S]) -> String {
             if joint == Joint::DropStopAndCapital {
                 lowered = Some(first.to_lowercase().chain(text.chars().skip(1)).collect());
             }
-            joined.push(' ');
+            if after_long_pause && joint == Joint::Leave && joined.ends_with(['.', '?', '!']) {
+                joined.push_str("\n\n");
+            } else {
+                joined.push(' ');
+            }
         }
         let text: &str = lowered.as_ref().map_or(text, |lowered: &String| lowered);
         joined.push_str(text);
@@ -697,6 +732,26 @@ mod tests {
     use std::sync::Arc;
 
     const FRAME: usize = 512;
+
+    #[test]
+    fn a_chunk_after_a_long_pause_starts_a_paragraph_after_a_sentence() {
+        let marked = |text: &str| format!("{AFTER_LONG_PAUSE}{text}");
+        assert_eq!(
+            join_transcripts(&["Eso es todo.".to_string(), marked("Otra cosa.")]),
+            "Eso es todo.\n\nOtra cosa."
+        );
+        // The pause was in the middle of a sentence: the next chunk goes on
+        // in lower case, or the one before ends on a word no sentence ends on.
+        assert_eq!(
+            join_transcripts(&["Creo que.".to_string(), marked("mañana llueve.")]),
+            "Creo que mañana llueve."
+        );
+        // Without the mark, a chunk is joined as before.
+        assert_eq!(
+            join_transcripts(&["Eso es todo.", "Otra cosa."]),
+            "Eso es todo. Otra cosa."
+        );
+    }
 
     fn s(seconds: f64) -> usize {
         (seconds * RATE as f64).round() as usize

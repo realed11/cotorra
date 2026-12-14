@@ -574,6 +574,18 @@
           "traditionalTw": "Tradicional (Taiwán)",
           "traditionalHk": "Tradicional (Hong Kong)"
         }
+      },
+      "spokenPunctuation": {
+        "label": "Dictar la puntuación",
+        "description": "Di «coma», «punto», «dos puntos», «signo de interrogación» o «abrir paréntesis» y Cotorra escribe el signo. Apagado, puntúa solo por tu voz."
+      },
+      "paragraphOnPause": {
+        "label": "Párrafo nuevo tras una pausa larga",
+        "description": "Cuando paras un par de segundos entre dos frases, lo que sigue empieza un párrafo nuevo."
+      },
+      "emailLayout": {
+        "label": "Dar formato a los correos",
+        "description": "En una app de correo, el saludo y la despedida van en líneas aparte."
       }
     },
     "postProcessing": {

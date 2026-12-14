@@ -661,6 +661,15 @@ pub struct AppSettings {
     /// Press Enter when a dictation ends with "press enter" / "pulsa enter".
     #[serde(default)]
     pub voice_press_enter: bool,
+    /// Write "coma", "punto", "question mark"... as the marks they name.
+    #[serde(default)]
+    pub spoken_punctuation: bool,
+    /// In an email app, put the greeting and the sign-off on their own lines.
+    #[serde(default = "default_true")]
+    pub email_layout: bool,
+    /// Start a new paragraph where the speaker paused for a while.
+    #[serde(default)]
+    pub paragraph_on_pause: bool,
 }
 
 fn default_model() -> String {
@@ -806,6 +815,10 @@ fn default_cleanup_enabled() -> bool {
 
 fn default_cleanup_model() -> CleanupModelId {
     crate::cleanup::models::default_model()
+}
+
+fn default_true() -> bool {
+    true
 }
 
 fn default_cleanup_use_context() -> bool {
@@ -1163,6 +1176,9 @@ pub fn get_default_settings() -> AppSettings {
         text_shortcuts: Vec::new(),
         dictionary_corrections: Vec::new(),
         voice_press_enter: false,
+        spoken_punctuation: false,
+        email_layout: true,
+        paragraph_on_pause: false,
     }
 }
 
