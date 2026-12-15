@@ -98,36 +98,61 @@ pub fn without_restated(text: &str) -> Cow<'_, str> {
     said
 }
 
+/// A day can be followed by a time and *then* a new fact. Keep looking
+/// after "por la tarde" or "at five" before treating it as a replacement.
+fn time_qualifier(text: &str, words: &[Word], last: usize) -> Option<usize> {
+    let i = last + 1;
+    let word = |at: usize| words.get(at).map_or("", |w| w.folded.as_str());
+    match (word(i), word(i + 1), word(i + 2)) {
+        ("por" | "en" | "de", "la", "manana" | "tarde" | "noche" | "madrugada") => Some(3),
+        ("a", "la" | "las", hour) if numbers::es_word(hour).is_some() => Some(3),
+        ("y" | "menos", "media" | "cuarto", _) => Some(2),
+        ("y" | "menos", mins, _) if numbers::es_word(mins).is_some() => Some(2),
+        ("in", "the", "morning" | "afternoon" | "evening") => Some(3),
+        ("morning" | "afternoon" | "evening" | "am" | "pm", _, _) => Some(1),
+        ("at", "noon" | "midnight", _) => Some(2),
+        ("at", hour, _) if numbers::en_word(hour).is_some() => Some(2),
+        ("a" | "p", "m", _) if &text[words[i].end..words[i + 1].start] == "." => Some(2),
+        (mins, _, _)
+            if mins.parse::<u8>().is_ok_and(|n| n < 60)
+                && &text[words[last].end..words[i].start] == ":" =>
+        {
+            Some(1)
+        }
+        _ => None,
+    }
+}
+
 /// Don't splice a new clause onto an existing one ("Te lo envío el
 /// lunes. Perdón, el viernes se me pasó"). At a sentence opening the
 /// speaker may still be about to give the verb. Elsewhere require the
 /// replacement to end there or lead into a date or time qualifier.
-fn fits_sentence(text: &str, words: &[Word], first: usize, last: usize) -> bool {
-    let Some(next) = words.get(last + 1) else {
-        return true;
-    };
-    let between = &text[words[last].end..next.start];
-    if between.contains(['.', '!', '?', ';', '\n']) {
-        return true;
+fn fits_sentence(text: &str, words: &[Word], first: usize, mut last: usize) -> bool {
+    while let Some(next) = words.get(last + 1) {
+        let between = &text[words[last].end..next.start];
+        if between.contains(['.', '!', '?', ';', '\n']) {
+            return true;
+        }
+        let after = next.folded.as_str();
+        if contrasts(after) && !(after == "no" && is_comma(between)) {
+            return false;
+        }
+        if is_comma(between.trim_end_matches(['¿', '¡']))
+            || first == 0
+            || ends_sentence(&text[words[first - 1].end..words[first].start])
+        {
+            return true;
+        }
+        if let Some(size) = time_qualifier(text, words, last) {
+            last += size;
+        } else {
+            return matches!(
+                after,
+                "por" | "a" | "en" | "de" | "para" | "at" | "in" | "after" | "before"
+            );
+        }
     }
-    let after = next.folded.as_str();
-    if contrasts(after) && !(after == "no" && is_comma(between)) {
-        return false;
-    }
-    if is_comma(between.trim_end_matches(['¿', '¡']))
-        || first == 0
-        || ends_sentence(&text[words[first - 1].end..words[first].start])
-    {
-        return true;
-    }
-    match after {
-        "por" | "a" | "en" | "de" | "para" | "menos" | "at" | "in" | "after" | "before"
-        | "morning" | "afternoon" | "evening" => true,
-        "y" => words.get(last + 2).is_some_and(|w| {
-            matches!(w.folded.as_str(), "media" | "cuarto") || numbers::es_word(&w.folded).is_some()
-        }),
-        _ => false,
-    }
+    true
 }
 
 /// A date or time said twice. Keep the original article or preposition:
@@ -468,6 +493,14 @@ mod tests {
                 "Nos vemos el jueves en la oficina.",
             ),
             (
+                "Lo revisamos el lunes. Perdón, el martes por la tarde a las cinco y media.",
+                "Lo revisamos el martes por la tarde a las cinco y media.",
+            ),
+            (
+                "Let's talk on Monday. Sorry, on Tuesday at 5:30 pm.",
+                "Let's talk on Tuesday at 5:30 pm.",
+            ),
+            (
                 "El martes, digo, el miércoles nos reunimos.",
                 "El miércoles nos reunimos.",
             ),
@@ -586,6 +619,9 @@ mod tests {
             "We planned it for Tuesday. Actually, Thursday works better.",
             "We could do Thursday. I mean, Friday is fine too.",
             "Te lo envío el lunes. Perdón, el viernes se me pasó.",
+            "Lo revisamos el lunes. Perdón, el martes por la tarde yo estaré fuera.",
+            "Te lo envío el lunes. Perdón, el viernes a las cuatro tengo clase.",
+            "We can meet on Monday. Sorry, on Friday morning I have a call.",
             "Voy a viajar en mayo. Perdón, en junio estaré fuera.",
             "Llego a las cuatro. Perdona, a las cinco tengo otra reunión.",
             "I sent the report to Maria on Friday. Actually, I sent the invoice to Maria on Friday too.",

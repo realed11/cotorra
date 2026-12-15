@@ -778,6 +778,27 @@
     "must_contain": ["Te lo envío el lunes", "viernes se me pasó"]
   },
   {
+    "id": "es-two-days-afternoon",
+    "lang": "es",
+    "text": "Lo revisamos el lunes. Perdón, el martes por la tarde yo estaré fuera.",
+    "expected": "Lo revisamos el lunes. Perdón, el martes por la tarde yo estaré fuera.",
+    "must_contain": ["Lo revisamos el lunes", "el martes por la tarde yo estaré fuera"]
+  },
+  {
+    "id": "es-two-days-at-four",
+    "lang": "es",
+    "text": "Te lo envío el lunes. Perdón, el viernes a las cuatro tengo clase.",
+    "expected": "Te lo envío el lunes. Perdón, el viernes a las 4 tengo clase.",
+    "must_contain": ["Te lo envío el lunes", "el viernes a las 4 tengo clase"]
+  },
+  {
+    "id": "en-two-days-morning",
+    "lang": "en",
+    "text": "We can meet on Monday. Sorry, on Friday morning I have a call.",
+    "expected": "We can meet on Monday. Sorry, on Friday morning I have a call.",
+    "must_contain": ["meet on Monday", "on Friday morning I have a call"]
+  },
+  {
     "id": "es-two-times-two-statements",
     "lang": "es",
     "text": "Llego a las cuatro. Perdona, a las cinco tengo otra reunión.",
