@@ -1,7 +1,7 @@
 use crate::audio_feedback::{Cue, SoundType};
 use crate::audio_toolkit::VadPolicy;
 use crate::cleanup::ahead::WorkAhead;
-use crate::cleanup::{CapturedContext, CleanupManager};
+use crate::cleanup::{CapturedContext, CleanupManager, PieceStats};
 use crate::context::DictationContext;
 use crate::managers::audio::{recording_notice_code, AudioRecordingManager};
 use crate::managers::history::HistoryManager;
@@ -13,6 +13,7 @@ use crate::notices::{self, Notice, NoticeAction, NoticeCode, NoticeSource};
 use crate::output_rules::{self, OutputAction, OutputKey, Rules};
 use crate::settings::{get_settings, AppSettings, OverlayStyle};
 use crate::shortcut;
+use crate::timings::{self, KeyDown, Timing, Timings};
 use crate::tray::{set_tray_state, TrayIconState};
 use crate::utils::{
     self, show_processing_overlay, show_recording_overlay, show_transcribing_overlay,
@@ -413,6 +414,19 @@ pub(crate) struct ProcessedTranscription {
     /// `final_text` is the bare transcript because the local cleanup model
     /// could not run at all; this is why.
     pub cleanup_error: Option<String>,
+    /// What the local cleanup did, for the dictation's timing; `None` when
+    /// a provider processed it or nothing did.
+    pub cleanup: Option<CleanupSummary>,
+}
+
+/// The local cleanup of one dictation in figures: nothing of its text.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct CleanupSummary {
+    /// `CleanupOutcome::summary`.
+    pub outcome: String,
+    pub pieces: PieceStats,
+    /// How long the context read took when the recording started.
+    pub context_read: Option<Duration>,
 }
 
 /// The main shortcut's cleanup: the local model, with the raw transcript as
@@ -444,6 +458,11 @@ pub(crate) async fn clean_locally(
         report.elapsed.as_millis(),
         report.outcome.summary()
     );
+    let cleanup = CleanupSummary {
+        outcome: report.outcome.summary(),
+        pieces: report.pieces,
+        context_read: report.context_read,
+    };
     let (cleaned, cleanup_error) = report.into_text_and_error();
     ProcessedTranscription {
         final_text: cleaned.clone().unwrap_or_else(|| transcription.to_string()),
@@ -451,6 +470,7 @@ pub(crate) async fn clean_locally(
         post_process_prompt: None,
         post_process_failed: false,
         cleanup_error,
+        cleanup: Some(cleanup),
     }
 }
 
@@ -510,6 +530,7 @@ pub(crate) async fn process_transcription_output(
         post_process_prompt,
         post_process_failed,
         cleanup_error: None,
+        cleanup: None,
     }
 }
 
@@ -611,6 +632,7 @@ impl ShortcutAction for TranscribeAction {
         let kickoff_started = Instant::now();
         // An empty selection has nothing to load; the check below says so.
         let selected_model = get_settings(app).selected_model;
+        let speech_loaded = tm.is_model_loaded();
         let load_started = !selected_model.is_empty() && tm.initiate_model_load(true);
         let rm_clone = Arc::clone(&rm);
         std::thread::spawn(move || {
@@ -755,8 +777,20 @@ impl ShortcutAction for TranscribeAction {
             // the user speaks. The post-processing shortcut uses the
             // provider instead of the model, but its text is joined to the
             // field all the same.
+            let mut cleanup_loaded = None;
             if let Some(cleanup) = app.try_state::<Arc<CleanupManager>>() {
+                if !self.post_process {
+                    cleanup_loaded = cleanup.model_state(&settings).map(|(_, loaded)| loaded);
+                }
                 cleanup.on_recording_start(!self.post_process);
+            }
+            // What this dictation's wait will be read against (`timings`).
+            if let Some(timings) = app.try_state::<Timings>() {
+                timings.key_down(KeyDown {
+                    at: start_time,
+                    speech_loaded,
+                    cleanup_loaded,
+                });
             }
         } else {
             // Starting failed (for example due to blocked microphone permissions).
@@ -790,6 +824,9 @@ impl ShortcutAction for TranscribeAction {
 
         let stop_time = Instant::now();
         debug!("TranscribeAction::stop called for binding: {}", binding_id);
+        let key_down = app
+            .try_state::<Timings>()
+            .and_then(|timings| timings.take_key_down());
 
         let ah = app.clone();
         let rm = Arc::clone(&app.state::<Arc<AudioRecordingManager>>());
@@ -836,9 +873,10 @@ impl ShortcutAction for TranscribeAction {
                 // Read now: by the time transcribing ends, another take may
                 // have replaced it.
                 let input_silent = rm.last_input_silent();
+                let stop_took = stop_recording_time.elapsed();
                 debug!(
                     "Recording stopped and samples retrieved in {:?}, sample count: {}",
-                    stop_recording_time.elapsed(),
+                    stop_took,
                     samples.len()
                 );
 
@@ -895,6 +933,7 @@ impl ShortcutAction for TranscribeAction {
                         Ok(Transcription {
                             text: transcription,
                             language,
+                            decode,
                         }) => {
                             let transcription_took = transcription_time.elapsed();
                             debug!("Transcription completed in {:?}", transcription_took);
@@ -945,6 +984,7 @@ impl ShortcutAction for TranscribeAction {
                                     show_processing_overlay(&ah);
                                 }
                             }
+                            let processing_started = Instant::now();
                             let processing = async {
                                 match &cleanup {
                                     Some(cleanup) => {
@@ -982,6 +1022,46 @@ impl ShortcutAction for TranscribeAction {
                                 set_tray_state(&ah, TrayIconState::Idle);
                                 return;
                             }
+
+                            // This dictation's wait so far, in figures; the
+                            // paste completes it.
+                            let cleanup_summary = processed.cleanup.clone();
+                            let pieces = cleanup_summary
+                                .as_ref()
+                                .map(|cleanup| cleanup.pieces)
+                                .unwrap_or_default();
+                            let mut timing = Timing {
+                                audio_ms: (sample_count / 16) as u64,
+                                held_ms: key_down
+                                    .map(|key| timings::ms(stop_time.duration_since(key.at))),
+                                stop_ms: timings::ms(stop_took),
+                                transcription_ms: timings::ms(transcription_took),
+                                context_ms: captured.read_in.map(timings::ms),
+                                cleanup_ms: timings::ms(processing_started.elapsed()),
+                                chunks: decode.map(|decode| decode.chunks as u64),
+                                chunks_ahead: decode.map(|decode| decode.while_recording as u64),
+                                tail_reads: decode.map(|decode| decode.tail_reads as u64),
+                                tail_read_used: decode.map(|decode| decode.tail_read_used),
+                                quiet_ms: decode.and_then(|decode| decode.quiet_ms),
+                                pieces: pieces.pieces as u64,
+                                pieces_ahead: pieces.ahead as u64,
+                                pieces_by_rules: pieces.by_rules as u64,
+                                load_wait_ms: timings::ms(pieces.load_wait),
+                                speech_model: settings.selected_model.clone(),
+                                cleanup_model: cleanup.as_ref().and_then(|cleanup| {
+                                    cleanup
+                                        .model_state(&settings)
+                                        .map(|(name, _)| name.to_string())
+                                }),
+                                speech_loaded: key_down.map(|key| key.speech_loaded),
+                                cleanup_loaded: key_down.and_then(|key| key.cleanup_loaded),
+                                cleanup_outcome: match &cleanup_summary {
+                                    Some(cleanup) => cleanup.outcome.clone(),
+                                    None if post_process => "provider".to_string(),
+                                    None => "none".to_string(),
+                                },
+                                ..Timing::default()
+                            };
 
                             // Count it towards the home screen's totals. The
                             // audio is 16 kHz, so 16 samples are a millisecond.
@@ -1026,6 +1106,7 @@ impl ShortcutAction for TranscribeAction {
                             // The rest of the rules, and the user's hook.
                             // They only change what gets pasted; history
                             // above keeps the text as produced.
+                            let rules_started = Instant::now();
                             let Some(text) = complete_unless_cancelled(
                                 output_text(
                                     &ah,
@@ -1043,6 +1124,7 @@ impl ShortcutAction for TranscribeAction {
                                 set_tray_state(&ah, TrayIconState::Idle);
                                 return;
                             };
+                            timing.rules_ms = timings::ms(rules_started.elapsed());
                             // What will happen, never the text itself.
                             debug!(
                                 "Dictation output: {} chars to paste{}",
@@ -1094,11 +1176,19 @@ impl ShortcutAction for TranscribeAction {
                                             !post_process_failed && cleanup_error.is_none();
                                         let hidden_early = std::cell::Cell::new(false);
                                         let on_sent = || {
+                                            let (waited, pasting) =
+                                                (stop_time.elapsed(), paste_time.elapsed());
                                             debug!(
                                                 "Paste keys sent {:?} after the release, {:?} into the paste",
-                                                stop_time.elapsed(),
-                                                paste_time.elapsed()
+                                                waited, pasting
                                             );
+                                            if let Some(timings) = ah_clone.try_state::<Timings>() {
+                                                timings.record(Timing {
+                                                    wait_ms: timings::ms(waited),
+                                                    paste_ms: timings::ms(pasting),
+                                                    ..timing.clone()
+                                                });
+                                            }
                                             if nothing_to_say && owns_ui() {
                                                 utils::hide_recording_overlay(&ah_clone);
                                                 hidden_early.set(true);

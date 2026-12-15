@@ -93,7 +93,8 @@ pub struct CliArgs {
     /// what would be pasted and how long each stage took after the release.
     /// No microphone, no paste, no Accessibility context. Set
     /// `COTORRA_DATA_DIR` so the app's own settings are never touched.
-    /// Honors --repeat, --tail-ms and --json.
+    /// A folder dictates every `.wav` in it. Honors --repeat, --tail-ms,
+    /// --single-pass, --no-tail-read, --early-tail-read, --fast and --json.
     #[arg(long, value_name = "WAV")]
     pub dictate_file: Option<PathBuf>,
 
@@ -108,7 +109,35 @@ pub struct CliArgs {
     #[arg(long)]
     pub single_pass: bool,
 
-    /// Emit --transcribe-file and --dictate-file results as JSON.
+    /// For --dictate-file: feed the audio without waiting for real time.
+    /// The times then mean nothing; for comparing the texts of many files.
+    #[arg(long)]
+    pub fast: bool,
+
+    /// For --dictate-file: do not read ahead what is pending once the audio
+    /// has stopped, so the last chunk is always decoded at the release. For
+    /// comparisons; the text is the same.
+    #[arg(long)]
+    pub no_tail_read: bool,
+
+    /// For --dictate-file: read what is pending as soon as the speaker goes
+    /// quiet, and end there every chunk a silence closes
+    /// (`COTORRA_TAIL_READ=early`). Sooner, but not the same text.
+    #[arg(long, conflicts_with = "no_tail_read")]
+    pub early_tail_read: bool,
+
+    /// Print how long the dictations made on this Mac waited between the key
+    /// release and the paste, and in which stage, then exit. The figures are
+    /// kept in the app's data folder and never leave it. Honors --days and
+    /// --json (one line per dictation).
+    #[arg(long)]
+    pub timings: bool,
+
+    /// For --timings: only the dictations of the last N days.
+    #[arg(long, value_name = "N")]
+    pub days: Option<u64>,
+
+    /// Emit --transcribe-file, --dictate-file and --timings results as JSON.
     #[arg(long)]
     pub json: bool,
 }

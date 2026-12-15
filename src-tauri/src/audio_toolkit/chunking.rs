@@ -359,6 +359,22 @@ const MIN_IDLE_CHUNK_SAMPLES: usize = 2 * RATE;
 /// stops coming while they pause, and also when the machine is too busy to
 /// deliver it in time; only the first ends in silence.
 const MIN_IDLE_SILENCE_SAMPLES: usize = 200 * RATE / 1000;
+/// How long the speaker must have been quiet for the pending chunk to end
+/// there, when chunks end early ([`PauseCutter::ending_early`]): longer than
+/// the gaps inside a word, and well inside the 450 ms of audio the
+/// recording's voice detection keeps after one. The chunk is read then,
+/// ahead of a release; a read costs a decode and changes nothing when the
+/// speaker goes on.
+const TAIL_SILENCE_SAMPLES: usize = 200 * RATE / 1000;
+/// The least audio worth reading ahead of a release, or trimming: under half
+/// a second there is hardly a word, and its decode is over before it could
+/// be missed.
+const MIN_TAIL_SAMPLES: usize = RATE / 2;
+/// A frame scored under this is silence where a chunk's end is looked for
+/// ([`PauseCutter::quiet_end`]). Lower than the recording's own detector
+/// (0.3 for Silero), so a frame it would have kept as voice always counts as
+/// the speaker going on.
+const TAIL_QUIET: f32 = 0.25;
 
 /// Cuts a recording into chunks while it is being made, so the speech model
 /// can transcribe most of it before the key is released and only the last
@@ -394,11 +410,15 @@ pub struct PauseCutter {
     len: usize,
     /// The shortest the next chunk may be; the first one's is the caller's.
     min_chunk: usize,
+    /// The end [`Self::quiet_tail`] last gave: each is offered once.
+    tail_given_at: Option<usize>,
+    /// See [`Self::ending_early`].
+    early_end: bool,
 }
 
 impl PauseCutter {
-    /// `make_scorer` must make a fresh scorer. The VAD is only loaded once a
-    /// chunk gets long enough to look for a pause in it.
+    /// `make_scorer` must make a fresh scorer. The VAD is only loaded once
+    /// there is audio to look for a pause in.
     pub fn new(make_scorer: MakeScorer, first_min: usize) -> Self {
         Self {
             make_scorer,
@@ -411,7 +431,18 @@ impl PauseCutter {
             start: 0,
             len: 0,
             min_chunk: first_min.max(MIN_IDLE_CHUNK_SAMPLES),
+            tail_given_at: None,
+            early_end: false,
         }
+    }
+
+    /// Whether a chunk a silence closes ends [`TAIL_SILENCE_SAMPLES`] after
+    /// its last word, whatever audio came after it, so that it can be read
+    /// that soon ([`Self::quiet_end`]). Otherwise it holds all the audio that
+    /// came, as it always did, and is read once that audio has stopped.
+    pub fn ending_early(mut self, early: bool) -> Self {
+        self.early_end = early;
+        self
     }
 
     /// Samples pushed so far, chunked or not.
@@ -451,24 +482,131 @@ impl PauseCutter {
         chunks
     }
 
-    pub(crate) fn can_preview(&self) -> bool {
-        self.start == 0 && (MIN_IDLE_CHUNK_SAMPLES..self.min_chunk).contains(&self.pending())
+    /// Whether a silence now would close the pending chunk: it is as long
+    /// as a chunk must be. For the first chunk that is the stretch the
+    /// language is picked from.
+    pub(crate) fn long_enough_to_cut(&self) -> bool {
+        self.pending() >= self.min_chunk
     }
 
-    /// What a release now would decode, when a pause came too soon to cut
-    /// the first chunk. Keep every sample here in case the speaker goes on.
-    pub(crate) fn early_preview(&mut self) -> Option<Vec<f32>> {
-        (self.can_preview() && self.ends_in_silence() && !self.unscored)
-            .then(|| self.pending.clone())
+    /// Where the pending chunk ends once the speaker has gone quiet. `None`
+    /// while they speak, when the chunk holds no voice at all, and without
+    /// a VAD.
+    ///
+    /// It is the end of the audio, once that ends in silence: a chunk holds
+    /// everything that came. The speech model writes the same phrase with
+    /// another comma, or another word, when it is given 200 ms more or less
+    /// of the silence after it (29 of 119 real recordings), so a read of the
+    /// chunk is only its transcript if no audio came after it.
+    ///
+    /// With [`Self::ending_early`] it is [`TAIL_SILENCE_SAMPLES`] after the
+    /// last frame that may hold voice, on a frame's edge, and a chunk a
+    /// silence closes ends there whoever decodes it, and whenever: read as
+    /// the speaker stopped ([`Self::quiet_tail`]), closed by their pause
+    /// ([`Self::idle`]) or left for the release ([`Self::finish`]). The text
+    /// then depends on neither, nor on how long the key was held after the
+    /// last word; but it is not the text the whole audio gives.
+    fn quiet_end(&mut self) -> Option<usize> {
+        if self.pending() < MIN_TAIL_SAMPLES {
+            return None;
+        }
+        let scored = self.scored()?;
+        let frame = self.frame_samples;
+        let voiced = self.probs.iter().rposition(|&prob| prob >= TAIL_QUIET)?;
+        let voice_end = self.probs_from + (voiced + 1) * frame;
+        if voice_end <= self.start {
+            return None;
+        }
+        if !self.early_end {
+            return self.ends_in_silence().then_some(self.len);
+        }
+        let end = voice_end + TAIL_SILENCE_SAMPLES.div_ceil(frame) * frame;
+        (end <= scored).then_some(end)
+    }
+
+    /// What a release now would decode, when the speaker has gone quiet: the
+    /// pending chunk up to [`Self::quiet_end`], and that end. Nothing is
+    /// cut: every sample stays here in case the speaker goes on, and
+    /// [`Self::still_ends_at`] tells whether they did. Each end is offered
+    /// once.
+    ///
+    /// Ask once the audio has stopped coming, or, with
+    /// [`Self::ending_early`], as it comes: people release the key as they
+    /// finish, well before the recording's own voice detection stops sending
+    /// audio (its hangover is 450 ms) and [`Self::idle`] can close the
+    /// chunk.
+    pub(crate) fn quiet_tail(&mut self) -> Option<(usize, Vec<f32>)> {
+        let end = self.quiet_end()?;
+        if self.tail_given_at == Some(end) {
+            return None;
+        }
+        self.tail_given_at = Some(end);
+        Some((end, self.pending[..end - self.start].to_vec()))
+    }
+
+    /// Whether the pending chunk still ends at `end`, as it did when
+    /// [`Self::quiet_tail`] gave it: the speaker has said nothing since.
+    pub(crate) fn still_ends_at(&mut self, end: usize) -> bool {
+        self.quiet_end() == Some(end)
+    }
+
+    /// How long the speaker had been quiet when the audio ended, in
+    /// samples: what a read ahead of the release had to work in. `None`
+    /// when nothing is pending or it cannot be told. The recording's voice
+    /// detection stops the audio 450 ms after a word, so it says no more
+    /// than that.
+    pub(crate) fn quiet_for(&mut self) -> Option<usize> {
+        if self.pending() == 0 {
+            return None;
+        }
+        let scored = self.scored()?;
+        let voiced = self.probs.iter().rposition(|&prob| prob >= TAIL_QUIET)?;
+        let voice_end = self.probs_from + (voiced + 1) * self.frame_samples;
+        (voice_end > self.start).then(|| scored.saturating_sub(voice_end))
+    }
+
+    /// The pending chunk, closed by a silence: all of it, or with
+    /// [`Self::ending_early`] up to [`Self::quiet_end`] when the speaker had
+    /// gone quiet.
+    fn take_spoken(&mut self) -> Vec<f32> {
+        if !self.early_end {
+            return self.take_until(self.len);
+        }
+        let keep = self.quiet_end().map(|end| end - self.start);
+        let mut chunk = self.take_until(self.len);
+        if let Some(keep) = keep {
+            chunk.truncate(keep);
+        }
+        chunk
+    }
+
+    /// [`Self::score`], or `None` without a VAD. A failure is the last
+    /// attempt: from then on only silences cut.
+    fn scored(&mut self) -> Option<usize> {
+        if self.unscored {
+            return None;
+        }
+        match self.score() {
+            Ok(scored) => Some(scored),
+            Err(e) => {
+                warn!(
+                    "Voice activity detection failed at {:.1}s; cutting only at silences: {:#}",
+                    seconds(self.len),
+                    e
+                );
+                self.unscored = true;
+                None
+            }
+        }
     }
 
     /// The speaker is silent: no audio has come for a while. Everything so
-    /// far is a chunk if it is long enough.
+    /// far is a chunk if it is long enough ([`Self::take_spoken`]).
     pub fn idle(&mut self) -> Vec<Vec<f32>> {
         if self.pending() < self.min_chunk || !self.ends_in_silence() {
             return Vec::new();
         }
-        let chunk = self.take_until(self.len);
+        let chunk = self.take_spoken();
         // The next chunk starts after a gap in the audio: score it afresh.
         if let Some(scorer) = self.scorer.as_mut() {
             scorer.reset();
@@ -523,12 +661,13 @@ impl PauseCutter {
         }
     }
 
-    /// What is left, as the last chunk. Nothing more is pushed after.
+    /// What is left, as the last chunk ([`Self::take_spoken`]). Nothing
+    /// more is pushed after.
     pub fn finish(&mut self) -> Vec<Vec<f32>> {
         if self.pending() == 0 {
             return Vec::new();
         }
-        vec![self.take_until(self.len)]
+        vec![self.take_spoken()]
     }
 
     /// Scores every whole frame not yet scored; returns the end of the
@@ -1086,6 +1225,10 @@ mod tests {
         clip(&probs_with_pauses(seconds, &[]))
     }
 
+    /// The frames of silence a chunk that ends early keeps after its last
+    /// word.
+    const TAIL: usize = 7;
+
     /// `seconds` of speech, then half a second of silence.
     fn said(seconds: f64) -> Vec<f32> {
         let mut pcm = speech(seconds);
@@ -1095,51 +1238,163 @@ mod tests {
 
     #[test]
     fn a_silence_closes_a_chunk_that_is_long_enough() {
-        let mut cutter = pause_cutter(6.0, None);
-        // The first chunk waits for enough speech to pick the language.
-        assert!(push_frames(&mut cutter, &said(3.0)).is_empty());
-        assert!(cutter.idle().is_empty());
-        push_frames(&mut cutter, &said(4.0));
-        let first = cutter.idle();
-        assert_eq!(lengths(&first), vec![said(3.0).len() + said(4.0).len()]);
-        // Later ones need two seconds.
-        push_frames(&mut cutter, &said(1.0));
-        assert!(cutter.idle().is_empty());
-        push_frames(&mut cutter, &said(2.0));
-        assert_eq!(
-            lengths(&cutter.idle()),
-            vec![said(1.0).len() + said(2.0).len()]
-        );
-        assert!(cutter.finish().is_empty(), "nothing is left");
+        // A chunk that ends early keeps `TAIL` frames of the half second of
+        // silence it ends in; otherwise all of it.
+        for (early, cut) in [(false, 0), (true, (16 - TAIL) * FRAME)] {
+            let mut cutter = pause_cutter(6.0, None).ending_early(early);
+            // The first chunk waits for enough speech to pick the language.
+            assert!(push_frames(&mut cutter, &said(3.0)).is_empty());
+            assert!(cutter.idle().is_empty());
+            push_frames(&mut cutter, &said(4.0));
+            let first = cutter.idle();
+            assert_eq!(
+                lengths(&first),
+                vec![said(3.0).len() + said(4.0).len() - cut]
+            );
+            // Later ones need two seconds.
+            push_frames(&mut cutter, &said(1.0));
+            assert!(cutter.idle().is_empty());
+            push_frames(&mut cutter, &said(2.0));
+            assert_eq!(
+                lengths(&cutter.idle()),
+                vec![said(1.0).len() + said(2.0).len() - cut]
+            );
+            assert!(cutter.finish().is_empty(), "nothing is left");
+        }
     }
 
     #[test]
-    fn a_short_preview_never_cuts_the_first_phrase_in_two() {
+    fn a_chunk_read_once_the_audio_stopped_is_the_one_a_release_decodes() {
         let mut cutter = pause_cutter(6.0, None);
         push_frames(&mut cutter, &speech(2.5));
-        assert!(cutter.early_preview().is_none(), "still speaking");
-        let gap = clip(&[0.0; 16]);
-        push_frames(&mut cutter, &gap);
-        let first = [speech(2.5), gap].concat();
-        assert_eq!(cutter.early_preview(), Some(first.clone()));
-        assert!(cutter.idle().is_empty());
-        assert!(cutter.long_pause().is_empty());
-        let rest = said(4.0);
-        push_frames(&mut cutter, &rest);
-        assert!(cutter.early_preview().is_none());
-        assert_eq!(cutter.idle(), vec![[first, rest].concat()]);
-        push_frames(&mut cutter, &said(2.1));
-        assert!(cutter.early_preview().is_none(), "only the first chunk");
+        assert!(cutter.quiet_tail().is_none(), "still speaking");
+        push_frames(&mut cutter, &clip(&[0.0; 5]));
+        assert!(cutter.quiet_tail().is_none(), "a gap inside a sentence");
+        push_frames(&mut cutter, &clip(&[0.0; 11]));
+        // Every sample that came: the chunk a release now would decode.
+        let (end, tail) = cutter.quiet_tail().expect("the speaker stopped");
+        assert_eq!((end, &tail), (said(2.5).len(), &said(2.5)));
+        assert!(cutter.still_ends_at(end));
+        assert!(cutter.quiet_tail().is_none(), "one read of the same audio");
+        // More audio, even silent, is another chunk to the speech model.
+        push_frames(&mut cutter, &clip(&[0.0]));
+        assert!(!cutter.still_ends_at(end));
+        let (end, tail) = cutter.quiet_tail().expect("still silent");
+        assert_eq!(tail.len(), said(2.5).len() + FRAME);
+        assert!(cutter.still_ends_at(end));
+        assert_eq!(cutter.finish(), vec![tail]);
+
+        // Half a second is too little to read ahead.
+        let mut cutter = pause_cutter(6.0, None);
+        push_frames(
+            &mut cutter,
+            &clip(&[0.9, 0.9, 0.9, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]),
+        );
+        assert!(cutter.quiet_tail().is_none());
+        // And so is audio without a voice in it.
+        let mut cutter = pause_cutter(6.0, None);
+        push_frames(&mut cutter, &clip(&[0.0; 32]));
+        assert!(cutter.quiet_tail().is_none());
     }
 
     #[test]
-    fn an_early_preview_is_exactly_what_release_would_decode() {
-        let mut cutter = pause_cutter(6.0, None);
-        push_frames(&mut cutter, &said(0.7));
-        assert!(cutter.early_preview().is_none(), "too short to speculate");
-        push_frames(&mut cutter, &said(2.0));
-        let preview = cutter.early_preview().expect("a short utterance");
-        assert_eq!(cutter.finish(), vec![preview]);
+    fn a_quiet_tail_never_cuts_the_phrase_in_two() {
+        let mut cutter = pause_cutter(6.0, None).ending_early(true);
+        push_frames(&mut cutter, &speech(2.5));
+        assert!(cutter.quiet_tail().is_none(), "still speaking");
+        let gap = clip(&[0.0; 16]);
+        push_frames(&mut cutter, &gap);
+        let first = [speech(2.5), clip(&[0.0; TAIL])].concat();
+        let (end, tail) = cutter.quiet_tail().expect("the speaker stopped");
+        assert_eq!((end, &tail), (first.len(), &first));
+        assert!(cutter.still_ends_at(end));
+        assert!(cutter.quiet_tail().is_none(), "one read for each silence");
+        assert!(!cutter.long_enough_to_cut());
+        assert!(cutter.idle().is_empty());
+        assert!(cutter.long_pause().is_empty());
+        // The speaker goes on: the read no longer holds, and the phrase is
+        // one chunk, as if nothing had been read.
+        let rest = speech(4.0);
+        push_frames(&mut cutter, &rest);
+        assert!(!cutter.still_ends_at(end));
+        push_frames(&mut cutter, &gap);
+        let whole = [speech(2.5), gap, rest, clip(&[0.0; TAIL])].concat();
+        assert_eq!(
+            cutter.quiet_tail().map(|(_, tail)| tail),
+            Some(whole.clone())
+        );
+        assert_eq!(cutter.idle(), vec![whole]);
+    }
+
+    #[test]
+    fn a_chunk_ends_the_same_read_ahead_or_at_the_release() {
+        // However long the key is held after the last word.
+        for silence in [TAIL, 9, 14] {
+            let mut cutter = pause_cutter(6.0, None).ending_early(true);
+            push_frames(&mut cutter, &speech(0.3));
+            push_frames(&mut cutter, &clip(&[0.0; 5]));
+            assert!(cutter.quiet_tail().is_none(), "too short to read ahead");
+            push_frames(&mut cutter, &speech(2.0));
+            push_frames(&mut cutter, &clip(&vec![0.0; silence]));
+            let (_, tail) = cutter.quiet_tail().expect("a short utterance");
+            assert_eq!(
+                tail.len(),
+                speech(0.3).len() + speech(2.0).len() + (5 + TAIL) * FRAME
+            );
+            assert_eq!(cutter.finish(), vec![tail]);
+        }
+        // Released too soon for a read: all of it is the chunk.
+        let mut cutter = pause_cutter(6.0, None).ending_early(true);
+        push_frames(&mut cutter, &speech(2.0));
+        push_frames(&mut cutter, &clip(&[0.0; TAIL - 1]));
+        assert!(cutter.quiet_tail().is_none());
+        assert_eq!(
+            lengths(&cutter.finish()),
+            vec![speech(2.0).len() + (TAIL - 1) * FRAME]
+        );
+    }
+
+    #[test]
+    fn a_quiet_tail_waits_for_the_silence_and_reads_later_chunks_too() {
+        let mut cutter = pause_cutter(0.0, None).ending_early(true);
+        push_frames(&mut cutter, &said(3.0));
+        assert_eq!(cutter.idle().len(), 1);
+        // The chunk after a cut: 190 ms of silence is a pause in a sentence.
+        push_frames(&mut cutter, &speech(1.5));
+        push_frames(&mut cutter, &clip(&[0.0; TAIL - 1]));
+        assert!(cutter.quiet_tail().is_none(), "not silent for long enough");
+        assert_eq!(cutter.quiet_for(), Some((TAIL - 1) * FRAME));
+        push_frames(&mut cutter, &clip(&[0.0]));
+        let (end, tail) = cutter.quiet_tail().expect("the speaker stopped");
+        assert_eq!(tail.len(), speech(1.5).len() + TAIL * FRAME);
+        assert_eq!(end, said(3.0).len() + tail.len());
+        // More silence changes nothing; a frame the recording would keep as
+        // voice does, loud enough to start a segment or not.
+        push_frames(&mut cutter, &clip(&[0.0, 0.1, 0.2]));
+        assert!(cutter.still_ends_at(end));
+        assert_eq!(cutter.quiet_for(), Some((TAIL + 3) * FRAME));
+        push_frames(&mut cutter, &clip(&[0.3]));
+        assert!(!cutter.still_ends_at(end));
+        assert!(cutter.quiet_tail().is_none(), "speaking again");
+        assert_eq!(cutter.quiet_for(), Some(0));
+    }
+
+    #[test]
+    fn without_a_vad_no_tail_is_read() {
+        for early in [false, true] {
+            let mut cutter = pause_cutter(0.0, Some(0)).ending_early(early);
+            push_frames(&mut cutter, &said(3.0));
+            assert!(cutter.quiet_tail().is_none());
+            assert!(!cutter.still_ends_at(0));
+            assert_eq!(cutter.quiet_for(), None);
+        }
+        let mut cutter = pause_cutter(0.0, Some(0));
+        push_frames(&mut cutter, &said(3.0));
+        assert_eq!(
+            lengths(&cutter.idle()),
+            vec![said(3.0).len()],
+            "silences still cut"
+        );
     }
 
     #[test]

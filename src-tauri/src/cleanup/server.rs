@@ -214,6 +214,11 @@ impl LlamaServer {
         (state.ready && state.model == model).then(|| state.endpoint.clone())
     }
 
+    /// Whether a server is running with `model` loaded, ready to answer.
+    pub fn is_ready_with(&self, model: &Path) -> bool {
+        self.ready_endpoint(model).is_some()
+    }
+
     /// Whether a server is running, loaded or still loading.
     #[cfg(test)]
     pub fn is_running(&self) -> bool {

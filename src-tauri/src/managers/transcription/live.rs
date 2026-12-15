@@ -101,14 +101,28 @@ impl<'a> LiveSession<'a> {
         }
     }
 
-    /// A tentative read never cuts audio, so two missed capture frames
-    /// plus slack are enough to check for silence. Keep the full wait
-    /// before a permanent cut.
+    /// How long without audio is a pause that may close a chunk.
     pub(super) fn idle_timeout(&self) -> Option<Duration> {
         match &self.decoder {
             LiveDecoder::Stream(..) => None,
-            LiveDecoder::Chunked(chunks) if chunks.can_preview() => Some(Duration::from_millis(80)),
             LiveDecoder::Chunked(_) => Some(super::SPEAKER_IDLE),
+        }
+    }
+
+    /// How long without audio means it has stopped coming, when what is
+    /// pending would be read then (see `ChunkedDecode::audio_stopped`):
+    /// sooner than a pause, which only the cut waits for.
+    pub(super) fn read_timeout(&self) -> Option<Duration> {
+        match &self.decoder {
+            LiveDecoder::Stream(..) => None,
+            LiveDecoder::Chunked(chunks) => chunks.read_timeout(),
+        }
+    }
+
+    /// No audio has come for [`Self::read_timeout`].
+    pub(super) fn audio_stopped(&mut self) {
+        if let LiveDecoder::Chunked(chunks) = &mut self.decoder {
+            chunks.audio_stopped();
         }
     }
 
@@ -137,6 +151,7 @@ impl<'a> LiveSession<'a> {
                         setup: *setup,
                         text,
                         model_detected_language,
+                        decode: None,
                     }))
             }
             LiveDecoder::Chunked(chunks) => finish_chunks(*chunks, recorded_samples),
@@ -157,21 +172,21 @@ fn finish_chunks(
         );
         return Ok(None);
     }
-    let while_recording = chunks.decoded();
     match chunks.finish() {
-        Ok((transcripts, setup)) => {
-            if while_recording > 0 {
+        Ok(finished) => {
+            let decode = finished.decode;
+            if decode.while_recording > 0 {
                 info!(
                     "{} of {} chunks were decoded while recording",
-                    while_recording,
-                    transcripts.len()
+                    decode.while_recording, decode.chunks
                 );
             }
-            let (text, model_detected_language) = join_chunks(transcripts);
+            let (text, model_detected_language) = join_chunks(finished.transcripts);
             Ok(Some(RunOutcome {
-                setup,
+                setup: finished.setup,
                 text,
                 model_detected_language,
+                decode: Some(decode),
             }))
         }
         Err(EngineError::Cancelled) => Err(EngineError::Cancelled),

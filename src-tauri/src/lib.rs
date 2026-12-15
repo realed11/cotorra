@@ -37,6 +37,7 @@ mod shortcut;
 mod signal_handle;
 mod system_languages;
 mod text_shortcuts;
+mod timings;
 mod transcription_coordinator;
 mod transcription_hook;
 mod tray;
@@ -216,6 +217,13 @@ fn initialize_core_logic(app_handle: &AppHandle) {
             app_handle.manage(Arc::new(cleanup_manager));
         }
         Err(e) => log::error!("Local cleanup is unavailable: {e:#}"),
+    }
+    // Each dictation's wait, kept on this Mac (see `timings`).
+    match portable::app_data_dir(app_handle) {
+        Ok(data_dir) => {
+            app_handle.manage(timings::Timings::new(&data_dir));
+        }
+        Err(e) => log::warn!("Dictation timings are not kept: {e}"),
     }
     app_handle.manage(tray::TrayState::new());
     app_handle.manage(mic_monitor::MicMonitor::default());
@@ -666,6 +674,19 @@ pub fn run(cli_args: CliArgs) {
 
     // Detect portable mode before anything else
     portable::init();
+
+    // The waits of the dictations timed on this Mac; reads one file.
+    if cli_args.timings {
+        let data_dir = portable::data_dir().cloned().or_else(|| {
+            std::env::var_os("HOME").map(|home| {
+                std::path::PathBuf::from(home).join("Library/Application Support/dev.cotorra.app")
+            })
+        });
+        std::process::exit(match data_dir {
+            Some(data_dir) => timings::run_cli(&data_dir, cli_args.days, cli_args.json),
+            None => 1,
+        });
+    }
 
     // Parse console logging directives from RUST_LOG, falling back to info-level logging
     // when the variable is unset
