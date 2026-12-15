@@ -134,7 +134,7 @@ fn looks_like_term(word: &str, at_sentence_start: bool, is_common: &dyn Fn(&str)
 
 /// The same candidates are compared across reads while the user types.
 /// A prefix may still grow. It becomes a valid shorter name if confirmed.
-#[derive(Default, PartialEq, Eq)]
+#[derive(Clone, Default, PartialEq, Eq)]
 pub(super) struct Candidates {
     pub terms: Vec<String>,
     pub has_prefix: bool,
@@ -230,6 +230,95 @@ fn collect(
         found.terms.push(term);
     }
     found
+}
+
+/// Whether `term`, learned from an earlier state of the same edit, was only
+/// the beginning of a word the user had not finished: the text no longer
+/// holds it as a word, and holds a longer one that starts with its letters
+/// ("Kuber" once "Kubernetes" is there). A term that is simply gone was
+/// reworded away, and stays learned.
+pub(super) fn grew_into_another(edited: &str, term: &str) -> bool {
+    let letters = |text: &str| {
+        text.chars()
+            .filter(|c| c.is_alphanumeric())
+            .flat_map(char::to_lowercase)
+            .collect::<String>()
+    };
+    let term_words: Vec<&str> = term.split_whitespace().collect();
+    let words = words(edited);
+    let still_there = words.windows(term_words.len().max(1)).any(|run| {
+        run.iter()
+            .map(|word| word.core)
+            .eq(term_words.iter().copied())
+    });
+    if still_there {
+        return false;
+    }
+    let begun = letters(term);
+    !begun.is_empty()
+        && words.iter().any(|word| {
+            let whole = letters(word.core);
+            whole.len() > begun.len() && whole.starts_with(&begun)
+        })
+}
+
+/// What the user did to a paste, counted in words: how much of a dictation
+/// had to be corrected. Only the counts are kept, never the words.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct EditStats {
+    /// Words pasted.
+    pub words: usize,
+    /// Pasted words replaced by others, a change of case included.
+    pub substituted: usize,
+    /// Pasted words taken out.
+    pub deleted: usize,
+    /// Words added between the pasted ones. What is typed before the paste
+    /// or after it is the user carrying on, not a correction, and is left
+    /// out.
+    pub inserted: usize,
+    /// Words kept whose punctuation changed.
+    pub repunctuated: usize,
+}
+
+impl EditStats {
+    /// Pasted words the user did not keep as they were.
+    pub fn corrected(&self) -> usize {
+        self.substituted + self.deleted
+    }
+}
+
+/// Counts the differences between a paste and what the user left of it, from
+/// the same word alignment the terms are found with.
+pub fn edit_stats(original: &str, edited: &str) -> Option<EditStats> {
+    let old = words(original);
+    let new = words(edited);
+    if old.is_empty() || old.len() > MAX_WORDS || new.len() > MAX_WORDS * 2 {
+        return None;
+    }
+    let mut stats = EditStats {
+        words: old.len(),
+        ..EditStats::default()
+    };
+    let mut kept = |olds: std::ops::Range<usize>, news: std::ops::Range<usize>| {
+        olds.zip(news)
+            .filter(|(i, j)| old[*i].raw != new[*j].raw)
+            .count()
+    };
+    let (mut i, mut j) = (0, 0);
+    for hunk in hunks(&old, &new) {
+        stats.repunctuated += kept(i..hunk.old.start, j..hunk.new.start);
+        let (gone, came) = (hunk.old.len(), hunk.new.len());
+        let swapped = gone.min(came);
+        stats.substituted += swapped;
+        stats.deleted += gone - swapped;
+        let at_an_end = hunk.old.start == 0 || hunk.old.end == old.len();
+        if !at_an_end {
+            stats.inserted += came - swapped;
+        }
+        (i, j) = (hunk.old.end, hunk.new.end);
+    }
+    stats.repunctuated += kept(i..old.len(), j..new.len());
+    Some(stats)
 }
 
 #[cfg(test)]
@@ -355,6 +444,49 @@ mod tests {
             ),
             vec!["Marta", "Pedro"]
         );
+    }
+
+    #[test]
+    fn edits_are_counted_in_words_of_the_paste() {
+        let stats = |old, new| edit_stats(old, new).unwrap();
+        let none = stats("Llama a Marta mañana.", "Llama a Marta mañana.");
+        assert_eq!((none.words, none.corrected(), none.inserted), (4, 0, 0));
+
+        let name = stats("Llama a marta mañana.", "Llama a Marta mañana.");
+        assert_eq!((name.substituted, name.deleted, name.inserted), (1, 0, 0));
+
+        // Two words for one: one swapped, one taken out.
+        let joined = stats("Mira post hoc aquí.", "Mira PostHog aquí.");
+        assert_eq!((joined.substituted, joined.deleted), (1, 1));
+
+        let added = stats("Llama a Marta mañana.", "Llama hoy a Marta mañana.");
+        assert_eq!((added.corrected(), added.inserted), (0, 1));
+
+        let comma = stats("Hola Marta te llamo.", "Hola, Marta, te llamo.");
+        assert_eq!((comma.corrected(), comma.repunctuated), (0, 2));
+    }
+
+    #[test]
+    fn carrying_on_typing_is_not_a_correction() {
+        let stats = |old, new| edit_stats(old, new).unwrap();
+        let after = stats("Llama a Marta.", "Llama a Marta. Y dile que voy.");
+        assert_eq!((after.corrected(), after.inserted), (0, 0));
+        let before = stats("llama a Marta.", "Por favor, llama a Marta.");
+        assert_eq!((before.corrected(), before.inserted), (0, 0));
+        // The last word swapped and more typed after it: one correction.
+        let both = stats("Llama a marta", "Llama a Marta y dile que voy");
+        assert_eq!((both.substituted, both.inserted), (1, 0));
+        assert_eq!(edit_stats("", "Hola"), None);
+    }
+
+    #[test]
+    fn a_term_that_grew_was_only_half_typed() {
+        assert!(grew_into_another("Usamos Kubernetes a diario", "Kuber"));
+        assert!(grew_into_another("Mira PostHog aquí", "Post"));
+        // Still there, or reworded away: it stays learned.
+        assert!(!grew_into_another("Usamos Kuber a diario", "Kuber"));
+        assert!(!grew_into_another("Usamos otra cosa", "Kuber"));
+        assert!(!grew_into_another("Con T3 Code va bien", "T3 Code"));
     }
 
     #[test]

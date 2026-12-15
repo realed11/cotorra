@@ -49,6 +49,24 @@ static MIGRATIONS: &[M] = &[
 /// [`HistoryManager::apply_migrations`].
 const ADDED_COLUMNS: &[&str] = &["source_name", "language", "language_source", "status"];
 
+/// How much of each paste the user changed afterwards: one row per paste the
+/// app tried to follow (`learning::follow_paste`), with word counts and no
+/// text. The counts are null for a paste whose field could not be read.
+/// Created outside [`MIGRATIONS`] for the same reason as the columns above.
+const PASTE_EDITS_TABLE: &str = "CREATE TABLE IF NOT EXISTS paste_edits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    timestamp INTEGER NOT NULL,
+    ended TEXT NOT NULL,
+    words INTEGER,
+    substituted INTEGER,
+    deleted INTEGER,
+    inserted INTEGER,
+    repunctuated INTEGER
+);";
+
+/// Rows of `paste_edits` kept; the oldest go first.
+const PASTE_EDITS_KEPT: i64 = 5_000;
+
 /// `status` of a dictation that was cancelled and kept so it can be
 /// recovered. Any other entry has no status.
 const STATUS_CANCELLED: &str = "cancelled";
@@ -67,6 +85,22 @@ pub struct DictationStats {
     /// Days in a row with at least one dictation, counting today or, when
     /// there is none yet today, up to yesterday.
     pub streak_days: i64,
+}
+
+/// How much the user had to correct what was pasted, over some stretch of
+/// time. Counts only.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, Type)]
+pub struct EditSummary {
+    /// Pastes the app tried to follow.
+    pub pastes: i64,
+    /// Those whose field could be read to their end.
+    pub followed: i64,
+    /// Followed pastes the user left as they were.
+    pub untouched: i64,
+    /// Words of the followed pastes.
+    pub words: i64,
+    /// Those of them the user replaced or took out.
+    pub corrected_words: i64,
 }
 
 /// Consecutive days ending today, or yesterday when today has none yet.
@@ -281,6 +315,7 @@ impl HistoryManager {
                 info!("Added the {column} column to transcription history");
             }
         }
+        conn.execute_batch(PASTE_EDITS_TABLE)?;
 
         Ok(())
     }
@@ -370,6 +405,71 @@ impl HistoryManager {
             params![day, words as i64, speaking_ms as i64],
         )?;
         Ok(())
+    }
+
+    /// Keeps what the user did to a paste, in word counts (`None` for a
+    /// paste that could not be followed), and how the session `ended`.
+    pub fn record_paste_edits(
+        &self,
+        stats: Option<&crate::learning::rules::EditStats>,
+        ended: &str,
+    ) -> Result<()> {
+        Self::insert_paste_edits(&self.get_connection()?, stats, ended)
+    }
+
+    fn insert_paste_edits(
+        conn: &Connection,
+        stats: Option<&crate::learning::rules::EditStats>,
+        ended: &str,
+    ) -> Result<()> {
+        let count = |pick: fn(&crate::learning::rules::EditStats) -> usize| {
+            stats.map(|stats| pick(stats) as i64)
+        };
+        conn.execute(
+            "INSERT INTO paste_edits
+                 (timestamp, ended, words, substituted, deleted, inserted, repunctuated)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            params![
+                Utc::now().timestamp(),
+                ended,
+                count(|stats| stats.words),
+                count(|stats| stats.substituted),
+                count(|stats| stats.deleted),
+                count(|stats| stats.inserted),
+                count(|stats| stats.repunctuated),
+            ],
+        )?;
+        conn.execute(
+            "DELETE FROM paste_edits WHERE id <= (SELECT MAX(id) FROM paste_edits) - ?1",
+            [PASTE_EDITS_KEPT],
+        )?;
+        Ok(())
+    }
+
+    /// How much the pastes since `since` (a Unix time) had to be corrected.
+    pub fn edit_summary(&self, since: i64) -> Result<EditSummary> {
+        Self::edit_summary_with_conn(&self.get_connection()?, since)
+    }
+
+    fn edit_summary_with_conn(conn: &Connection, since: i64) -> Result<EditSummary> {
+        Ok(conn.query_row(
+            "SELECT COUNT(*),
+                    COUNT(words),
+                    COALESCE(SUM(substituted + deleted = 0 AND inserted = 0), 0),
+                    COALESCE(SUM(words), 0),
+                    COALESCE(SUM(substituted + deleted), 0)
+             FROM paste_edits WHERE timestamp >= ?1",
+            [since],
+            |row| {
+                Ok(EditSummary {
+                    pastes: row.get(0)?,
+                    followed: row.get(1)?,
+                    untouched: row.get(2)?,
+                    words: row.get(3)?,
+                    corrected_words: row.get(4)?,
+                })
+            },
+        )?)
     }
 
     pub fn dictation_stats(&self) -> Result<DictationStats> {
@@ -1101,6 +1201,38 @@ mod tests {
         // Opening it again changes nothing.
         HistoryManager::apply_migrations(&mut conn).expect("migrate again");
         assert_eq!(user_version(&conn), MIGRATIONS.len() as i32);
+    }
+
+    #[test]
+    fn edits_after_a_paste_are_summed_without_their_words() {
+        use crate::learning::rules::edit_stats;
+        let mut conn = Connection::open_in_memory().expect("open in-memory db");
+        HistoryManager::apply_migrations(&mut conn).expect("migrate");
+        let record = |old: &str, new: &str, ended: &str| {
+            HistoryManager::insert_paste_edits(&conn, edit_stats(old, new).as_ref(), ended)
+                .expect("record")
+        };
+        record("Llama a Marta mañana.", "Llama a Marta mañana.", "timeout");
+        record("Llama a marta mañana.", "Llama a Marta mañana.", "enter");
+        record("Mira post hoc aquí.", "Mira PostHog aquí.", "recording");
+        HistoryManager::insert_paste_edits(&conn, None, "not_followed").expect("record");
+
+        let summary = HistoryManager::edit_summary_with_conn(&conn, 0).expect("summary");
+        assert_eq!(
+            summary,
+            EditSummary {
+                pastes: 4,
+                followed: 3,
+                untouched: 1,
+                words: 12,
+                corrected_words: 3,
+            }
+        );
+        let later = Utc::now().timestamp() + 60;
+        assert_eq!(
+            HistoryManager::edit_summary_with_conn(&conn, later).expect("summary"),
+            EditSummary::default()
+        );
     }
 
     #[test]

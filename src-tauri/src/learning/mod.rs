@@ -1,9 +1,13 @@
 //! Learning words from the user's own corrections (the auto-dictionary).
 //!
-//! After a paste, [`follow_paste`] watches the field it went into for a short
-//! while. When the user replaces a word of the paste with a name or a term
-//! (see [`rules`]), that word goes into the dictionary and the indicator says
-//! so, with an Undo.
+//! After a paste, [`follow_paste`] watches the field it went into until the
+//! user sends it, dictates again or leaves it alone. When the user replaces a
+//! word of the paste with a name or a term (see [`rules`]), that word goes
+//! into the dictionary and the indicator says so, with an Undo; the session
+//! goes on, so a second correction of the same paste is learned too. At its
+//! end, how many words of the paste were changed is counted and kept (the
+//! counts only: `HistoryManager::record_paste_edits`), which is how the app
+//! knows how much a dictation has to be corrected.
 //!
 //! It reads the other app's text, so it runs only while both "Learn words
 //! from my corrections" and the cleanup's "use context" setting are on, never
@@ -14,6 +18,7 @@ mod tracker;
 
 use crate::cleanup::apps;
 use crate::managers::audio::AudioRecordingManager;
+use crate::managers::history::HistoryManager;
 use crate::notices::{self, Notice, NoticeAction, NoticeCode, NoticeSource};
 use crate::settings::{get_settings, write_settings, AppSettings};
 use log::{debug, info, warn};
@@ -30,8 +35,15 @@ const POLL: Duration = Duration::from_millis(250);
 /// While a word is changing, get its last letters before the user sends
 /// the message. Once typing stops, go back to the usual rate.
 const TYPING_POLL: Duration = Duration::from_millis(80);
-/// The longest a paste is followed.
-const TIMEOUT: Duration = Duration::from_secs(30);
+/// A paste left alone this long is read half as often: a correction starts
+/// with a keystroke that is seen all the same, and most pastes get none.
+const UNHURRIED_AFTER: Duration = Duration::from_secs(20);
+const UNHURRIED_POLL: Duration = Duration::from_millis(500);
+/// A paste is followed until it has been left alone this long. People read a
+/// long dictation before they fix a name in it.
+const IDLE_TIMEOUT: Duration = Duration::from_secs(60);
+/// The longest a paste is followed, however much is typed after it.
+const MAX_FOLLOW: Duration = Duration::from_secs(5 * 60);
 /// Confirm a stable replacement quickly. Deleting a word or moving its
 /// punctuation is not a replacement and must leave time to type it back.
 const SETTLED: Duration = Duration::from_millis(900);
@@ -54,8 +66,21 @@ enum End {
     ContentChanged,
     /// The field could no longer be read.
     AccessFailure,
-    Settled,
     Timeout,
+}
+
+impl End {
+    /// How the end of a session is named where its counts are kept.
+    fn name(&self) -> &'static str {
+        match self {
+            End::Enter => "enter",
+            End::Recording => "recording",
+            End::Cancelled => "cancelled",
+            End::ContentChanged => "content_changed",
+            End::AccessFailure => "access_failure",
+            End::Timeout => "timeout",
+        }
+    }
 }
 
 /// A change to privacy settings also cancels a pending first read and
@@ -107,7 +132,7 @@ fn follow(app: &AppHandle, session: u64, pasted: &str) {
     }
     let field = match tracker::focused(target.pid) {
         Ok(field) => field,
-        Err(skip) => return debug!("Not following the paste: {skip:?}"),
+        Err(skip) => return not_followed(app, pasted, &format!("{skip:?}")),
     };
     // Some apps still expose the pre-paste value at 200 ms. Retry once
     // in the same field only, never on a secure or oversized field.
@@ -125,69 +150,171 @@ fn follow(app: &AppHandle, session: u64, pasted: &str) {
     };
     let anchor = match located {
         Ok(Some(anchor)) => anchor,
-        Ok(None) => return debug!("Not following the paste: not found at the cursor"),
-        Err(skip) => return debug!("Not following the paste: {skip:?}"),
+        Ok(None) => return not_followed(app, pasted, "NotAtTheCursor"),
+        Err(skip) => return not_followed(app, pasted, &format!("{skip:?}")),
     };
     let original = pasted.trim();
-    let (edited, end) = watch(&anchor, original, |delay| {
-        std::thread::sleep(delay);
-        if SESSION.load(Ordering::SeqCst) != session {
-            return Err(End::Cancelled);
-        }
-        let finishing = recording(app);
-        let value = field
-            .refocused(target.pid)
-            .and_then(|current| current.value())
-            .map_err(|skip| {
-                debug!("Cannot read the paste again: {skip:?}");
-                End::AccessFailure
-            })?;
-        Ok((value, finishing))
-    });
+    let continues = anchor.continues_sentence();
+    // What this session has put in the dictionary so far.
+    let mut learned: Vec<String> = Vec::new();
+    let (edited, end) = watch(
+        &anchor,
+        original,
+        |delay| {
+            std::thread::sleep(delay);
+            if SESSION.load(Ordering::SeqCst) != session {
+                return Err(End::Cancelled);
+            }
+            let finishing = recording(app);
+            let value = field
+                .refocused(target.pid)
+                .and_then(|current| current.value())
+                .map_err(|skip| {
+                    debug!("Cannot read the paste again: {skip:?}");
+                    End::AccessFailure
+                })?;
+            Ok((value, finishing))
+        },
+        |edited| {
+            learn_from(
+                app,
+                session,
+                &target.bundle_id,
+                original,
+                edited,
+                continues,
+                &mut learned,
+            )
+        },
+    );
     debug!("Stopped following the paste: {end:?}");
-    if edited == original || SESSION.load(Ordering::SeqCst) != session {
+    if end == End::Cancelled || SESSION.load(Ordering::SeqCst) != session {
         return;
+    }
+    if edited != original {
+        learn_from(
+            app,
+            session,
+            &target.bundle_id,
+            original,
+            &edited,
+            continues,
+            &mut learned,
+        );
+    }
+    if !can_learn(&get_settings(app), &target.bundle_id) {
+        return;
+    }
+    let Some(stats) = rules::edit_stats(original, &edited) else {
+        return;
+    };
+    // The counts, never the words.
+    info!(
+        "Edits after the paste: {} of {} words changed, {} added, {} repunctuated ({})",
+        stats.corrected(),
+        stats.words,
+        stats.inserted,
+        stats.repunctuated,
+        end.name()
+    );
+    if let Some(history) = app.try_state::<Arc<HistoryManager>>() {
+        if let Err(e) = history.record_paste_edits(Some(&stats), end.name()) {
+            warn!("Could not keep the edit counts: {e}");
+        }
+    }
+}
+
+/// A paste that could not be followed is counted too, so the share of
+/// dictations the figures speak for is known.
+fn not_followed(app: &AppHandle, pasted: &str, why: &str) {
+    debug!("Not following the paste: {why}");
+    if pasted.trim().is_empty() {
+        return;
+    }
+    if let Some(history) = app.try_state::<Arc<HistoryManager>>() {
+        if let Err(e) = history.record_paste_edits(None, "not_followed") {
+            warn!("Could not keep the edit counts: {e}");
+        }
+    }
+}
+
+/// Learns what `edited` shows so far. Called each time a replacement has
+/// settled and once more at the end, so it also takes back a term it learned
+/// from an earlier state of the same word: "Kuber", typed with a pause before
+/// "netes", must not stay in the dictionary beside "Kubernetes".
+fn learn_from(
+    app: &AppHandle,
+    session: u64,
+    bundle_id: &str,
+    original: &str,
+    edited: &str,
+    continues_sentence: bool,
+    learned: &mut Vec<String>,
+) {
+    if SESSION.load(Ordering::SeqCst) != session {
+        return;
+    }
+    let (half_typed, kept): (Vec<String>, Vec<String>) = std::mem::take(learned)
+        .into_iter()
+        .partition(|term| rules::grew_into_another(edited, term));
+    *learned = kept;
+    if !half_typed.is_empty() {
+        forget(app, &half_typed);
     }
     let settings = get_settings(app);
     let terms = rules::learnable_terms(
         original,
-        &edited,
-        anchor.continues_sentence(),
+        edited,
+        continues_sentence,
         &settings.custom_words,
         &|word| is_common_word(app, word, &settings.spoken_languages),
     );
     if terms.is_empty() {
         debug!("No new vocabulary in the edit");
     } else {
-        learn(app, session, &target.bundle_id, terms);
+        learned.extend(learn(app, session, bundle_id, terms));
     }
 }
 
-/// A new recording ends the watch *after* the read, so a word finished
+/// Follows the paste until the session ends. `settled` is told the paste as
+/// it stands each time a replacement has held still long enough to be
+/// learned; the watch goes on after it, since the next word may be corrected
+/// too. A new recording ends the watch *after* the read, so a word finished
 /// just before the shortcut is not lost. A cancelled session reads nothing.
 fn watch(
     anchor: &Anchor,
     original: &str,
     read: impl FnMut(Duration) -> Result<(String, bool), End>,
+    settled: impl FnMut(&str),
 ) -> (String, End) {
-    watch_with_clock(anchor, original, read, Instant::now)
+    watch_with_clock(anchor, original, read, settled, Instant::now)
 }
 
 fn watch_with_clock(
     anchor: &Anchor,
     original: &str,
     mut read: impl FnMut(Duration) -> Result<(String, bool), End>,
+    mut settled: impl FnMut(&str),
     now: impl Fn() -> Instant,
 ) -> (String, End) {
     let started = now();
     let mut last = original.to_string();
     let mut last_edit: Option<Instant> = None;
     let mut replacement = rules::Candidates::default();
+    // What `settled` was last told about.
+    let mut told = rules::Candidates::default();
     let mut changed_at = started;
     let original_lines = original.matches('\n').count();
     loop {
-        let typing = last_edit.is_some_and(|at| now().duration_since(at) < POLL);
-        let (value, finishing) = match read(if typing { TYPING_POLL } else { POLL }) {
+        let quiet_for = now().duration_since(last_edit.unwrap_or(started));
+        let delay = if last_edit.is_some() && quiet_for < POLL {
+            TYPING_POLL
+        } else if quiet_for >= UNHURRIED_AFTER {
+            UNHURRIED_POLL
+        } else {
+            POLL
+        };
+        let (value, finishing) = match read(delay) {
             Ok(reading) => reading,
             Err(End::Cancelled) => return (original.to_string(), End::Cancelled),
             Err(end) => return (last, end),
@@ -233,12 +360,16 @@ fn watch_with_clock(
         } else {
             SETTLED
         };
-        if (!replacement.terms.is_empty() && now.duration_since(changed_at) >= settle)
-            || last_edit.is_some_and(|at| now.duration_since(at) >= INCOMPLETE)
+        if !replacement.terms.is_empty()
+            && replacement != told
+            && now.duration_since(changed_at) >= settle
         {
-            return (last, End::Settled);
+            settled(&last);
+            told = replacement.clone();
         }
-        if now.duration_since(started) >= TIMEOUT {
+        if now.duration_since(last_edit.unwrap_or(started)) >= IDLE_TIMEOUT
+            || now.duration_since(started) >= MAX_FOLLOW
+        {
             return (last, End::Timeout);
         }
     }
@@ -251,15 +382,16 @@ fn recording(app: &AppHandle) -> bool {
         .is_some_and(|recorder| recorder.is_recording())
 }
 
-/// Adds `terms` to the dictionary and says so on the indicator.
-fn learn(app: &AppHandle, session: u64, bundle_id: &str, terms: Vec<String>) {
+/// Adds `terms` to the dictionary and says so on the indicator. Returns the
+/// ones that were new.
+fn learn(app: &AppHandle, session: u64, bundle_id: &str, terms: Vec<String>) -> Vec<String> {
     let mut settings = get_settings(app);
     if !can_learn(&settings, bundle_id) || SESSION.load(Ordering::SeqCst) != session {
-        return;
+        return Vec::new();
     }
     let added = add_terms(&mut settings, terms);
     if added.is_empty() {
-        return;
+        return added;
     }
     info!("Learned {} term(s) from a correction", added.len());
     write_settings(app, settings);
@@ -268,8 +400,11 @@ fn learn(app: &AppHandle, session: u64, bundle_id: &str, terms: Vec<String>) {
         app,
         Notice::new(NoticeCode::WordLearned, NoticeSource::Dictation)
             .with_detail(added.join(", "))
-            .with_action(NoticeAction::ForgetWords { words: added }),
+            .with_action(NoticeAction::ForgetWords {
+                words: added.clone(),
+            }),
     );
+    added
 }
 
 fn add_terms(settings: &mut AppSettings, terms: Vec<String>) -> Vec<String> {
