@@ -393,3 +393,24 @@ test("a fast second Fn press never restarts the entrance or shifts the waveform"
   await expect.poll(() => shellWidth(page)).toBe("102px");
   await expect(page.locator(".ind-lock")).toHaveCSS("opacity", "0");
 });
+
+test("the next hold never inherits the cancelled lock's width", async ({
+  page,
+}) => {
+  await show(page, "recording");
+  await send(page, "recording-state-event", { phase: "locked" });
+  await expect.poll(() => shellWidth(page)).toBe("101px");
+  await send(page, "hide-overlay", true);
+  await send(page, "recording-state-event", { phase: "cancelled" });
+  await expect(page.locator(".pill")).toHaveCSS("visibility", "hidden");
+  await show(page, "recording");
+  await expect(page.getByRole("status")).toHaveAccessibleName(
+    "Preparing the microphone",
+  );
+  expect(await shellWidth(page)).toBe("76px");
+  expect(
+    await page
+      .locator(".ind-lock")
+      .evaluate((el) => getComputedStyle(el).opacity),
+  ).toBe("0");
+});

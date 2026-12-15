@@ -42,9 +42,6 @@ pub struct RecordingStateEvent {
 }
 
 fn emit_recording_phase(app: &AppHandle, phase: RecordingPhase) {
-    if phase == RecordingPhase::Locked {
-        crate::audio_feedback::Cue::locked(app);
-    }
     if let Err(e) = (RecordingStateEvent { phase }).emit(app) {
         warn!("Failed to emit recording state {phase:?}: {e}");
     }
@@ -351,6 +348,21 @@ impl CoordinatorState {
     fn is_locked(&self) -> bool {
         self.hold.as_ref().is_some_and(|h| h.locked)
             || self.pending_press.as_ref().is_some_and(|p| p.locked)
+    }
+
+    /// Announce every new lock visually. Only a recording that changed
+    /// from held to hands-free gets a second sound. Toggle starts locked.
+    fn announce_lock(&self, app: &AppHandle, previous: Option<bool>) {
+        if self.is_recording_locked() && previous != Some(true) {
+            if previous == Some(false) {
+                crate::audio_feedback::Cue::locked(app);
+            }
+            emit_recording_phase(app, RecordingPhase::Locked);
+        }
+    }
+
+    fn recording_lock(&self) -> Option<bool> {
+        matches!(self.stage, Stage::Recording(_)).then(|| self.is_recording_locked())
     }
 
     /// A recording is running and outlives its key (a tap, or toggle mode).
@@ -711,14 +723,12 @@ impl TranscriptionCoordinator {
                         match rx.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
                             Ok(cmd) => cmd,
                             Err(mpsc::RecvTimeoutError::Timeout) => {
-                                let was_locked = state.is_recording_locked();
+                                let previous_lock = state.recording_lock();
                                 let was_tapped = state.tap_pending.is_some();
                                 if let Some(effect) = state.on_deadline(Instant::now()) {
                                     run_effect(&app, &mut state, effect);
                                 }
-                                if !was_locked && state.is_recording_locked() {
-                                    emit_recording_phase(&app, RecordingPhase::Locked);
-                                }
+                                state.announce_lock(&app, previous_lock);
                                 if !was_tapped && state.tap_pending.is_some() {
                                     emit_recording_phase(&app, RecordingPhase::Tapped);
                                 }
@@ -733,7 +743,7 @@ impl TranscriptionCoordinator {
                         }
                     };
 
-                    let was_locked = state.is_recording_locked();
+                    let previous_lock = state.recording_lock();
                     let was_tapped = state.tap_pending.is_some();
                     match cmd {
                         Command::Input(input) => {
@@ -763,9 +773,7 @@ impl TranscriptionCoordinator {
                             }
                         }
                     }
-                    if !was_locked && state.is_recording_locked() {
-                        emit_recording_phase(&app, RecordingPhase::Locked);
-                    }
+                    state.announce_lock(&app, previous_lock);
                     if !was_tapped && state.tap_pending.is_some() {
                         emit_recording_phase(&app, RecordingPhase::Tapped);
                     }
@@ -1468,6 +1476,23 @@ mod tests {
             state.on_input(input(mode, true), start + ms(1650)),
             Some(Effect::Start { .. })
         ));
+    }
+
+    #[test]
+    fn toggle_starts_locked_but_double_tap_locks_an_existing_recording() {
+        let start = Instant::now();
+        let mut toggle = CoordinatorState::new();
+        assert_eq!(toggle.recording_lock(), None);
+        toggle.on_input(input(ShortcutActivation::Toggle, true), start);
+        assert_eq!(toggle.recording_lock(), Some(true));
+        let mut hold = CoordinatorState::new();
+        tap(&mut hold, start, ms(60));
+        assert_eq!(hold.recording_lock(), Some(false));
+        hold.on_input(
+            input(ShortcutActivation::HoldOrDoubleTap, true),
+            start + ms(130),
+        );
+        assert_eq!(hold.recording_lock(), Some(true));
     }
 
     #[test]

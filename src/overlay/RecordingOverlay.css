@@ -125,6 +125,16 @@
     left 145ms var(--ind-bounce);
 }
 
+/* Esc preserves the old shape for its fade. The next hold must start
+   at its own width, even if it interrupts that fade. */
+.pill.is-open.is-listening:not(.is-hands-free)::before {
+  transition-property: transform, border-radius;
+}
+
+.pill.is-open.is-listening:not(.is-hands-free) .ind-lock {
+  transition: none;
+}
+
 .ind-rise {
   position: absolute;
   color: var(--ind-fg);

@@ -1,5 +1,6 @@
 use crate::audio_feedback::{Cue, SoundType};
 use crate::input;
+use crate::managers::audio::AudioRecordingManager;
 use crate::notices::{self, Notice, NoticeAction, NoticeCode, NoticeLevel, NoticeSource};
 use crate::settings;
 use crate::settings::{OverlayAlign, OverlayPosition, OverlayStyle};
@@ -354,7 +355,7 @@ pub fn emit_recording_ready(app_handle: &AppHandle, generation: u64) {
     // and then get reset back to the arming state by the frontend.
     let handle = app_handle.clone();
     let _ = app_handle.run_on_main_thread(move || {
-        let rm = handle.state::<std::sync::Arc<crate::managers::audio::AudioRecordingManager>>();
+        let rm = handle.state::<std::sync::Arc<AudioRecordingManager>>();
         if rm.is_recording_readiness_current(generation) {
             let _ = handle.emit_to("recording_overlay", "recording-ready", ());
         }
@@ -390,6 +391,12 @@ fn take_card_sound(
         .map(|(_, sound)| sound)
 }
 
+// A hidden pill can have an open microphone. In that case even reserving
+// a new cue would supersede the mic-ready cue and restore system audio.
+fn can_sound_card(showing_session: bool, recording: bool) -> bool {
+    !showing_session && !recording
+}
+
 #[tauri::command]
 #[specta::specta]
 pub fn overlay_notice_shown(app: AppHandle, generation: u64) {
@@ -400,7 +407,12 @@ pub fn overlay_notice_shown(app: AppHandle, generation: u64) {
         generation,
         OVERLAY_SHOW_GENERATION.load(Ordering::SeqCst),
     );
-    if let Some(sound) = sound.filter(|_| notices_enabled() && !is_session_showing()) {
+    let recording = app
+        .try_state::<std::sync::Arc<AudioRecordingManager>>()
+        .is_some_and(|rm| rm.is_recording());
+    if let Some(sound) =
+        sound.filter(|_| notices_enabled() && can_sound_card(is_session_showing(), recording))
+    {
         Cue::next().finish(&app, Some(sound));
     }
 }
@@ -1093,6 +1105,14 @@ mod tests {
             overlay_dimensions("recording"),
             (OVERLAY_WIDTH, OVERLAY_HEIGHT)
         );
+    }
+
+    #[test]
+    fn hiding_the_pill_mid_recording_does_not_allow_a_notice_to_unmute() {
+        assert!(!can_sound_card(false, true));
+        assert!(!can_sound_card(true, true));
+        assert!(!can_sound_card(true, false));
+        assert!(can_sound_card(false, false));
     }
 
     #[test]
