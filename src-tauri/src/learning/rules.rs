@@ -299,7 +299,7 @@ pub fn edit_stats(original: &str, edited: &str) -> Option<EditStats> {
         words: old.len(),
         ..EditStats::default()
     };
-    let mut kept = |olds: std::ops::Range<usize>, news: std::ops::Range<usize>| {
+    let kept = |olds: std::ops::Range<usize>, news: std::ops::Range<usize>| {
         olds.zip(news)
             .filter(|(i, j)| old[*i].raw != new[*j].raw)
             .count()

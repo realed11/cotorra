@@ -1129,6 +1129,18 @@ async getDictationStats() : Promise<Result<DictationStats, string>> {
     else return { status: "error", error: e  as any };
 }
 },
+/**
+ * How much of what was pasted in the last `days` days the user changed
+ * afterwards, in word counts.
+ */
+async getEditSummary(days: number) : Promise<Result<EditSummary, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("get_edit_summary", { days }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
 async toggleHistoryEntrySaved(id: number) : Promise<Result<null, string>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("toggle_history_entry_saved", { id }) };
@@ -1643,6 +1655,31 @@ wrong: string;
  * What it should write.
  */
 right: string }
+/**
+ * How much the user had to correct what was pasted, over some stretch of
+ * time. Counts only.
+ */
+export type EditSummary = { 
+/**
+ * Pastes the app tried to follow.
+ */
+pastes: number; 
+/**
+ * Those whose field could be read to their end.
+ */
+followed: number; 
+/**
+ * Followed pastes the user left as they were.
+ */
+untouched: number; 
+/**
+ * Words of the followed pastes.
+ */
+words: number; 
+/**
+ * Those of them the user replaced or took out.
+ */
+corrected_words: number }
 /**
  * An app the user keeps out of the dictation's context.
  */

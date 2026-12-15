@@ -694,14 +694,22 @@ pub fn term_spelt_otherwise<'a>(input: &PromptInput<'a>) -> Option<&'a String> {
         // "Maialen" is a prefix of "Maialene". A plural such as "APIs"
         // already has the dictionary spelling.
         let letter = |c: char| c.is_alphanumeric() || c == '_';
-        let written = said.match_indices(term.as_str()).any(|(i, spelling)| {
-            let tail = &said[i + spelling.len()..];
-            !said[..i].ends_with(letter)
-                && ["", "s", "es"].iter().any(|suffix| {
-                    tail.strip_prefix(suffix)
-                        .is_some_and(|after| !after.starts_with(letter))
-                })
-        });
+        let holds = |said: &str, term: &str| {
+            said.match_indices(term).any(|(i, spelling)| {
+                let tail = &said[i + spelling.len()..];
+                !said[..i].ends_with(letter)
+                    && ["", "s", "es"].iter().any(|suffix| {
+                        tail.strip_prefix(suffix)
+                            .is_some_and(|after| !after.starts_with(letter))
+                    })
+            })
+        };
+        // A term the user wrote without capitals has none to restore: it
+        // is written when it opens a sentence too ("Nomi es…" for "nomi";
+        // on real dictations that capital alone sent six to the model,
+        // which returned them as they were).
+        let written = holds(said, term)
+            || (!term.chars().any(char::is_uppercase) && holds(&said.to_lowercase(), term));
         !written && crate::audio_toolkit::may_be_written_otherwise(said, term)
     })
 }
@@ -972,7 +980,7 @@ mod tests {
             "Oye, me puedes explicar cómo funciona el índice de la base de datos.",
             "Hola, qué tal, cómo va todo.",
             "Y luego lo quiera borrar. le va a ser difícil.",
-            "No sé... igual mañana lo vemos.",
+            "No sé qué hacer... Igual mañana lo vemos.",
             "esto es una frase larga que el modelo de voz no ha puntuado en ningún sitio y que sigue y sigue sin parar hasta que ya no se entiende nada de lo que el que habla quería decir cuando empezó a hablar.",
             // A question that opens after a word or two, or by asking.
             "Y eso cómo se hace.",
@@ -1134,6 +1142,22 @@ mod tests {
                 ..PromptInput::default()
             };
             assert_eq!(without_model(&misheard), None, "{text}");
+        }
+
+        // A term written without capitals is the same one where a sentence
+        // gives it a capital.
+        let terms = vec!["nomi".to_string()];
+        for text in [
+            "Nomi es la que lleva las cuentas este mes.",
+            "Se lo paso a Nomi esta tarde.",
+        ] {
+            let capitalised = PromptInput {
+                text,
+                language: Some("es"),
+                vocabulary: &terms,
+                ..PromptInput::default()
+            };
+            assert_eq!(without_model(&capitalised).as_deref(), Some(text));
         }
 
         let french = PromptInput {

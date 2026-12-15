@@ -66,6 +66,10 @@ struct Sample {
     /// Names seen around the cursor, as the context would give them.
     #[serde(default)]
     names: Vec<String>,
+    /// Words the system's spell checker would know, which this path cannot
+    /// ask: the ones of every sample together stand in for it.
+    #[serde(default)]
+    ordinary_words: Vec<String>,
     #[serde(default)]
     must_contain: Vec<String>,
     #[serde(default)]
@@ -178,7 +182,14 @@ pub fn run(file: &Path, args: &CliArgs) -> i32 {
 
     let code = if file.extension().is_some_and(|ext| ext == "json") {
         match serde_json::from_str::<Vec<Sample>>(&contents) {
-            Ok(samples) => bench(&server, &launch, model, &samples, args),
+            Ok(samples) => {
+                let ordinary: std::collections::HashSet<String> = samples
+                    .iter()
+                    .flat_map(|sample| sample.ordinary_words.iter().cloned())
+                    .collect();
+                crate::audio_toolkit::set_ordinary_word_check(move |word| ordinary.contains(word));
+                bench(&server, &launch, model, &samples, args)
+            }
             Err(e) => {
                 eprintln!("error: {} is not a list of samples: {e}", file.display());
                 2

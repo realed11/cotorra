@@ -361,6 +361,10 @@ fn initialize_core_logic(app_handle: &AppHandle) {
     // Create the recording overlay window (hidden by default)
     utils::create_recording_overlay(app_handle);
     overlay::watch_pointer(app_handle);
+    {
+        let app = app_handle.clone();
+        audio_toolkit::set_ordinary_word_check(move |word| learning::is_ordinary_word(&app, word));
+    }
 
     // Design aid for debug builds: `COTORRA_DEBUG_NOTICE=1` raises a notice a few
     // seconds after launch, so the notice card can be looked at without
@@ -804,6 +808,7 @@ pub fn run(cli_args: CliArgs) {
             commands::transcription::unload_model_manually,
             commands::history::get_history_entries,
             commands::history::get_dictation_stats,
+            commands::history::get_edit_summary,
             commands::history::toggle_history_entry_saved,
             commands::history::get_audio_file_path,
             commands::history::delete_history_entry,

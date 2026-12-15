@@ -985,5 +985,120 @@
     "text": "El lunes, no, el martes tampoco.",
     "expected": "El lunes, no, el martes tampoco.",
     "must_contain": ["lunes", "martes tampoco"]
+  },
+  {
+    "id": "es-pause-ellipsis-conjunction",
+    "lang": "es",
+    "text": "No lo tengo claro, pero... Creo que deberíamos probarlo mañana.",
+    "expected": "No lo tengo claro, pero creo que deberíamos probarlo mañana.",
+    "must_contain": ["pero creo que deberíamos probarlo mañana"],
+    "must_not_contain": ["..", "…"]
+  },
+  {
+    "id": "es-pause-ellipsis-repeated-word",
+    "lang": "es",
+    "text": "Lo haría como... Como con más calma y sin tanta prisa.",
+    "expected": "Lo haría como con más calma y sin tanta prisa.",
+    "must_contain": ["como con más calma"],
+    "must_not_contain": ["..", "…", "como como", "como, como"]
+  },
+  {
+    "id": "es-pause-ellipsis-article",
+    "lang": "es",
+    "text": "Hay que revisar la... Configuración del servidor antes del viernes.",
+    "expected": "Hay que revisar la configuración del servidor antes del viernes.",
+    "must_contain": ["revisar la configuración del servidor"],
+    "must_not_contain": ["..", "…"]
+  },
+  {
+    "id": "en-pause-ellipsis-conjunction",
+    "lang": "en",
+    "text": "I checked the report but... I think we should wait until Monday.",
+    "expected": "I checked the report but I think we should wait until Monday.",
+    "must_contain": ["but I think we should wait until Monday"],
+    "must_not_contain": ["..", "…"]
+  },
+  {
+    "id": "es-small-words-are-not-a-term",
+    "lang": "es",
+    "vocabulary": ["nomi"],
+    "text": "A mí no me parece que estén bien hechas las cuentas.",
+    "expected": "A mí no me parece que estén bien hechas las cuentas.",
+    "must_contain": ["A mí no me parece que estén bien hechas las cuentas."],
+    "must_not_contain": ["nomi"]
+  },
+  {
+    "id": "es-ordinary-word-is-not-a-term",
+    "lang": "es",
+    "vocabulary": ["encargo"],
+    "ordinary_words": ["encargo", "recargo"],
+    "text": "Me han cobrado un recargo de diez euros por pagar tarde.",
+    "expected": "Me han cobrado un recargo de diez euros por pagar tarde.",
+    "must_contain": ["un recargo de"],
+    "must_not_contain": ["encargo"]
+  },
+  {
+    "id": "es-reworded-short-phrase",
+    "lang": "es",
+    "text": "Creo que hay otra cuenta, perdón, otra carpeta, que no hemos mirado todavía.",
+    "expected": "Creo que hay otra carpeta, que no hemos mirado todavía.",
+    "must_contain": ["hay otra carpeta"],
+    "must_not_contain": ["cuenta", "perdón"]
+  },
+  {
+    "id": "es-reworded-after-a-filler",
+    "lang": "es",
+    "text": "Lo he visto en la landing page, o sea, mejor dicho, en la web.",
+    "expected": "Lo he visto en la web.",
+    "must_contain": ["visto en la web"],
+    "must_not_contain": ["landing", "mejor dicho", "o sea"]
+  },
+  {
+    "id": "en-reworded-short-phrase",
+    "lang": "en",
+    "text": "Put the files in the first folder, I mean, in the second folder.",
+    "expected": "Put the files in the second folder.",
+    "must_contain": ["in the second folder"],
+    "must_not_contain": ["first", "I mean"]
+  },
+  {
+    "id": "es-apology-aside-keeps-both",
+    "lang": "es",
+    "text": "He hablado con el equipo, perdón, con mucho retraso, y ya está resuelto.",
+    "expected": "He hablado con el equipo, perdón, con mucho retraso, y ya está resuelto.",
+    "must_contain": ["equipo", "retraso"]
+  },
+  {
+    "id": "es-lower-case-term-opens-a-sentence",
+    "lang": "es",
+    "vocabulary": ["nomi"],
+    "text": "Nomi es la que lleva las cuentas este mes.",
+    "expected": "Nomi es la que lleva las cuentas este mes.",
+    "must_contain": ["Nomi es la que lleva las cuentas este mes."]
+  },
+  {
+    "id": "es-ordinary-word-far-from-a-name",
+    "lang": "es",
+    "vocabulary": ["Posthog"],
+    "ordinary_words": ["pistachos"],
+    "text": "Compra pistachos y algo de fruta para la merienda.",
+    "expected": "Compra pistachos y algo de fruta para la merienda.",
+    "must_contain": ["Compra pistachos y algo de fruta para la merienda."],
+    "must_not_contain": ["Posthog"]
+  },
+  {
+    "id": "es-reworded-phrase-carries-on",
+    "lang": "es",
+    "text": "Hay margen de mejora en la landing page, o sea, mejor dicho, en la web del producto y creo que conviene revisarla.",
+    "expected": "Hay margen de mejora en la web del producto y creo que conviene revisarla.",
+    "must_contain": ["mejora en la web del producto"],
+    "must_not_contain": ["landing", "mejor dicho"]
+  },
+  {
+    "id": "es-apology-denial-keeps-both",
+    "lang": "es",
+    "text": "He hablado con ese equipo, perdón, con ese no he podido hablar todavía.",
+    "expected": "He hablado con ese equipo, perdón, con ese no he podido hablar todavía.",
+    "must_contain": ["equipo", "no he podido hablar"]
   }
 ]

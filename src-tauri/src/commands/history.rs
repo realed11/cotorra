@@ -20,6 +20,20 @@ pub async fn get_history_entries(
         .map_err(|e| e.to_string())
 }
 
+/// How much of what was pasted in the last `days` days the user changed
+/// afterwards, in word counts.
+#[tauri::command]
+#[specta::specta]
+pub fn get_edit_summary(
+    history_manager: State<'_, Arc<HistoryManager>>,
+    days: u32,
+) -> Result<crate::managers::history::EditSummary, String> {
+    let since = chrono::Utc::now().timestamp() - i64::from(days) * 86_400;
+    history_manager
+        .edit_summary(since)
+        .map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 #[specta::specta]
 pub fn get_dictation_stats(

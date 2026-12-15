@@ -473,6 +473,49 @@ fn is_common_word(app: &AppHandle, word: &str, languages: &[String]) -> bool {
         .unwrap_or(true)
 }
 
+/// Whether `word` is an ordinary word of one of the user's languages, for
+/// the vocabulary matching (`audio_toolkit::set_ordinary_word_check`), which
+/// runs on the dictation's own threads. Each word is asked once; when the
+/// spell checker can't be reached in time no word is ordinary, which leaves
+/// the matching as it was without it.
+pub fn is_ordinary_word(app: &AppHandle, word: &str) -> bool {
+    static ASKED: std::sync::Mutex<Option<std::collections::HashMap<String, bool>>> =
+        std::sync::Mutex::new(None);
+    let cached = |word: &str| {
+        ASKED
+            .lock()
+            .ok()
+            .and_then(|asked| asked.as_ref()?.get(word).copied())
+    };
+    if let Some(known) = cached(word) {
+        return known;
+    }
+    let languages = get_settings(app).spoken_languages;
+    let (sender, receiver) = std::sync::mpsc::channel();
+    let asked = word.to_string();
+    if app
+        .run_on_main_thread(move || {
+            let _ = sender.send(spelling::is_known(&asked, &languages));
+        })
+        .is_err()
+    {
+        return false;
+    }
+    // Short: a dictation is waiting, and the answer only spares it a
+    // needless question to the cleanup model.
+    let Ok(known) = receiver.recv_timeout(Duration::from_millis(150)) else {
+        return false;
+    };
+    if let Ok(mut asked) = ASKED.lock() {
+        let asked = asked.get_or_insert_with(Default::default);
+        if asked.len() >= 2_000 {
+            asked.clear();
+        }
+        asked.insert(word.to_string(), known);
+    }
+    known
+}
+
 mod spelling {
     use objc2_app_kit::NSSpellChecker;
     use objc2_foundation::{NSNotFound, NSString};

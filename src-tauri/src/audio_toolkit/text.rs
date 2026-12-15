@@ -124,6 +124,143 @@ fn supports_soundex(key: &str) -> bool {
     !key.is_empty() && key.chars().all(|c| c.is_ascii_alphabetic())
 }
 
+/// The words a language is held together with. The speech model writes
+/// them reliably, so they are never the evidence that a run of words is a
+/// term misheard: see [`small_words_make_the_match`].
+const SMALL_WORDS: &[&str] = &[
+    // Spanish
+    "a", "al", "con", "de", "del", "e", "el", "en", "es", "la", "las", "le", "les", "lo", "los",
+    "me", "mi", "mis", "ni", "no", "nos", "o", "os", "para", "pero", "por", "que", "se", "si",
+    "sin", "su", "sus", "te", "tu", "tus", "u", "un", "una", "y", "ya", "yo", // English
+    "an", "and", "are", "as", "at", "be", "but", "by", "for", "he", "her", "his", "i", "if", "in",
+    "is", "it", "its", "my", "not", "of", "on", "or", "our", "she", "so", "the", "their", "they",
+    "to", "us", "was", "we", "you", "your",
+];
+
+fn is_small_word(word: &str) -> bool {
+    let word = build_match_key(word);
+    SMALL_WORDS.contains(&word.as_str())
+}
+
+type WordCheck = Box<dyn Fn(&str) -> bool + Send + Sync>;
+
+/// Says whether a word is an ordinary one of the user's languages; see
+/// [`set_ordinary_word_check`].
+static ORDINARY_WORD: std::sync::OnceLock<WordCheck> = std::sync::OnceLock::new();
+
+#[cfg(test)]
+thread_local! {
+    /// A test's own word list, in place of [`ORDINARY_WORD`].
+    static ORDINARY_WORDS_HERE: std::cell::RefCell<Option<&'static [&'static str]>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// Gives the matching a way to ask whether a word is an ordinary one (the
+/// app asks the system's spell checker). Without it no word is, and every
+/// near miss of a term counts as before. The first call wins.
+pub fn set_ordinary_word_check(check: impl Fn(&str) -> bool + Send + Sync + 'static) {
+    let _ = ORDINARY_WORD.set(Box::new(check));
+}
+
+fn is_ordinary_word(word: &str) -> bool {
+    #[cfg(test)]
+    if let Some(words) = ORDINARY_WORDS_HERE.with(|here| *here.borrow()) {
+        return words.contains(&word);
+    }
+    ORDINARY_WORD.get().is_some_and(|check| check(word))
+}
+
+/// Whether `heard` and `term` are two ordinary words: "recargo" beside a
+/// dictionary's "encargo". A user adds a plain word so that the speech model
+/// hears it; another plain word a letter or two away was said as it was
+/// written far more often than not, and with nothing in the sentence to tell
+/// them apart the cleanup model wrote the term over it every time. A term
+/// with a capital, a digit or a sign is a name, and still corrects.
+fn two_ordinary_words(heard: &str, term: &str) -> bool {
+    let plain = |word: &str| !word.is_empty() && word.chars().all(char::is_lowercase);
+    if !plain(term) {
+        return false;
+    }
+    let heard: String = ComposingNormalizerBorrowed::new_nfc()
+        .normalize(heard)
+        .chars()
+        .filter(|c| c.is_alphanumeric())
+        .flat_map(char::to_lowercase)
+        .collect();
+    plain(&heard) && heard != term && is_ordinary_word(term) && is_ordinary_word(&heard)
+}
+
+/// Whether the words of a run (`words`, matched to the custom word `term`
+/// whose keys are `term_keys`) are no mishearing of it after all.
+///
+/// The small words of a run are not evidence: "no me" is a letter from
+/// "nomi" and "tipo de" two from "T3 Code", and nobody said either term (on
+/// real dictations those two sent one in seven to the cleanup model). What
+/// is left of the run without them must still be near the term, as "signet"
+/// is in "signet as" for "SignedAs", and must not be a plain word beside a
+/// plain term (see [`two_ordinary_words`]) or an ordinary word several
+/// letters away ([`an_ordinary_word_apart`]). The term's own letters with
+/// other spaces ("signed as") always count.
+fn said_as_written<'a>(
+    words: &[&str],
+    term: &str,
+    term_keys: impl Iterator<Item = &'a str>,
+) -> bool {
+    let keys: Vec<&str> = term_keys.collect();
+    let joined = build_ngram(words);
+    if keys.contains(&joined.as_str()) {
+        return false;
+    }
+    let content: Vec<&str> = if words.len() < 2 {
+        words.to_vec()
+    } else {
+        words
+            .iter()
+            .copied()
+            .filter(|word| !is_small_word(word))
+            .collect()
+    };
+    match content.as_slice() {
+        [] => return true,
+        [heard] if two_ordinary_words(heard, term) || an_ordinary_word_apart(heard, &keys) => {
+            return true
+        }
+        _ => {}
+    }
+    if content.len() == words.len() {
+        return false;
+    }
+    let rest = build_ngram(&content);
+    let rest_len = rest.chars().count();
+    !keys.iter().any(|key| {
+        let longest = rest_len.max(key.chars().count());
+        levenshtein(&rest, key) * 100 <= longest * MISHEARD_LETTERS_PERCENT
+    })
+}
+
+/// How many letters in each hundred an ordinary word may differ from a
+/// term's and still be that term misheard: "marca" for "Marta" is 20.
+/// "pistachos" is 44 from "Posthog" and "posts" 43, and both were said.
+const ORDINARY_WORD_LETTERS_PERCENT: usize = 30;
+
+/// Whether `heard`, one word written in lower case, is an ordinary word too
+/// far from every key of the term to be it misheard. The speech model
+/// writes the words of the language well: one of them several letters from
+/// a name was said, and sending its sentence to the cleanup model only
+/// risks the rest of it.
+fn an_ordinary_word_apart(heard: &str, keys: &[&str]) -> bool {
+    let word = heard.trim_matches(|c: char| !c.is_alphanumeric());
+    if word.is_empty() || !word.chars().all(char::is_lowercase) {
+        return false;
+    }
+    let run = build_ngram(&[word]);
+    let run_len = run.chars().count();
+    keys.iter().all(|key| {
+        let longest = run_len.max(key.chars().count());
+        levenshtein(&run, key) * 100 > longest * ORDINARY_WORD_LETTERS_PERCENT
+    }) && is_ordinary_word(word)
+}
+
 /// The index and score of the closest dictionary entry below `threshold`.
 fn find_best_match(
     candidate: &str,
@@ -256,6 +393,26 @@ pub fn custom_words_in(
             if let Some((index, closer)) =
                 find_best_match(&ngram, &fuzzy_keys, score, Matching::Hint)
             {
+                // A long name offered for its sound ("shiv on" for
+                // "Siobhan") is a suggestion the model may ignore: only a
+                // short term, or a run near it in letters, is held to the
+                // small words.
+                let keys = || {
+                    fuzzy_keys
+                        .iter()
+                        .filter(|key| key.word_index == index)
+                        .map(|key| key.key.as_str())
+                };
+                let by_sound_alone = keys().all(|key| {
+                    let longest = ngram.chars().count().max(key.chars().count());
+                    key.chars().count() >= 6
+                        && levenshtein(&ngram, key) * 100 > longest * MISHEARD_LETTERS_PERCENT
+                });
+                if !by_sound_alone
+                    && said_as_written(&words[start..start + n], &custom_words[index], keys())
+                {
+                    continue;
+                }
                 best = Some(index);
                 score = closer;
             }
@@ -291,9 +448,12 @@ pub fn may_be_written_otherwise(text: &str, term: &str) -> bool {
     let words: Vec<&str> = text.split_whitespace().collect();
     (0..words.len()).any(|start| {
         (1..=3.min(words.len() - start)).any(|n| {
-            let run = build_ngram(&words[start..start + n]);
+            let heard = &words[start..start + n];
+            let run = build_ngram(heard);
             let longest = run.chars().count().max(key_len);
-            !run.is_empty() && levenshtein(&run, &key) * 100 <= longest * MISHEARD_LETTERS_PERCENT
+            !run.is_empty()
+                && levenshtein(&run, &key) * 100 <= longest * MISHEARD_LETTERS_PERCENT
+                && !said_as_written(heard, term, std::iter::once(key.as_str()))
         })
     })
 }
@@ -377,6 +537,13 @@ fn correct_custom_words(
                 find_best_match(&ngram, &custom_word_match_keys, threshold, matching)
             {
                 let replacement = &custom_words[index];
+                let keys = custom_word_match_keys
+                    .iter()
+                    .filter(|key| key.word_index == index)
+                    .map(|key| key.key.as_str());
+                if said_as_written(ngram_words, replacement, keys) {
+                    continue;
+                }
                 // "a Posthog" is one letter from "Posthog", and so is
                 // "signed up a" from "SignedUp": the words around a run
                 // that is already as near are not part of the term.
@@ -714,6 +881,102 @@ mod tests {
 
     fn terms(words: &[&str]) -> Vec<String> {
         words.iter().map(|word| word.to_string()).collect()
+    }
+
+    /// Runs `check` with a spell checker that knows only `ordinary`.
+    fn knowing<T>(ordinary: &'static [&'static str], check: impl FnOnce() -> T) -> T {
+        ORDINARY_WORDS_HERE.with(|here| *here.borrow_mut() = Some(ordinary));
+        let result = check();
+        ORDINARY_WORDS_HERE.with(|here| *here.borrow_mut() = None);
+        result
+    }
+
+    #[test]
+    fn small_words_are_not_a_term_misheard() {
+        // From real dictations with "nomi" and "T3 Code" in the dictionary.
+        let dictionary = terms(&["nomi", "T3 Code", "SignedAs", "Posthog"]);
+        for said in [
+            "Eso no me convence mucho.",
+            "Ni mi hermano ni yo vamos.",
+            "Es un tipo de letra nuevo.",
+            "No, mira, lo dejamos así.",
+        ] {
+            for term in &dictionary {
+                assert!(!may_be_written_otherwise(said, term), "{term} in {said}");
+            }
+            assert!(
+                custom_words_in(said, &dictionary, 0.4, 20).is_empty(),
+                "{said}"
+            );
+            assert_eq!(apply_custom_words(said, &dictionary, 0.4), said);
+            assert_eq!(apply_custom_words_near_misses(said, &dictionary, 0.4), said);
+        }
+        // The term's own letters with other spaces, and a run whose other
+        // word is the one misheard, still count.
+        assert!(may_be_written_otherwise(
+            "Lo abro en signed as ahora.",
+            "SignedAs"
+        ));
+        assert!(may_be_written_otherwise(
+            "Lo abro en signet as ahora.",
+            "SignedAs"
+        ));
+        assert!(may_be_written_otherwise("Míralo en post hoc.", "Posthog"));
+        assert!(may_be_written_otherwise("Hablo con nami luego.", "nomi"));
+        assert_eq!(
+            custom_words_in("Lo abro en te tres code ahora.", &dictionary, 0.4, 20),
+            terms(&["T3 Code"])
+        );
+    }
+
+    #[test]
+    fn an_ordinary_word_is_not_another_ordinary_word_misheard() {
+        let dictionary = terms(&["encargo", "cuenta", "Marta", "Posthog"]);
+        knowing(
+            &["encargo", "recargo", "cuenta", "cuento", "marca", "marta"],
+            || {
+                for said in ["El recargo es para Julia.", "Te cuento lo del recargo."] {
+                    assert!(!may_be_written_otherwise(said, "encargo"), "{said}");
+                    assert!(!may_be_written_otherwise(said, "cuenta"), "{said}");
+                    assert_eq!(apply_custom_words_near_misses(said, &dictionary, 0.3), said);
+                    assert_eq!(apply_custom_words(said, &dictionary, 0.3), said);
+                    assert!(custom_words_in(said, &dictionary, 0.4, 20).is_empty());
+                }
+                // A word the checker does not know may be the term misheard, and
+                // a name still corrects an ordinary word.
+                assert!(may_be_written_otherwise(
+                    "El encarjo es para Julia.",
+                    "encargo"
+                ));
+                assert!(may_be_written_otherwise("Quedo con marca luego.", "Marta"));
+            },
+        );
+        // With nothing to ask, as before.
+        assert!(may_be_written_otherwise(
+            "El recargo es para Julia.",
+            "encargo"
+        ));
+    }
+
+    #[test]
+    fn an_ordinary_word_several_letters_from_a_name_was_said() {
+        knowing(&["pistachos", "posts", "marca", "ella"], || {
+            for (said, term) in [
+                ("Compra pistachos y algo de fruta.", "Posthog"),
+                ("He visto los posts de ayer.", "Posthog"),
+                ("Se lo digo a ella luego.", "Elena"),
+            ] {
+                assert!(!may_be_written_otherwise(said, term), "{said}");
+            }
+            // Near enough, capitalised like a name, or no word at all.
+            assert!(may_be_written_otherwise("Quedo con marca luego.", "Marta"));
+            assert!(may_be_written_otherwise("Míralo en Pistachos.", "Posthog"));
+            assert!(may_be_written_otherwise("Míralo en postog.", "Posthog"));
+        });
+        assert!(may_be_written_otherwise(
+            "Compra pistachos y algo de fruta.",
+            "Posthog"
+        ));
     }
 
     #[test]

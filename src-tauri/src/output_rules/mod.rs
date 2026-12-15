@@ -16,7 +16,7 @@
 //!    here to avoid asking the model for it.
 //! 2. [`cleaned`], on each reply of the cleanup model that was kept: the
 //!    conventions the model does not hold to on its own, the same however
-//!    the dictation was cut ([`numbers`], [`fillers`], [`lists`], list
+//!    the dictation was cut ([`numbers`], [`fillers`], [`pauses`], [`lists`], list
 //!    items in [`punctuation`]). A transcript pasted without the cleanup keeps what
 //!    was said.
 //! 3. [`rewrite`], after the cleanup: leaked tags are stripped and a looping
@@ -36,6 +36,7 @@ pub mod join;
 mod learned;
 pub mod lists;
 pub mod numbers;
+pub(crate) mod pauses;
 pub mod punctuation;
 pub mod spoken_punctuation;
 pub mod tone;
@@ -206,11 +207,13 @@ pub fn dictated(transcript: &str, press_enter: bool, rules: &Rules) -> Dictated 
 
 /// A reply of the cleanup model, once the guard kept it, with the rules the
 /// model was asked to follow and does not reliably: clock times and
-/// percentages in figures, no filler opening a sentence, a list spoken a
+/// percentages in figures, no filler opening a sentence, no ellipsis where
+/// the speaker only paused ([`pauses`]), a list spoken a
 /// sentence per item numbered, list items without a final stop. `language` is the dictation's code, when known.
 pub fn cleaned(reply: &str, language: Option<&str>) -> String {
     let text = numbers::in_figures(reply, language);
     let text = fillers::strip_hesitations(&text, language);
+    let text = pauses::close(&text);
     let text = fillers::strip_openers(&text, language);
     let text = lists::sentences_to_lists(&text);
     punctuation::close_question(punctuation::list_items_without_period(&text))

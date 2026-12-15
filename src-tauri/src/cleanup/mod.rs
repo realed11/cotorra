@@ -170,6 +170,12 @@ fn prepare<'a>(
             said = Cow::Owned(crate::output_rules::numbers::in_figures(&said, language));
         }
     }
+    // A pause the speech model wrote as an ellipsis and a capital would
+    // otherwise be where the dictation is cut ("pues... Vamos con eso").
+    let closed = crate::output_rules::pauses::close(&said);
+    if closed != *said {
+        said = Cow::Owned(closed);
+    }
     match names::restore(&said, settings, screen, language) {
         Cow::Owned(spelled) => Cow::Owned(spelled),
         Cow::Borrowed(_) => said,

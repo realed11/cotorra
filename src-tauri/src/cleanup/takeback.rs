@@ -5,7 +5,9 @@
 //! second one, and the first goes. That has one right answer, so it is code:
 //! the model kept both in three of four ways to write that sentence. Short
 //! corrections need stronger evidence: two values of the same kind around
-//! an explicit correction ("el martes, digo, el miércoles").
+//! an explicit correction ("el martes, digo, el miércoles"), or a phrase
+//! that opens as the one before it did and is closed by a mark ("otra
+//! cuenta, perdón, otra carpeta, que…"; see [`reworded`]).
 
 use std::borrow::Cow;
 
@@ -476,9 +478,152 @@ fn without_at(text: &str, words: &[Word], at: usize) -> Option<String> {
                 return Some(changed);
             }
         }
-        return quantity(text, words, at, again).map(|from| splice(text, words, at, from, again));
+        if let Some(from) = quantity(text, words, at, again) {
+            return Some(splice(text, words, at, from, again));
+        }
+        if comma && !matches!(words[marker].folded.as_str(), "actually" | "scratch" | "no") {
+            let sure = !apology(&words[marker].folded);
+            return reworded(text, words, at, again, sure)
+                .map(|from| splice(text, words, at, from, again));
+        }
     }
     None
+}
+
+/// The most words of a phrase said again with another ending.
+const MAX_REWORDED: usize = 4;
+
+/// What follows "perdón," when the speaker asks for time and corrects
+/// nothing: "un libro, perdón, un momento, que me llaman".
+const ASKS_FOR_TIME: &[&str] = &[
+    "momento",
+    "momentito",
+    "segundo",
+    "segundito",
+    "minuto",
+    "moment",
+    "second",
+    "sec",
+    "minute",
+];
+
+/// A short phrase said again with another ending, between commas: "hay otra
+/// cuenta, perdón, otra carpeta, que…", "en la landing page, o sea, mejor
+/// dicho, en la web." Where the phrase taken back starts, when it is one.
+///
+/// The model kept both phrases in the two real dictations that had one. The
+/// evidence asked for is all in the text: an explicit take-back between
+/// commas, the phrase after it opening with the words the phrase before it
+/// opened with, one or two words changed at its end, and punctuation closing
+/// it. "Es para Julia, perdón, para Laura ya he hecho otra cosa" runs on
+/// after the name into a second fact and is left alone, and so is a phrase
+/// whose changed words are a name ("en Slack, perdón, en Teams").
+///
+/// The phrase need not be closed when two words open both and the take-back
+/// can be nothing else (`sure`: "mejor dicho", "digo", never an apology,
+/// which may bring a second fact): "en la landing page, mejor dicho, en la
+/// web del producto y creo que…".
+fn reworded(text: &str, words: &[Word], at: usize, again: usize, sure: bool) -> Option<usize> {
+    let spaced = |run: std::ops::Range<usize>| {
+        run.clone()
+            .skip(1)
+            .all(|i| text[words[i - 1].end..words[i].start] == *" ")
+    };
+    // "a Marta también" and "otra carpeta no" add or deny; neither
+    // replaces. Nor does "un momento", which asks for time.
+    let other = |w: &Word| {
+        contrasts(&w.folded)
+            || matches!(w.folded.as_str(), "tambien" | "too" | "also" | "ya")
+            || ASKS_FOR_TIME.contains(&w.folded.as_str())
+    };
+    // A name is somebody: which of two people is meant takes the stricter
+    // evidence of [`recipient`], or the model.
+    let named = |w: &Word| text[w.start..w.end].starts_with(char::is_uppercase);
+    // "en la landing page, o sea, mejor dicho, en la web": the filler
+    // before the take-back is part of it.
+    let said = |i: usize, word: &str| words[i].folded == word;
+    let end = if at >= 3
+        && said(at - 2, "o")
+        && said(at - 1, "sea")
+        && is_comma(&text[words[at - 3].end..words[at - 2].start])
+    {
+        at - 2
+    } else {
+        at
+    };
+    let shared_with = |first: &[Word], second: &[Word]| {
+        first
+            .iter()
+            .zip(second)
+            .take_while(|(a, b)| a.folded == b.folded)
+            .count()
+    };
+
+    // The phrase said again ends at the first mark after it.
+    let closed = || {
+        let size = (again..words.len()).take(MAX_REWORDED + 1).position(|i| {
+            words.get(i + 1).is_none_or(|next| {
+                let gap = &text[words[i].end..next.start];
+                is_comma(gap) || ends_sentence(gap) || gap.contains([';', ':'])
+            })
+        })? + 1;
+        if !(2..=MAX_REWORDED).contains(&size) || !spaced(again..again + size) {
+            return None;
+        }
+        let second = &words[again..again + size];
+        let after = words.get(again + size).map_or("", |w| w.folded.as_str());
+        if second.iter().any(other) || contrasts(after) {
+            return None;
+        }
+        (2..=MAX_REWORDED.min(end)).find_map(|len| {
+            let first = &words[end - len..end];
+            let shared = shared_with(first, second);
+            if first[shared..].iter().chain(&second[shared..]).any(named) {
+                return None;
+            }
+            // What changed, without the words both phrases end on ("the
+            // old build" and "the new build" differ in one). Two words for
+            // two behind a lone preposition is an aside, not the phrase
+            // again ("con el equipo, perdón, con mucho retraso"). The whole
+            // phrase again with more to it ("una cosa, digo, una cosa
+            // importante") loses nothing either.
+            let ending = first[shared..]
+                .iter()
+                .rev()
+                .zip(second[shared..].iter().rev())
+                .take_while(|(a, b)| a.folded == b.folded)
+                .count();
+            let (old, new) = (len - shared - ending, size - shared - ending);
+            (shared >= 1
+                && shared < size
+                && old <= 2
+                && new <= 2
+                && (old + new <= 3 || shared >= 2)
+                && spaced(end - len..end))
+            .then_some(end - len)
+        })
+    };
+    let open = || {
+        let size = (again..words.len())
+            .take(MAX_REWORDED)
+            .take_while(|&i| i == again || text[words[i - 1].end..words[i].start] == *" ")
+            .count();
+        let second = &words[again..again + size];
+        if !sure || second.iter().any(other) {
+            return None;
+        }
+        (2..=MAX_REWORDED.min(end)).find_map(|len| {
+            let first = &words[end - len..end];
+            let shared = shared_with(first, second);
+            (shared >= 2
+                && shared < size
+                && len - shared <= 2
+                && !first[shared..].iter().chain(second.get(shared)).any(named)
+                && spaced(end - len..end))
+            .then_some(end - len)
+        })
+    };
+    closed().or_else(open)
 }
 
 /// `text` without its first clause said again, when it has one.
@@ -528,18 +673,83 @@ fn restated(text: &str, words: &[Word], taken_back: usize, again: usize) -> Opti
         if len == 3 && first[0].folded == "a" && matches!(first[1].folded.as_str(), "la" | "las") {
             return false;
         }
-        let differ = first
+        let differs = |(a, b): &(&Word, &Word)| a.folded != b.folded;
+        let differ = first.iter().zip(second).filter(differs).count();
+        // "con ese equipo, perdón, con ese no he podido hablar": the word
+        // that changed denies, and what follows is a second fact.
+        let denies = first
             .iter()
             .zip(second)
-            .filter(|(a, b)| a.folded != b.folded)
-            .count();
-        differ <= may_differ(len) && one_sentence(first) && one_sentence(second)
+            .filter(differs)
+            .any(|(_, b)| contrasts(&b.folded));
+        differ <= may_differ(len) && !denies && one_sentence(first) && one_sentence(second)
     })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_short_phrase_said_again_with_another_ending_replaces_the_first() {
+        for (said, meant) in [
+            (
+                "Creo que hay otra cuenta, perdón, otra carpeta, que no hemos mirado.",
+                "Creo que hay otra carpeta, que no hemos mirado.",
+            ),
+            (
+                "Lo he visto en la landing page, o sea, mejor dicho, en la web.",
+                "Lo he visto en la web.",
+            ),
+            (
+                "Hay margen en la landing page, o sea, mejor dicho, en la web del producto y creo que conviene.",
+                "Hay margen en la web del producto y creo que conviene.",
+            ),
+            (
+                "Vamos a la playa, mejor dicho, a la montaña este verano.",
+                "Vamos a la montaña este verano.",
+            ),
+            (
+                "Súbelo a la rama principal, digo, a la rama de pruebas.",
+                "Súbelo a la rama de pruebas.",
+            ),
+            ("Es para mañana, digo, para hoy.", "Es para hoy."),
+            (
+                "Te cuento una cosa, digo, una cosa importante.",
+                "Te cuento una cosa importante.",
+            ),
+            (
+                "We shipped the old build, sorry, the new build, on Friday.",
+                "We shipped the new build, on Friday.",
+            ),
+            (
+                "Put it in the first folder, I mean, in the second folder.",
+                "Put it in the second folder.",
+            ),
+        ] {
+            assert_eq!(without_restated(said), meant);
+        }
+    }
+
+    #[test]
+    fn a_phrase_that_runs_on_after_an_apology_is_not_a_rewording() {
+        for said in [
+            "Es para Julia, perdón, para Laura ya he hecho otra cosa.",
+            "Compré un libro, perdón, un momento, que me llaman.",
+            "Te lo mando hoy, perdón, hoy no, mañana.",
+            "Quiero otra cuenta, perdón, otra carpeta no, la misma.",
+            "Tengo una reunión, perdón, se me olvidaba, una comida.",
+            "He hablado con el equipo, perdón, con mucho retraso, y ya está.",
+            "Mira la otra cuenta. Perdón, otra carpeta, quería decir.",
+            "Lo vi en Slack, perdón, en Teams, esta mañana.",
+            "He hablado con ese equipo, perdón, con ese no he podido hablar todavía.",
+            "Voy a casa, mejor dicho, a ver qué me encuentro allí.",
+            "Hablo con el equipo, perdón, odio el retraso.",
+            "Se lo pasé al jefe, perdón, al cliente también.",
+        ] {
+            assert_eq!(without_restated(said), said);
+        }
+    }
 
     #[test]
     fn a_retracted_weekday_or_month_keeps_the_last_value_and_the_rest() {
@@ -637,7 +847,6 @@ mod tests {
             "Escribí a Ana. Perdón, a María le escribí ayer.",
             "Envía la factura a Laura, perdón, a Marta no le toca.",
             "Entrega a Laura, perdón, de parte de Clara.",
-            "Es para mañana, digo, para hoy.",
             "Escribe a Jose@example.com, perdón, a Marta.",
             "Envía la carta a Ana, perdón, a María José.",
             "Envía la carta a Ana, perdón, a María-José.",
