@@ -577,5 +577,14 @@
     "expected": "abre PostHog",
     "must_contain": ["abre PostHog"],
     "must_not_contain": ["posthog"]
+  },
+  {
+    "id": "es-no-phonetic-collision",
+    "lang": "es",
+    "vocabulary": ["SignedAs", "SignedUp"],
+    "text": "La segunda revisión es el siguiente paso.",
+    "expected": "La segunda revisión es el siguiente paso.",
+    "must_contain": ["La segunda revisión es el siguiente paso."],
+    "must_not_contain": ["SignedAs", "SignedUp"]
   }
 ]

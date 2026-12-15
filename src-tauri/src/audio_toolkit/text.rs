@@ -10,16 +10,14 @@ use strsim::levenshtein;
 fn build_ngram(words: &[&str]) -> String {
     words
         .iter()
-        .map(|w| build_match_key(w))
-        .collect::<Vec<_>>()
-        .concat()
+        .flat_map(|w| w.chars())
+        .filter(|c| c.is_alphanumeric())
+        .flat_map(char::to_lowercase)
+        .collect()
 }
 
 fn build_match_key(word: &str) -> String {
-    word.chars()
-        .filter(|c| c.is_alphanumeric())
-        .flat_map(|c| c.to_lowercase())
-        .collect()
+    build_ngram(&[word])
 }
 
 /// How a run of words is matched to a custom word.
@@ -27,6 +25,8 @@ fn build_match_key(word: &str) -> String {
 enum Matching {
     /// Close in writing or in sound.
     Fuzzy,
+    /// A suggestion for cleanup, never a direct replacement.
+    Hint,
     /// A few letters away in writing and not the term's own letters. For
     /// the text of a speech model that was told the terms: what it still
     /// wrote a letter off ("post hoc" for "Posthog") is the term, and what
@@ -37,6 +37,34 @@ enum Matching {
 struct CustomWordMatchKey {
     word_index: usize,
     key: String,
+    len: usize,
+    letters: u64,
+}
+
+impl CustomWordMatchKey {
+    fn new(word_index: usize, key: String) -> Self {
+        Self {
+            word_index,
+            len: key.chars().count(),
+            letters: letter_set(&key),
+            key,
+        }
+    }
+}
+
+/// Each edit can add at most one missing letter and remove at most one
+/// extra one. Two letters sharing a bit only makes this lower bound looser.
+fn letter_set(key: &str) -> u64 {
+    key.chars().fold(0, |set, c| set | (1 << (c as u32 % 64)))
+}
+
+/// Soundex keeps the initial and at most three consonant codes. Only
+/// trust a more distant hint if they all fit and the last consonant
+/// itself agrees ("shiv on" / "Siobhan", "tory" / "Tauri").
+fn short_hint_ending(key: &str) -> Option<u8> {
+    let mut tail = key.bytes().skip(1).filter(|c| !b"aeiouyhw".contains(c));
+    let last = tail.next_back()?;
+    (tail.count() < 3).then_some(last)
 }
 
 fn build_custom_word_match_keys(
@@ -52,19 +80,13 @@ fn build_custom_word_match_keys(
     // scripts. Unicode custom words remain available to models that accept
     // them as native decode prompts; they are simply skipped by this fallback.
     if is_supported_key(&primary_key, matching) {
-        keys.push(CustomWordMatchKey {
-            word_index,
-            key: primary_key.clone(),
-        });
+        keys.push(CustomWordMatchKey::new(word_index, primary_key.clone()));
     }
 
     if word.contains('&') {
         let expanded_key = build_match_key(&word.replace('&', " and "));
         if is_supported_key(&expanded_key, matching) && expanded_key != primary_key {
-            keys.push(CustomWordMatchKey {
-                word_index,
-                key: expanded_key,
-            });
+            keys.push(CustomWordMatchKey::new(word_index, expanded_key));
         }
     }
 
@@ -81,7 +103,7 @@ fn is_supported_fuzzy_key(key: &str) -> bool {
 /// off is another word.
 fn is_supported_key(key: &str, matching: Matching) -> bool {
     match matching {
-        Matching::Fuzzy => is_supported_fuzzy_key(key),
+        Matching::Fuzzy | Matching::Hint => is_supported_fuzzy_key(key),
         Matching::NearMiss => {
             !key.is_empty()
                 && key
@@ -95,27 +117,15 @@ fn supports_soundex(key: &str) -> bool {
     !key.is_empty() && key.chars().all(|c| c.is_ascii_alphabetic())
 }
 
-/// Finds the best matching custom word for a candidate string
-///
-/// Uses Levenshtein distance and Soundex phonetic matching to find
-/// the best match above the given threshold.
-///
-/// # Arguments
-/// * `candidate` - The cleaned/lowercased candidate string to match
-/// * `custom_words` - Original custom words (for returning the replacement)
-/// * `custom_word_match_keys` - Normalized custom-word keys for comparison
-/// * `threshold` - Maximum similarity score to accept
-///
-/// # Returns
-/// The best matching custom word and its score, if any match was found
-fn find_best_match<'a>(
+/// The index and score of the closest dictionary entry below `threshold`.
+fn find_best_match(
     candidate: &str,
-    custom_words: &'a [String],
     custom_word_match_keys: &[CustomWordMatchKey],
     threshold: f64,
     matching: Matching,
-) -> Option<(&'a String, f64)> {
-    if !is_supported_key(candidate, matching) || candidate.chars().count() > 50 {
+) -> Option<(usize, f64)> {
+    let candidate_len = candidate.chars().count();
+    if !is_supported_key(candidate, matching) || candidate_len > 50 {
         return None;
     }
     // A term's own letters are not a near miss of it, nor of another term
@@ -129,36 +139,42 @@ fn find_best_match<'a>(
         return None;
     }
 
-    let mut best_match: Option<&String> = None;
+    let mut best_match = None;
     let mut best_score = f64::MAX;
 
-    for custom_word_key in custom_word_match_keys {
-        // Skip if lengths are too different (optimization + prevents over-matching)
-        // Use percentage-based check: max 25% length difference (prevents n-grams from
-        // matching significantly shorter custom words, e.g., "openaigpt" vs "openai")
-        let candidate_len = candidate.chars().count();
-        let custom_word_len = custom_word_key.key.chars().count();
-        let len_diff = candidate_len.abs_diff(custom_word_len) as f64;
-        let max_len = candidate_len.max(custom_word_len) as f64;
-        let max_allowed_diff = (max_len * 0.25).max(2.0); // At least 2 chars difference allowed
-        if len_diff > max_allowed_diff {
+    let letters = letter_set(candidate);
+    let phonetic = matching != Matching::NearMiss && supports_soundex(candidate);
+    for term in custom_word_match_keys {
+        let longest = candidate_len.max(term.len);
+        let len_diff = candidate_len.abs_diff(term.len);
+        if len_diff > (longest / 4).max(2) {
             continue;
         }
 
-        // Calculate Levenshtein distance (normalized by length)
-        let levenshtein_dist = levenshtein(candidate, &custom_word_key.key);
-        let levenshtein_score = if max_len > 0.0 {
-            levenshtein_dist as f64 / max_len
-        } else {
-            1.0
-        };
+        // Most dictionary entries are nowhere near this run. Don't build
+        // an edit-distance matrix for them, even on a large vocabulary.
+        let missing = (term.letters & !letters).count_ones();
+        let extra = (letters & !term.letters).count_ones();
+        let least = len_diff.max(missing.max(extra) as usize);
+        let can_sound_alike = phonetic
+            && candidate.as_bytes()[0] == term.key.as_bytes()[0]
+            && supports_soundex(&term.key);
+        if !can_sound_alike && least as f64 / longest as f64 >= threshold.min(best_score) {
+            continue;
+        }
 
-        // Soundex is an English/ASCII phonetic algorithm. Numeric terms can
-        // still use edit distance, but must not receive a phonetic boost.
-        let phonetic_match = matching == Matching::Fuzzy
-            && supports_soundex(candidate)
-            && supports_soundex(&custom_word_key.key)
-            && soundex(candidate, &custom_word_key.key);
+        let edits = levenshtein(candidate, &term.key);
+        let levenshtein_score = edits as f64 / longest as f64;
+        // Soundex alone hears "SignedAs" in "segunda". Require the same
+        // written resemblance as the cleanup check for any replacement.
+        // Only a hint to the model can rely on a short phonetic match.
+        let phonetic_match = can_sound_alike
+            && (edits * 100 <= longest * MISHEARD_LETTERS_PERCENT
+                || (matching == Matching::Hint
+                    && candidate_len.min(term.len) >= 4
+                    && short_hint_ending(candidate)
+                        .is_some_and(|last| short_hint_ending(&term.key) == Some(last))))
+            && soundex(candidate, &term.key);
 
         // Combine scores: favor phonetic matches, but also consider string similarity
         let combined_score = if phonetic_match {
@@ -169,7 +185,7 @@ fn find_best_match<'a>(
 
         // Accept if the score is good enough (configurable threshold)
         if combined_score < threshold && combined_score < best_score {
-            best_match = Some(&custom_words[custom_word_key.word_index]);
+            best_match = Some(term.word_index);
             best_score = combined_score;
         }
     }
@@ -179,8 +195,8 @@ fn find_best_match<'a>(
 
 /// The custom words `text` plausibly holds: said as they are, or misheard
 /// closely enough over one to three words ("supa base" for "Supabase"). The
-/// matching is [`apply_custom_words`]'s, so a looser `threshold` than the
-/// correction's finds the terms it was not sure enough to write itself.
+/// matching allows a looser `threshold` than [`apply_custom_words`], to find
+/// the terms it was not sure enough to write itself.
 /// Returned in the order they come up, at most `limit` of them.
 pub fn custom_words_in(
     text: &str,
@@ -194,7 +210,7 @@ pub fn custom_words_in(
     let fuzzy_keys: Vec<CustomWordMatchKey> = custom_words
         .iter()
         .enumerate()
-        .flat_map(|(index, word)| build_custom_word_match_keys(word, index, Matching::Fuzzy))
+        .flat_map(|(index, word)| build_custom_word_match_keys(word, index, Matching::Hint))
         .collect();
     // The fuzzy keys are ASCII only; a term in another script still matches
     // when it is said exactly.
@@ -202,28 +218,36 @@ pub fn custom_words_in(
 
     let words: Vec<&str> = text.split_whitespace().collect();
     let mut found: Vec<usize> = Vec::new();
-    'words: for start in 0..words.len() {
+    for start in 0..words.len() {
+        // Prefer the closest run at each position. "signet up" suggests
+        // "SignedUp" without also offering "SignedAs" for "signet". On an
+        // exact match, still look for a longer one ("git hub" after "git").
+        let mut best = None;
+        let mut score = threshold;
         for n in 1..=3.min(words.len() - start) {
             let ngram = build_ngram(&words[start..start + n]);
             if ngram.is_empty() {
                 continue;
             }
-            let exact = exact_keys.iter().position(|key| *key == ngram);
-            let index = exact.or_else(|| {
-                find_best_match(
-                    &ngram,
-                    custom_words,
-                    &fuzzy_keys,
-                    threshold,
-                    Matching::Fuzzy,
-                )
-                .and_then(|(matched, _)| custom_words.iter().position(|word| word == matched))
-            });
-            if let Some(index) = index.filter(|index| !found.contains(index)) {
-                found.push(index);
-                if found.len() == limit {
-                    break 'words;
-                }
+            if let Some(index) = exact_keys.iter().position(|key| *key == ngram) {
+                best = Some(index);
+                score = 0.0;
+                continue;
+            }
+            if score == 0.0 {
+                continue;
+            }
+            if let Some((index, closer)) =
+                find_best_match(&ngram, &fuzzy_keys, score, Matching::Hint)
+            {
+                best = Some(index);
+                score = closer;
+            }
+        }
+        if let Some(index) = best.filter(|index| !found.contains(index)) {
+            found.push(index);
+            if found.len() == limit {
+                break;
             }
         }
     }
@@ -241,8 +265,7 @@ const MISHEARD_LETTERS_PERCENT: usize = 45;
 
 /// Whether `text` may hold `term` written another way: a run of one to
 /// three of its words is the term but for a few letters, or for its case
-/// and spaces. Sound does not count here as it does in
-/// [`custom_words_in`], where Soundex hears "SignedUp" in "siguiente".
+/// and spaces. A phonetic hint alone never calls for cleanup.
 pub fn may_be_written_otherwise(text: &str, term: &str) -> bool {
     let key = build_match_key(term);
     let key_len = key.chars().count();
@@ -334,13 +357,10 @@ fn correct_custom_words(
             }
             let ngram = build_ngram(ngram_words);
 
-            if let Some((replacement, score)) = find_best_match(
-                &ngram,
-                custom_words,
-                &custom_word_match_keys,
-                threshold,
-                matching,
-            ) {
+            if let Some((index, score)) =
+                find_best_match(&ngram, &custom_word_match_keys, threshold, matching)
+            {
+                let replacement = &custom_words[index];
                 // "a Posthog" is one letter from "Posthog", and so is
                 // "signed up a" from "SignedUp": the words around a run
                 // that is already as near are not part of the term.
@@ -698,6 +718,53 @@ mod tests {
                 20,
             ),
             terms(&["Tauri", "Parakeet", "llama.cpp"])
+        );
+    }
+
+    #[test]
+    fn a_phonetic_collision_neither_rewrites_a_word_nor_hints_it_to_cleanup() {
+        let dictionary = terms(&["SignedAs", "SignedUp"]);
+        for text in [
+            "La segunda revisión.",
+            "Vamos al siguiente paso.",
+            "Segunda",
+            "Siguiente",
+        ] {
+            assert_eq!(apply_custom_words(text, &dictionary, 0.18), text);
+            assert!(
+                custom_words_in(text, &dictionary, 0.4, 20).is_empty(),
+                "{text}"
+            );
+        }
+        assert_eq!(
+            apply_custom_words("revisa signetup", &dictionary, 0.18),
+            "revisa SignedUp"
+        );
+        assert_eq!(
+            custom_words_in("revisa signet up", &dictionary, 0.4, 20),
+            ["SignedUp"]
+        );
+    }
+
+    #[test]
+    fn a_distant_name_can_be_suggested_without_replacing_the_words() {
+        let names = terms(&["Siobhan", "Dublin"]);
+        let text = "I told shiv on about it.";
+        assert_eq!(custom_words_in(text, &names, 0.25, 20), ["Siobhan"]);
+        assert_eq!(apply_custom_words(text, &names, 0.18), text);
+        assert!(!may_be_written_otherwise(text, "Siobhan"));
+    }
+
+    #[test]
+    fn a_shorter_prefix_does_not_hide_an_exact_split_name() {
+        let dictionary = terms(&["Git", "GitHub", "GitHub Desktop"]);
+        assert_eq!(
+            custom_words_in("Abre git hub desktop.", &dictionary, 0.4, 1),
+            ["GitHub Desktop"]
+        );
+        assert_eq!(
+            custom_words_in("Usamos git y git hub.", &dictionary, 0.4, 20),
+            ["Git", "GitHub"]
         );
     }
 
