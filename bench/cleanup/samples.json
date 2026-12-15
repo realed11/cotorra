@@ -851,6 +851,34 @@
     "must_contain": ["a Laura, no a Marta."]
   },
   {
+    "id": "es-two-recipients",
+    "lang": "es",
+    "text": "Es para Julia, perdón, para Laura ya he hecho otra cosa.",
+    "expected": "Es para Julia, perdón, para Laura ya he hecho otra cosa.",
+    "must_contain": ["Es para Julia", "para Laura ya he hecho otra cosa"]
+  },
+  {
+    "id": "es-two-invoices",
+    "lang": "es",
+    "text": "He enviado la factura a Laura. Perdón, a Marta se la envío mañana.",
+    "expected": "He enviado la factura a Laura. Perdón, a Marta se la envío mañana.",
+    "must_contain": ["la factura a Laura", "a Marta se la envío mañana"]
+  },
+  {
+    "id": "es-called-and-written",
+    "lang": "es",
+    "text": "Quería llamar a Irene. Perdón, a Pilar ya le he escrito.",
+    "expected": "Quería llamar a Irene. Perdón, a Pilar ya le he escrito.",
+    "must_contain": ["llamar a Irene", "a Pilar ya le he escrito"]
+  },
+  {
+    "id": "en-two-recipients",
+    "lang": "en",
+    "text": "I sent the form to Mark. Sorry, to Alice I sent a different document.",
+    "expected": "I sent the form to Mark. Sorry, to Alice I sent a different document.",
+    "must_contain": ["the form to Mark", "to Alice I sent a different document"]
+  },
+  {
     "id": "es-new-line-and-clock",
     "lang": "es",
     "text": "Hola Marta. Nueva línea. Te escribo para confirmar la reunión de mañana a las diez.",

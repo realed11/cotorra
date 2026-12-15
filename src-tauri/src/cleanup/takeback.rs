@@ -220,22 +220,76 @@ fn paired_digo(text: &str, words: &[Word], at: usize) -> bool {
         })
 }
 
-/// A model can turn "El lunes, no, el martes tampoco" into just "El
-/// martes tampoco". The same sentence check that stops us from merging
-/// two facts also stops this marker alone from calling the model.
-pub(super) fn separate_facts(text: &str, words: &[Word], at: usize, again: usize) -> bool {
-    if paired_digo(text, words, at) {
-        return true;
-    }
+fn apology(word: &str) -> bool {
+    matches!(word, "perdon" | "perdona" | "disculpa" | "sorry")
+}
+
+/// Two facts, not a retraction. Keep their positions so the guard can
+/// check both if another sign, such as a hesitation, still needs a model.
+fn independent_values(
+    text: &str,
+    words: &[Word],
+    at: usize,
+    again: usize,
+) -> Option<(usize, usize)> {
+    let marker = words[at].folded.as_str();
     if let Some((first, new)) = value_pair(text, words, at, again) {
         // Explicit retractions followed by an unfamiliar qualifier
         // ("digo, el viernes temprano") are still the model's call.
         let contrast = words.get(new + 1).is_some_and(|w| contrasts(&w.folded));
-        let apology = matches!(
-            words[at].folded.as_str(),
-            "perdon" | "perdona" | "disculpa" | "sorry" | "actually" | "i"
-        );
-        return (contrast || apology) && !fits_sentence(text, words, first, new);
+        let aside = apology(marker) || matches!(marker, "actually" | "i");
+        return ((contrast || aside) && !fits_sentence(text, words, first, new))
+            .then_some((at - 1, new));
+    }
+    // "Es para Julia, perdón, para Laura ya he hecho otra cosa." An
+    // apology followed by a second action is not a change of recipient.
+    if !apology(marker) {
+        return None;
+    }
+    let (old, new) = recipient_pair(text, words, at, again)?;
+    let after = words.get(new + 1)?;
+    let following = words.get(new + 2)?;
+    let clause = match after.folded.as_str() {
+        "le" | "les" | "se" | "yo" | "me" | "te" | "nos" | "no" => true,
+        "i" | "we" | "you" | "she" | "he" | "they" => true,
+        // "para Laura ya he hecho …", but not "para Laura ya mismo".
+        "ya" => matches!(
+            following.folded.as_str(),
+            "he" | "ha" | "hemos" | "han" | "habia" | "le" | "les" | "se" | "lo" | "la"
+        ),
+        _ => false,
+    };
+    (clause && !ends_sentence(&text[words[new].end..following.start])).then_some((old, new))
+}
+
+pub(super) fn lost_after_apology(text: &str, before: &[String], after: &[String]) -> bool {
+    if before == after || !before.iter().any(|w| apology(w)) {
+        return false;
+    }
+    let tokens = words(text);
+    (1..tokens.len()).any(|at| {
+        if !apology(&tokens[at].folded) {
+            return false;
+        }
+        let Some((old, new)) = independent_values(text, &tokens, at, at + 1) else {
+            return false;
+        };
+        // A time can legitimately be rewritten in figures.
+        [old, new].iter().any(|&i| {
+            let value = &tokens[i].folded;
+            numbers::es_word(value).is_none()
+                && numbers::en_word(value).is_none()
+                && !after.contains(value)
+        })
+    })
+}
+
+/// A model can turn "El lunes, no, el martes tampoco" into just "El
+/// martes tampoco". The same sentence check that stops us from merging
+/// two facts also stops this marker alone from calling the model.
+pub(super) fn separate_facts(text: &str, words: &[Word], at: usize, again: usize) -> bool {
+    if paired_digo(text, words, at) || independent_values(text, words, at, again).is_some() {
+        return true;
     }
     // "Actually, I sent the invoice too" adds something to the report
     // already sent, even if the two sentences start with the same words.
@@ -293,10 +347,8 @@ fn quantity(text: &str, words: &[Word], at: usize, again: usize) -> Option<usize
         .then_some(old)
 }
 
-/// A recipient said twice, with the same preposition and an explicit
-/// correction. Only a single, capitalised name at the end of the phrase.
-/// A second person with "también", a surname or a new clause stays intact.
-fn recipient(text: &str, words: &[Word], at: usize, again: usize) -> Option<String> {
+/// Two capitalised names with the same preposition.
+fn recipient_pair(text: &str, words: &[Word], at: usize, again: usize) -> Option<(usize, usize)> {
     let prep = words.get(at.checked_sub(2)?)?;
     let old = &words[at - 1];
     let new = words.get(again + 1)?;
@@ -317,6 +369,14 @@ fn recipient(text: &str, words: &[Word], at: usize, again: usize) -> Option<Stri
         return None;
     }
 
+    Some((at - 1, again + 1))
+}
+
+/// Require a single name at the end of the phrase. A second person
+/// with "también", a surname or a new clause stays intact.
+fn recipient(text: &str, words: &[Word], at: usize, again: usize) -> Option<String> {
+    let (old, new) = recipient_pair(text, words, at, again)?;
+    let (old, new) = (&words[old], &words[new]);
     let tail = &text[new.end..];
     // Drop the comma before a coordinated action. An infinitive suffix
     // alone could also be another name ("Óscar") or adverb ("ayer").

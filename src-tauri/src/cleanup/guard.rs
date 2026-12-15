@@ -66,7 +66,7 @@ pub enum Rejection {
     /// A run of words that were never said, in a reply that otherwise
     /// follows the transcript: a clause the model made up.
     Invented,
-    /// One side of a negated comparison disappeared from the reply.
+    /// The reply lost one side of a contrast or two independent facts.
     LostContrast,
 }
 
@@ -449,6 +449,10 @@ pub fn rejection(original: &str, cleaned: &str, vocabulary: &[String]) -> Option
         {
             return Some(Rejection::LostContrast);
         }
+    }
+
+    if super::takeback::lost_after_apology(original, &original_words, &cleaned_words) {
+        return Some(Rejection::LostContrast);
     }
 
     if cleaned_words.len() >= DRIFT_MIN_WORDS {
@@ -897,6 +901,42 @@ mod tests {
             assert!(check(original, changed).is_some(), "{original}");
             assert_eq!(check(original, original), None);
         }
+    }
+
+    #[test]
+    fn another_reason_to_clean_cannot_cost_a_name_or_date() {
+        for (original, changed) in [
+            (
+                "Eh, es para Julia, perdón, para Laura ya he hecho otra cosa.",
+                "Es para Laura, ya he hecho otra cosa.",
+            ),
+            (
+                "Um, I sent the form to Mark. Sorry, to Alice I sent a different document.",
+                "I sent the form to Mark. I sent a different document.",
+            ),
+            (
+                "Eh, te lo mando el lunes. Perdón, el viernes se me pasó.",
+                "Te lo mando el viernes se me pasó.",
+            ),
+        ] {
+            assert_eq!(
+                check(original, changed),
+                Some(Rejection::LostContrast),
+                "{original}"
+            );
+            assert_eq!(check(original, original), None);
+        }
+        assert_eq!(
+            check("Es para Julia, perdón, para Laura.", "Es para Laura."),
+            None
+        );
+        assert_eq!(
+            check(
+                "Llego a las cuatro. Perdona, a las cinco tengo otra reunión.",
+                "Llego a las 4. Perdona, a las 5 tengo otra reunión."
+            ),
+            None
+        );
     }
 
     #[test]
