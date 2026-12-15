@@ -1,3 +1,4 @@
+use crate::audio_feedback::{Cue, SoundType};
 use crate::managers::audio::AudioRecordingManager;
 use crate::managers::transcription::TranscriptionManager;
 use crate::shortcut;
@@ -7,7 +8,6 @@ use std::sync::Arc;
 use tauri::{AppHandle, Manager};
 
 // Re-export all utility modules for easy access
-// pub use crate::audio_feedback::*;
 pub use crate::clipboard::*;
 pub use crate::overlay::*;
 pub use crate::tray::*;
@@ -80,6 +80,16 @@ pub fn measure_title_bar(window: &tauri::WebviewWindow) -> f64 {
 /// Centralized cancellation function that can be called from anywhere in the app.
 /// Handles cancelling both recording and transcription operations and updates UI state.
 pub fn cancel_current_operation(app: &AppHandle) {
+    cancel(app, true);
+}
+
+/// A lone tap in double-tap mode expired. Restore audio without adding
+/// an explicit cancellation sound to a stray key press.
+pub fn discard_tap(app: &AppHandle) {
+    cancel(app, false);
+}
+
+fn cancel(app: &AppHandle, explicit: bool) {
     info!("Initiating operation cancellation...");
 
     // Unregister the cancel shortcut asynchronously
@@ -88,7 +98,18 @@ pub fn cancel_current_operation(app: &AppHandle) {
     // Cancel any ongoing recording
     let audio_manager = app.state::<Arc<AudioRecordingManager>>();
     let recording_was_active = audio_manager.is_recording();
+    let cue = (recording_was_active || crate::tray::dictation_in_progress(app)).then(Cue::next);
+    // Start fading immediately, even if the device takes time to close.
+    if explicit && recording_was_active {
+        hide_cancelled_overlay(app);
+    } else {
+        hide_recording_overlay(app);
+    }
+
     let cancelled_samples = audio_manager.cancel_recording();
+    if let Some(cue) = cue {
+        cue.finish(app, explicit.then_some(SoundType::Cancel));
+    }
     let input_silent = audio_manager.last_input_silent();
 
     // Abandon any live streaming transcription, and stop a transcription
@@ -101,10 +122,7 @@ pub fn cancel_current_operation(app: &AppHandle) {
         cleanup.discard_work_ahead();
     }
 
-    // Update tray icon and hide overlay
     set_tray_state(app, crate::tray::TrayIconState::Idle);
-    hide_recording_overlay(app);
-
     // A cancel can be a slip: keep a recording with speech in it, and offer
     // it back on the indicator.
     if let Some(samples) = cancelled_samples {

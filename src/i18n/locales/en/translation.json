@@ -410,8 +410,8 @@
         "channel": "Channel {{n}}"
       },
       "audioFeedback": {
-        "label": "Audio Feedback",
-        "description": "Play sound when recording starts and stops"
+        "label": "Dictation sounds",
+        "description": "Play sounds when recording starts and stops. The Cotorra theme also signals cancellations and failed dictations."
       },
       "outputDevice": {
         "title": "Output Device",
@@ -731,7 +731,7 @@
       },
       "soundTheme": {
         "label": "Sound Theme",
-        "description": "Choose a sound theme for recording start and stop feedback",
+        "description": "Choose the sounds that accompany dictation.",
         "options": {
           "cotorra": "Cotorra",
           "marimba": "Marimba",
@@ -964,6 +964,8 @@
     }
   },
   "overlay": {
+    "arming": "Preparing the microphone",
+    "handsFree": "Listening hands-free",
     "listening": "Listening",
     "transcribing": "Transcribing",
     "processing": "Polishing",

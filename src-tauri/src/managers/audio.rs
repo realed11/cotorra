@@ -640,36 +640,35 @@ impl AudioRecordingManager {
     /* ---------- microphone life-cycle -------------------------------------- */
 
     /// Applies mute if mute_while_recording is enabled and stream is open.
-    /// Snapshots the system's prior mute state first so `remove_mute` can
+    /// Snapshots the system's prior mute state first so `remove_mute_if` can
     /// restore it instead of unconditionally unmuting.
-    pub fn apply_mute(&self) {
+    pub fn apply_mute(&self, generation: u64) {
         let settings = get_settings(&self.app_handle);
-        if !settings.mute_while_recording {
+        // Never hold the mic lock across an AppleScript invocation. Stop
+        // invalidates the generation before closing the stream, and the cue
+        // worker restores the prior state under this same mute lock.
+        if !settings.mute_while_recording || !*self.is_open.lock().unwrap() {
             return;
         }
-
-        // Lock order: is_open before mute_state (matches stop_microphone_stream).
-        let is_open = self.is_open.lock().unwrap();
         let mut mute_guard = self.mute_state.lock().unwrap();
-        // Already muted this session — don't re-snapshot, or a duplicate/late
-        // apply would overwrite prev_muted with our own forced-muted state and
-        // strand audio muted on stop.
-        if mute_guard.did_mute {
+        if !self.is_recording_readiness_current(generation) || mute_guard.did_mute {
             return;
         }
-        if *is_open {
-            mute_guard.prev_muted = get_mute();
-            set_mute(true);
-            mute_guard.did_mute = true;
-            debug!("Mute applied (prev_muted={:?})", mute_guard.prev_muted);
+        let previous = get_mute();
+        if !self.is_recording_readiness_current(generation) {
+            return;
         }
+        mute_guard.prev_muted = previous;
+        set_mute(true);
+        mute_guard.did_mute = true;
+        debug!("Mute applied (prev_muted={:?})", mute_guard.prev_muted);
     }
 
     /// Removes mute if it was applied, restoring the system's prior mute state
     /// (a system already muted before recording stays muted).
-    pub fn remove_mute(&self) {
+    pub fn remove_mute_if(&self, current: impl FnOnce() -> bool) {
         let mut mute_guard = self.mute_state.lock().unwrap();
-        if mute_guard.did_mute {
+        if mute_guard.did_mute && current() {
             restore_mute(mute_guard.prev_muted);
             mute_guard.did_mute = false;
             debug!(
@@ -705,13 +704,6 @@ impl AudioRecordingManager {
 
             // Torn down inline rather than via stop_microphone_stream(), which
             // takes the `is_open` lock we are already holding.
-            {
-                let mut mute_guard = self.mute_state.lock().unwrap();
-                if mute_guard.did_mute {
-                    restore_mute(mute_guard.prev_muted);
-                    mute_guard.did_mute = false;
-                }
-            }
             let failed = self.recorder.lock().unwrap().take();
             if let Some(microphone) = failed {
                 self.close_microphone(microphone);
@@ -723,18 +715,6 @@ impl AudioRecordingManager {
         }
 
         let start_time = Instant::now();
-
-        // Don't mute immediately - caller will handle muting after audio feedback.
-        // The previous stream restored audio on close, so did_mute should already
-        // be false here; if it somehow isn't, restore rather than just clearing the
-        // flag, which would strand system audio muted.
-        {
-            let mut mute_guard = self.mute_state.lock().unwrap();
-            if mute_guard.did_mute {
-                restore_mute(mute_guard.prev_muted);
-                mute_guard.did_mute = false;
-            }
-        }
 
         // Get the selected device from settings, considering clamshell mode.
         // No pre-flight enumeration here: when nothing is configured the
@@ -808,14 +788,6 @@ impl AudioRecordingManager {
             return;
         }
 
-        {
-            let mut mute_guard = self.mute_state.lock().unwrap();
-            if mute_guard.did_mute {
-                restore_mute(mute_guard.prev_muted);
-            }
-            mute_guard.did_mute = false;
-        }
-
         let microphone = self.recorder.lock().unwrap().take();
         if let Some(microphone) = microphone {
             self.close_microphone(microphone);
@@ -830,6 +802,10 @@ impl AudioRecordingManager {
     fn close_microphone(&self, microphone: OpenMicrophone) {
         let mut is_recording = self.is_recording.lock().unwrap();
         if *is_recording {
+            // An unexpected close (e.g. a device switch) has no stop cue
+            // worker. Only that case needs to restore system audio here.
+            self.invalidate_recording_readiness();
+            self.remove_mute_if(|| true);
             let _ = self.collect_recording(&microphone);
             *is_recording = false;
         }

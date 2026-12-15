@@ -2,10 +2,7 @@
    while dictating, and a card that grows from the same edge for notices.
    Sizes, timings and behaviour follow Willow Voice's bar, measured from a
    screen recording (see .research/willow-bar). Always black with white marks,
-   whatever the app theme.
-
-   The shapes are moved by RecordingOverlay.tsx; this file styles them and
-   animates the marks inside the pill. */
+   whatever the app theme. */
 
 :root {
   --ind-bg: #000;
@@ -18,6 +15,7 @@
   --ind-font: -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif;
   /* A quick settle with a slight overshoot, for the pill changing width. */
   --ind-snap: cubic-bezier(0.3, 1.35, 0.5, 1);
+  --ind-rise: cubic-bezier(0.26, 0.72, 0.4, 1.14);
 }
 
 /* ---------- Placement ---------- */
@@ -32,6 +30,7 @@
      fit the notice card, which is wider than the pill's window, and a pill
      aligned to a side is then pushed out of view. */
   grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
   justify-items: center;
   align-items: end;
 }
@@ -57,32 +56,95 @@
 .pill {
   width: 76px;
   height: 34px;
-  /* The gap between the settled pill and the screen edge. */
-  margin: 8px;
+  /* The grid aligns from the selected edge even when the very first show
+     changes it. Negative margins tuck the dome into that edge. */
+  margin: -10px 8px;
   padding: 0 13px;
   box-sizing: border-box;
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 9px;
-  border-radius: 17px;
+  position: relative;
+  isolation: isolate;
+  cursor: grab;
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  --fade: 130ms;
+  /* Hold the shape still during the exit. Reset it out of sight, so that
+     reopening halfway through the fade reverses it without a second bounce. */
+  transition:
+    opacity var(--fade) ease-out,
+    visibility 0s var(--fade),
+    margin 0s var(--fade);
+}
+
+.pill.is-cancelled {
+  --fade: 200ms;
+}
+
+.pill.is-open {
+  pointer-events: auto;
+  visibility: visible;
+  opacity: 1;
+  margin-block: 8px;
+  transition:
+    opacity 20ms ease-out,
+    margin 150ms var(--ind-rise),
+    width 60ms var(--ind-snap);
+}
+
+/* Only the black dome stretches. The parrot rises at its own proportions
+   and gives way to the app icon and waveform as the pill detaches. */
+.pill::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
   background: var(--ind-bg);
   box-shadow:
     inset 0 0.5px 0 rgb(255 255 255 / 22%),
     inset 0 0 0 0.5px rgb(255 255 255 / 10%),
     0 4px 14px rgb(0 0 0 / 22%);
-  pointer-events: none;
-  cursor: grab;
-  transform-origin: 50% 100%;
-  transition: width 160ms var(--ind-snap);
+  border-radius: 50%;
+  transform: scaleX(0.45);
+  transition:
+    transform 0s var(--fade),
+    border-radius 0s var(--fade);
 }
 
-.at-top .pill {
-  transform-origin: 50% 0;
+.pill.is-open::before {
+  border-radius: 17px;
+  transform: none;
+  transition:
+    transform 150ms var(--ind-rise),
+    border-radius 115ms ease-out;
 }
 
-.pill.is-open {
-  pointer-events: auto;
+.ind-rise {
+  position: absolute;
+  color: var(--ind-fg);
+  transition: opacity 0s var(--fade);
+}
+
+.pill.is-open .ind-rise {
+  opacity: 0;
+  transition: opacity 65ms ease-in 15ms;
+}
+
+.ind-face {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  width: 100%;
+  opacity: 0;
+  transition: opacity 0s var(--fade);
+}
+
+.pill.is-open .ind-face {
+  opacity: 1;
+  transition: opacity 80ms ease 45ms;
 }
 
 .pill:active {
@@ -179,17 +241,6 @@
     scale 100ms ease;
 }
 
-/* The marks arrive just after the shape. */
-.pill > * {
-  opacity: 0;
-  transition: opacity 60ms ease;
-}
-
-.pill.is-open > * {
-  opacity: 1;
-  transition: opacity 90ms ease 50ms;
-}
-
 .ind-app {
   flex: none;
   width: 16px;
@@ -226,7 +277,7 @@
   min-height: 2px;
   border-radius: 1px;
   background: var(--ind-fg);
-  transition: height 70ms linear;
+  transition: height 42ms linear;
 }
 
 /* The ends fade off, so the waveform has no hard edge. */
@@ -289,10 +340,13 @@
 .is-working .ind-spinner {
   opacity: 1;
   scale: 1;
-  animation-play-state: running;
   transition:
-    opacity 100ms ease 40ms,
-    scale 140ms var(--ind-snap) 40ms;
+    opacity 90ms ease,
+    scale 100ms var(--ind-snap);
+}
+
+.is-open.is-working .ind-spinner {
+  animation-play-state: running;
 }
 
 /* Hands-free: the recording is locked on. The lock takes no room until then. */
@@ -304,32 +358,32 @@
   color: var(--ind-lock);
   filter: drop-shadow(0 0 5px rgb(255 178 36 / 60%));
   scale: 0.4;
-  transition:
-    margin-left 120ms ease,
-    opacity 60ms ease,
-    scale 80ms ease;
-}
-
-.pill > .ind-lock,
-.pill.is-open > .ind-lock {
   opacity: 0;
+  transition:
+    margin-left 60ms ease,
+    opacity 50ms ease,
+    scale 60ms ease;
 }
 
-.pill.is-open.is-hands-free > .ind-lock {
+.is-hands-free .ind-lock {
   margin-left: 0;
   opacity: 1;
   scale: 1;
-  transition:
-    margin-left 160ms var(--ind-snap),
-    opacity 90ms ease 40ms,
-    scale 160ms var(--ind-snap) 40ms;
 }
 
 /* ---------- Notice card ---------- */
 
 .card {
   width: 316px;
-  margin: 0 12px;
+  opacity: 0;
+  visibility: hidden;
+  transform: scale(0.5, 0.45);
+  transition:
+    opacity 180ms ease-out,
+    visibility 0s 180ms,
+    margin 0s 180ms,
+    transform 0s 180ms;
+  margin: -32px 12px;
   padding: 14px 14px 16px 16px;
   box-sizing: border-box;
   /* Attached to the edge it grew from: only the far corners are round. */
@@ -350,9 +404,29 @@
 
 .card.is-open {
   pointer-events: auto;
+  visibility: visible;
+  opacity: 1;
+  transform: none;
+  margin-block: 0;
+  transition:
+    opacity 30ms ease-out,
+    margin 170ms var(--ind-rise),
+    transform 170ms var(--ind-rise);
+}
+
+/* The native window has shrunk back to the pill. */
+.pill.is-open + .card {
+  transition: none;
+}
+
+.card.is-open .card-body {
+  opacity: 1;
+  transition: opacity 160ms ease 140ms;
 }
 
 .card-body {
+  opacity: 0;
+  transition: opacity 60ms ease;
   display: flex;
   align-items: flex-start;
   gap: 10px;
@@ -384,6 +458,12 @@
 .card-text strong {
   font-size: 13px;
   line-height: 1.25;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
   font-weight: 600;
   color: var(--ind-fg);
 }
@@ -493,18 +573,42 @@
   scale: 0.96;
 }
 
+/* Undo after Escape has the larger target from the cancellation card. */
+.card.is-recovery {
+  min-height: 120px;
+  padding-block: 18px;
+}
+
+.is-recovery .card-action {
+  justify-self: stretch;
+  height: 34px;
+  margin: 12px -12px 0;
+  color: var(--ind-bg);
+  background: var(--ind-fg);
+  border-radius: 17px;
+}
+
+.is-recovery .card-action:hover {
+  background: rgb(255 255 255 / 90%);
+}
+
 @media (prefers-reduced-motion: reduce) {
-  /* The card still dismisses itself; the ring just stays full. */
-  .card-ring circle {
-    animation: none;
+  /* No rise, rotation or countdown motion. A stationary arc still
+     distinguishes processing from the row of dots. */
+  .stage *,
+  .pill::before {
+    animation: none !important;
+    transition: none !important;
   }
 
-  .pill,
-  .pill > *,
-  .ind-lock,
-  .ind-wave,
-  .ind-wave i,
-  .ind-spinner {
-    transition-duration: 1ms !important;
+  .ind-rise {
+    display: none;
+  }
+
+  .ind-btn:active,
+  .ind-chip:active,
+  .card-close:active,
+  .card-action:active {
+    scale: 1;
   }
 }
