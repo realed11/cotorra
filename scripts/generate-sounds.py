@@ -1,13 +1,9 @@
 #!/usr/bin/env python3
-"""Generate the app's own feedback sounds.
+"""Synthesize Cotorra's dictation cues. Run python3 scripts/generate-sounds.py.
 
-Two soft notes a fourth apart: rising when dictation starts, falling when it
-ends. Each note is a sine with two quiet overtones, a 4 ms attack and a fast
-exponential decay, so it reads as a small tap rather than a beep.
-
-    python3 scripts/generate-sounds.py
-
-Writes src-tauri/resources/cotorra_start.wav and cotorra_stop.wav. Standard library only.
+A soft tap that lifts as the mic opens and settles when it closes. Cancellation
+falls further and dies away faster. A missed dictation gets two muted knocks.
+Mono 16-bit PCM, 44.1 kHz. No samples or third-party packages.
 """
 
 import math
@@ -18,43 +14,37 @@ from pathlib import Path
 RATE = 44100
 OUT = Path(__file__).resolve().parent.parent / "src-tauri" / "resources"
 
-LOW, HIGH = 493.88, 659.25  # B4, E5
-PEAK = 0.30  # about -10 dBFS: present, never startling
-ATTACK = 0.004
-DECAY = 0.055  # time constant of the exponential tail
-GAP = 0.075  # second note starts this long after the first
-LENGTH = 0.36
 
-
-def note(freq: float, t: float) -> float:
-    if t < 0:
+def tap(t: float, start: float, end: float, decay: float) -> float:
+    if t <= 0:
         return 0.0
-    envelope = min(1.0, t / ATTACK) * math.exp(-t / DECAY)
-    tone = (
-        math.sin(2 * math.pi * freq * t)
-        + 0.22 * math.sin(2 * math.pi * 2 * freq * t)
-        + 0.06 * math.sin(2 * math.pi * 3 * freq * t)
-    )
-    return envelope * tone
+    # Integrate an exponential pitch glide. A short, brighter attack softens
+    # into the fundamental. Both edges meet silence without a click.
+    glide = 0.045
+    phase = math.tau * (end * t + (start - end) * glide * (1 - math.exp(-t / glide)))
+    attack = math.sin(math.pi / 2 * min(t / 0.006, 1)) ** 2
+    body = math.sin(phase) + 0.18 * math.exp(-t / 0.035) * math.sin(2 * phase)
+    return attack * math.exp(-t / decay) * body
 
 
-def render(first: float, second: float) -> bytes:
-    samples = [
-        note(first, i / RATE) + 0.85 * note(second, i / RATE - GAP)
-        for i in range(int(RATE * LENGTH))
-    ]
-    scale = PEAK / max(abs(s) for s in samples)
-    return b"".join(struct.pack("<h", int(s * scale * 32767)) for s in samples)
-
-
-def write(name: str, frames: bytes) -> None:
-    with wave.open(str(OUT / name), "wb") as out:
+def write(name: str, duration: float, *taps: tuple, peak_db: float = -11) -> None:
+    samples = []
+    for i in range(round(RATE * duration)):
+        t = i / RATE
+        value = sum(tap(t - delay, *note) for delay, *note in taps)
+        samples.append(value * min(1, (duration - t) / 0.018))
+    scale = 32767 * 10 ** (peak_db / 20) / max(map(abs, samples))
+    frames = b"".join(struct.pack("<h", round(s * scale)) for s in samples)
+    path = OUT / f"cotorra_{name}.wav"
+    with wave.open(str(path), "wb") as out:
         out.setnchannels(1)
         out.setsampwidth(2)
         out.setframerate(RATE)
         out.writeframes(frames)
-    print(f"wrote {OUT / name}")
+    print(f"wrote {path}")
 
 
-write("cotorra_start.wav", render(LOW, HIGH))
-write("cotorra_stop.wav", render(HIGH, LOW))
+write("start", 0.25, (0, 294, 350, 0.050))
+write("stop", 0.25, (0, 350, 294, 0.050))
+write("cancel", 0.18, (0, 310, 196, 0.038), peak_db=-13)
+write("error", 0.29, (0, 350, 330, 0.029), (0.115, 294, 262, 0.038), peak_db=-12)

@@ -20,17 +20,8 @@ tauri_panel! {
     })
 }
 
-// Native overlay window sizes (logical points). One window is reused for every
-// state and resized in `show_overlay_state`; each size need only be at least as
-// large as the card it hosts (the `--ov-*` vars in RecordingOverlay.css). The
-// card is CSS-anchored flush to the screen edge, so window height doesn't move
-// where the card sits — only OVERLAY_BOTTOM_OFFSET does. Keep
-// these in sync with the CSS card geometry.
-//
-// Compact overlay (Minimal / transcribing / processing): the 40h pill animates
-// width from 172 (--ov-rest-w) to 216 (--ov-work-w) and expands from center, so
-// the window must fit the widest state plus a little slack. The longest notice
-// titles need nearly all of it.
+// The 34 pt pill has 8 pt of air on each side. Its right-click menu
+// is the widest it gets. A notice grows in a larger window on the same edge.
 const OVERLAY_WIDTH: f64 = 266.0;
 const OVERLAY_HEIGHT: f64 = 50.0;
 
@@ -147,13 +138,12 @@ fn calculate_overlay_position(
     app_handle: &AppHandle,
     width: f64,
     height: f64,
+    settings: &settings::AppSettings,
 ) -> Option<(f64, f64)> {
     let monitor = get_monitor_with_cursor(app_handle)?;
     let scale = monitor.scale_factor();
     let monitor_x = monitor.position().x as f64 / scale;
     let monitor_width = monitor.size().width as f64 / scale;
-
-    let settings = settings::get_settings(app_handle);
 
     let x = match settings.overlay_align {
         OverlayAlign::Left => monitor_x + OVERLAY_SIDE_MARGIN,
@@ -185,7 +175,10 @@ fn current_overlay_logical_size(window: &tauri::webview::WebviewWindow) -> Optio
 
 /// Creates the recording overlay panel and keeps it hidden by default
 pub fn create_recording_overlay(app_handle: &AppHandle) {
-    if let Some((x, y)) = calculate_overlay_position(app_handle, OVERLAY_WIDTH, OVERLAY_HEIGHT) {
+    let settings = settings::get_settings(app_handle);
+    if let Some((x, y)) =
+        calculate_overlay_position(app_handle, OVERLAY_WIDTH, OVERLAY_HEIGHT, &settings)
+    {
         // PanelBuilder creates a Tauri window then converts it to NSPanel.
         // The window remains registered, so get_webview_window() still works.
         match PanelBuilder::<_, RecordingOverlayPanel>::new(app_handle, "recording_overlay")
@@ -247,12 +240,18 @@ fn leave_the_keyboard_alone(panel: &objc2_app_kit::NSPanel) {
     }
 }
 
-fn show_overlay_state(app_handle: &AppHandle, state: &str) {
-    // Whether the overlay shows at all is governed by overlay_style; position
-    // only chooses Top vs Bottom placement. Checked here (off the main thread)
-    // so the common overlay-disabled case never pays for a main-thread hop.
-    let settings = settings::get_settings(app_handle);
-    if settings.overlay_style == OverlayStyle::None || is_hidden_by_user() {
+// Send the content and its anchor together. The first frame must already
+// face the right edge, even on a cold webview or when a card replaces a pill.
+#[derive(Clone, serde::Serialize)]
+struct OverlayView<'a> {
+    state: &'a str,
+    position: OverlayPosition,
+    align: OverlayAlign,
+    notice: Option<&'a Notice>,
+}
+
+fn show_overlay_state(app_handle: &AppHandle, state: &'static str) {
+    if !OVERLAY_ENABLED.load(Ordering::Relaxed) || is_hidden_by_user() {
         return;
     }
     OVERLAY_SESSION_SHOWING.store(true, Ordering::SeqCst);
@@ -263,11 +262,16 @@ fn show_overlay_state(app_handle: &AppHandle, state: &str) {
     // run_on_main_thread runs the closure inline when already on the main
     // thread, so this never deadlocks.
     let handle = app_handle.clone();
-    let state = state.to_string();
-    let _ = app_handle.run_on_main_thread(move || show_overlay_state_on_main(&handle, &state));
+    let _ = app_handle.run_on_main_thread(move || {
+        // A cancellation from the main thread can run before this queued show.
+        if is_session_showing() {
+            show_overlay_state_on_main(&handle, state, None);
+        }
+    });
 }
 
-fn show_overlay_state_on_main(app_handle: &AppHandle, state: &str) {
+fn show_overlay_state_on_main(app_handle: &AppHandle, state: &str, notice: Option<&Notice>) {
+    let settings = settings::get_settings(app_handle);
     // Size the overlay for this state (compact vs. streaming), then position it.
     let (width, height) = overlay_dimensions(state);
     if let Some(overlay_window) = app_handle.get_webview_window("recording_overlay") {
@@ -280,15 +284,16 @@ fn show_overlay_state_on_main(app_handle: &AppHandle, state: &str) {
         let size_elapsed = size_started.elapsed();
 
         let pos_started = std::time::Instant::now();
-        let set_pos_elapsed =
-            if let Some((x, y)) = calculate_overlay_position(app_handle, width, height) {
-                let set_pos_started = std::time::Instant::now();
-                let _ = overlay_window
-                    .set_position(tauri::Position::Logical(tauri::LogicalPosition { x, y }));
-                set_pos_started.elapsed()
-            } else {
-                std::time::Duration::ZERO
-            };
+        let set_pos_elapsed = if let Some((x, y)) =
+            calculate_overlay_position(app_handle, width, height, &settings)
+        {
+            let set_pos_started = std::time::Instant::now();
+            let _ = overlay_window
+                .set_position(tauri::Position::Logical(tauri::LogicalPosition { x, y }));
+            set_pos_started.elapsed()
+        } else {
+            std::time::Duration::ZERO
+        };
         let pos_calc_elapsed = pos_started.elapsed() - set_pos_elapsed;
 
         let show_started = std::time::Instant::now();
@@ -304,23 +309,35 @@ fn show_overlay_state_on_main(app_handle: &AppHandle, state: &str) {
             show_elapsed
         );
 
-        emit_target_app(&overlay_window, state);
-        let _ = overlay_window.emit("show-overlay", state);
+        let view = OverlayView {
+            state,
+            position: settings.overlay_position,
+            align: settings.overlay_align,
+            notice,
+        };
+        let _ = app_handle.emit_to("recording_overlay", "show-overlay", view);
+        // Rendering a new app icon can take several milliseconds. The dome
+        // can already be rising while AppKit draws it.
+        emit_target_app(app_handle, state);
     }
 }
 
 /// Tells the indicator which app the dictation will go into, at the start of
 /// each recording. Later states of the session keep showing it.
-fn emit_target_app(overlay_window: &tauri::webview::WebviewWindow, state: &str) {
+fn emit_target_app(app: &AppHandle, state: &str) {
     if state == "recording" || state == "streaming" {
-        let _ = overlay_window.emit("overlay-app", crate::frontmost_app::current());
+        let _ = app.emit_to(
+            "recording_overlay",
+            "overlay-app",
+            crate::frontmost_app::current(),
+        );
     }
 }
 
 /// Notify the visible recording overlay that the input stream has delivered its
 /// first sample chunk. Audio feedback uses the same backend readiness signal,
 /// but this targeted event is skipped when overlays are disabled.
-pub fn emit_recording_ready(app_handle: &AppHandle) {
+pub fn emit_recording_ready(app_handle: &AppHandle, generation: u64) {
     if !OVERLAY_ENABLED.load(Ordering::Relaxed) {
         return;
     }
@@ -330,7 +347,10 @@ pub fn emit_recording_ready(app_handle: &AppHandle) {
     // and then get reset back to the arming state by the frontend.
     let handle = app_handle.clone();
     let _ = app_handle.run_on_main_thread(move || {
-        let _ = handle.emit_to("recording_overlay", "recording-ready", ());
+        let rm = handle.state::<std::sync::Arc<crate::managers::audio::AudioRecordingManager>>();
+        if rm.is_recording_readiness_current(generation) {
+            let _ = handle.emit_to("recording_overlay", "recording-ready", ());
+        }
     });
 }
 
@@ -368,16 +388,18 @@ pub fn show_overlay_notice(app_handle: &AppHandle, notice: &Notice) {
     let notice = notice.clone();
     // On the main thread for the same reason as show_overlay_state.
     let _ = app_handle.run_on_main_thread(move || {
-        let _ = handle.emit_to("recording_overlay", "overlay-notice", notice);
-        show_overlay_state_on_main(&handle, state);
+        show_overlay_state_on_main(&handle, state, Some(&notice));
 
         let generation = OVERLAY_SHOW_GENERATION.load(Ordering::SeqCst);
         OVERLAY_NOTICE_GENERATION.store(generation, Ordering::SeqCst);
         std::thread::spawn(move || {
             std::thread::sleep(NOTICE_HOLD);
-            if OVERLAY_SHOW_GENERATION.load(Ordering::SeqCst) == generation {
-                hide_recording_overlay(&handle);
-            }
+            let app = handle.clone();
+            let _ = handle.run_on_main_thread(move || {
+                if OVERLAY_SHOW_GENERATION.load(Ordering::SeqCst) == generation {
+                    dismiss_overlay_notice(&app);
+                }
+            });
         });
     });
 }
@@ -409,7 +431,7 @@ pub fn show_info_notice(app_handle: &AppHandle, notice: Notice) {
 /// Hides the notice early, unless a new session has replaced it.
 pub fn dismiss_overlay_notice(app_handle: &AppHandle) {
     let shown = OVERLAY_SHOW_GENERATION.load(Ordering::SeqCst);
-    if OVERLAY_NOTICE_GENERATION.load(Ordering::SeqCst) == shown {
+    if !is_session_showing() && OVERLAY_NOTICE_GENERATION.load(Ordering::SeqCst) == shown {
         hide_recording_overlay(app_handle);
     }
 }
@@ -427,14 +449,19 @@ pub fn update_overlay_position(app_handle: &AppHandle) {
 }
 
 fn update_overlay_position_on_main(app_handle: &AppHandle) {
+    let settings = settings::get_settings(app_handle);
     if let Some(overlay_window) = app_handle.get_webview_window("recording_overlay") {
         // Use the window's current size so centering stays correct whether the
         // overlay is in compact or streaming layout.
         let (width, height) = current_overlay_logical_size(&overlay_window)
             .unwrap_or((OVERLAY_WIDTH, OVERLAY_HEIGHT));
-        if let Some((x, y)) = calculate_overlay_position(app_handle, width, height) {
+        if let Some((x, y)) = calculate_overlay_position(app_handle, width, height, &settings) {
             let _ = overlay_window
                 .set_position(tauri::Position::Logical(tauri::LogicalPosition { x, y }));
+            let _ = overlay_window.emit(
+                "overlay-placement",
+                (settings.overlay_position, settings.overlay_align),
+            );
             if idle_on_screen() {
                 pointer().shown_at = Some(Rect::new(x, y, width, height));
             }
@@ -496,7 +523,7 @@ fn nearest_align(across: f64) -> OverlayAlign {
     }
 }
 
-/// Generation counter bumped every time the overlay is shown. The delayed
+/// Generation counter bumped every time the overlay is shown or dismissed. The delayed
 /// `hide()` below only unmaps the window if no show happened after it was
 /// scheduled, so a hide left over from a finished transcription can never
 /// take down the overlay of a session that started in the meantime — e.g. a
@@ -517,6 +544,15 @@ static OVERLAY_SESSION_LIVE: AtomicBool = AtomicBool::new(false);
 
 /// Hides the recording overlay window with fade-out animation
 pub fn hide_recording_overlay(app_handle: &AppHandle) {
+    hide_overlay(app_handle, false);
+}
+
+/// A deliberate cancel fades a little longer, before the Undo card rises.
+pub fn hide_cancelled_overlay(app_handle: &AppHandle) {
+    hide_overlay(app_handle, true);
+}
+
+fn hide_overlay(app_handle: &AppHandle, cancelled: bool) {
     let session_ended = OVERLAY_SESSION_SHOWING.swap(false, Ordering::SeqCst);
     if session_ended {
         if let Some(notice) = take_pending_info() {
@@ -526,26 +562,24 @@ pub fn hide_recording_overlay(app_handle: &AppHandle) {
         }
     }
     OVERLAY_SESSION_LIVE.store(false, Ordering::SeqCst);
-    // Always hide the overlay regardless of settings - if setting was changed while recording,
-    // we still want to hide it properly
-    if let Some(overlay_window) = app_handle.get_webview_window("recording_overlay") {
-        // Snapshot before doing anything observable, so any show that lands
-        // after this point invalidates the delayed hide below.
-        let scheduled_at = OVERLAY_SHOW_GENERATION.load(Ordering::SeqCst);
-        // Emit event to trigger fade-out animation
-        let _ = overlay_window.emit("hide-overlay", ());
-        // Hide the window after a short delay to allow animation to complete,
-        // unless a newer session has shown the overlay again by then.
-        let window_clone = overlay_window.clone();
+    // A very quick cancel may arrive before the queued show. Order both on
+    // the same thread, including the final generation check and native hide.
+    let handle = app_handle.clone();
+    let _ = app_handle.run_on_main_thread(move || {
+        let Some(window) = handle.get_webview_window("recording_overlay") else {
+            return;
+        };
+        let scheduled_at = OVERLAY_SHOW_GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
+        let _ = window.emit("hide-overlay", cancelled);
         std::thread::spawn(move || {
-            std::thread::sleep(std::time::Duration::from_millis(300));
-            if OVERLAY_SHOW_GENERATION.load(Ordering::SeqCst) != scheduled_at {
-                log::debug!("Skipping stale overlay hide: a newer session is showing the overlay");
-                return;
-            }
-            let _ = window_clone.hide();
+            std::thread::sleep(Duration::from_millis(300));
+            let _ = handle.run_on_main_thread(move || {
+                if OVERLAY_SHOW_GENERATION.load(Ordering::SeqCst) == scheduled_at {
+                    let _ = window.hide();
+                }
+            });
         });
-    }
+    });
 }
 
 // ---------- The pill while nothing is dictated ----------
@@ -783,7 +817,8 @@ fn current_strip(app_handle: &AppHandle) -> Option<Strip> {
     );
     let settings = settings::get_settings(app_handle);
     let strip = if settings.overlay_hover_actions && settings.overlay_style != OverlayStyle::None {
-        let (x, y) = calculate_overlay_position(app_handle, OVERLAY_WIDTH, OVERLAY_HEIGHT)?;
+        let (x, y) =
+            calculate_overlay_position(app_handle, OVERLAY_WIDTH, OVERLAY_HEIGHT, &settings)?;
         strip_of(
             Rect::new(x, y, OVERLAY_WIDTH, OVERLAY_HEIGHT),
             settings.overlay_position,
@@ -800,11 +835,12 @@ fn current_strip(app_handle: &AppHandle) -> Option<Strip> {
 }
 
 fn show_idle_on_main(app_handle: &AppHandle) {
+    let settings = settings::get_settings(app_handle);
     let (width, height) = overlay_dimensions(IDLE_STATE);
-    let Some((x, y)) = calculate_overlay_position(app_handle, width, height) else {
+    let Some((x, y)) = calculate_overlay_position(app_handle, width, height, &settings) else {
         return;
     };
-    show_overlay_state_on_main(app_handle, IDLE_STATE);
+    show_overlay_state_on_main(app_handle, IDLE_STATE, None);
     OVERLAY_IDLE_GENERATION.store(
         OVERLAY_SHOW_GENERATION.load(Ordering::SeqCst),
         Ordering::SeqCst,

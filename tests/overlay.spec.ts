@@ -1,0 +1,258 @@
+import { expect, test, type Page } from "@playwright/test";
+import type { Notice } from "../src/bindings";
+
+// Run the actual overlay entry point at the panel's logical size. Only the
+// native event bridge and settings are stand-ins. No microphone or models.
+test.use({ viewport: { width: 266, height: 50 } });
+
+test.beforeEach(async ({ page }) => {
+  await page.route("**/src/overlay/index.html", async (route) => {
+    const response = await route.fetch();
+    const bridge = `<script type="module">
+      import { mockIPC, mockWindows } from "/node_modules/@tauri-apps/api/mocks.js";
+      mockWindows("recording_overlay");
+      window.calls = [];
+      mockIPC((cmd, args) => {
+        if (cmd === "get_app_settings") return { app_language: "en" };
+        window.calls.push([cmd, args]);
+      }, { shouldMockEvents: true });
+      window.emit = (event, payload) =>
+        window.__TAURI_INTERNALS__.invoke("plugin:event|emit", { event, payload });
+    </script>`;
+    await route.fulfill({
+      response,
+      body: (await response.text()).replace("</head>", bridge + "</head>"),
+    });
+  });
+  await page.goto("/src/overlay/index.html");
+  await expect(page.locator(".pill")).toBeAttached();
+});
+
+declare global {
+  interface Window {
+    emit: (name: string, value: unknown) => Promise<void>;
+    calls: unknown[][];
+  }
+}
+
+const send = (page: Page, name: string, value: unknown = null) =>
+  page.evaluate(([event, payload]) => window.emit(event, payload), [
+    name,
+    value,
+  ] as const);
+
+const show = (page: Page, state: string, notice: Notice | null = null) =>
+  send(page, "show-overlay", {
+    state,
+    position: "bottom",
+    align: "center",
+    notice,
+  });
+
+const undo: Notice = {
+  source: "dictation",
+  code: "DictationCancelled",
+  level: "info",
+  detail: null,
+  action: { kind: "recover_dictation", entry_id: 57 },
+};
+
+test("the first buffer lights the wave, lock and spinner share its slot, then a fresh take", async ({
+  page,
+}) => {
+  const pill = page.getByRole("status");
+  const bar = page.locator(".ind-wave i").nth(3);
+  const spinner = page.locator(".ind-spinner");
+  await show(page, "recording");
+  await send(page, "overlay-app", {
+    icon: "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg'/>",
+  });
+  await expect(pill).toHaveAccessibleName("Preparing the microphone");
+  await expect(pill).toHaveCSS("width", "102px");
+  await expect(pill).toHaveCSS("height", "34px");
+  await send(page, "mic-level", [1]);
+  await expect(bar).toHaveCSS("height", "2px");
+  await send(page, "recording-ready");
+  await expect(pill).toHaveAccessibleName("Listening");
+  await send(page, "mic-level", [1]);
+  await expect(bar).toHaveCSS("height", "12px");
+  await send(page, "recording-state-event", { phase: "locked" });
+  await expect(pill).toHaveAccessibleName("Listening hands-free");
+  await expect(pill).toHaveCSS("width", "127px");
+  await expect(page.locator(".ind-lock")).toHaveCSS("opacity", "1");
+  await show(page, "transcribing");
+  await send(page, "recording-state-event", { phase: "stopped" });
+  await expect(pill).toHaveCSS("width", "102px");
+  await expect(spinner).toHaveCSS("opacity", "1");
+  await expect(page.locator(".ind-wave")).toHaveCSS("opacity", "0");
+  await show(page, "processing");
+  await expect(pill).toHaveAccessibleName("Polishing");
+  await send(page, "hide-overlay", false);
+  await expect(spinner).toHaveCSS("animation-play-state", "paused");
+  await send(page, "recording-ready");
+  await show(page, "recording");
+  await expect(pill).toHaveAccessibleName("Preparing the microphone");
+  await expect(bar).toHaveCSS("height", "2px");
+  await expect(spinner).toHaveCSS("opacity", "0");
+  await expect(page.locator(".ind-app")).toHaveCount(0);
+});
+
+test("a lone tap stays hidden and the next recording can preempt a pending Undo", async ({
+  page,
+}) => {
+  await show(page, "recording");
+  await send(page, "recording-state-event", { phase: "tapped" });
+  await send(page, "recording-state-event", { phase: "cancelled" });
+  await expect(page.getByRole("status")).toHaveCount(0);
+  await send(page, "hide-overlay", false);
+  await show(page, "recording");
+  await send(page, "recording-state-event", { phase: "started" });
+  await expect(page.getByRole("status")).toBeVisible();
+  await page.clock.install();
+  await send(page, "hide-overlay", true);
+  await show(page, "notice", undo);
+  await show(page, "recording");
+  await send(page, "recording-ready");
+  // Cross the delayed Undo's deadline.
+  await page.clock.fastForward(300);
+  await expect(page.getByRole("status")).toHaveAccessibleName("Listening");
+  await expect(page.getByRole("alert")).toHaveCount(0);
+});
+
+test("Undo waits for the cancel fade and a replacement error keeps its own action", async ({
+  page,
+}) => {
+  await show(page, "recording");
+  await page.clock.install();
+  await send(page, "hide-overlay", true);
+  await page.setViewportSize({ width: 340, height: 132 });
+  await show(page, "notice", undo);
+  const card = page.getByRole("alert");
+  await expect(page.locator(".pill")).toHaveClass(/is-cancelled/);
+  await page.clock.fastForward(200);
+  await expect(card).toHaveCSS("opacity", "1");
+  const button = page.getByRole("button", { name: "Undo" });
+  await expect(button).toBeInViewport({ ratio: 1 });
+  await button.click();
+  const retry = { kind: "retry_dictation", entry_id: 58 } as const;
+  await show(page, "notice", {
+    ...undo,
+    level: "error",
+    code: "TranscriptionFailed",
+    action: retry,
+  });
+  const retryButton = page.getByRole("button", { name: "Retry" });
+  await retryButton.hover();
+  await expect(page.locator(".card-ring circle")).toHaveCSS(
+    "animation-play-state",
+    "paused",
+  );
+  await retryButton.click();
+  await expect(
+    page.evaluate(() =>
+      window.calls.filter(([cmd]) => cmd === "run_notice_action"),
+    ),
+  ).resolves.toEqual([
+    ["run_notice_action", { action: undo.action }],
+    ["run_notice_action", { action: retry }],
+  ]);
+  await send(page, "hide-overlay", false);
+  await expect(card).toHaveCount(0);
+  await expect(retryButton).toHaveCount(0);
+});
+
+test("reduced motion, top anchor, a failed start and a dismissible card", async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await send(page, "show-overlay", {
+    state: "recording",
+    position: "top",
+    align: "right",
+    notice: null,
+  });
+  const pill = page.getByRole("status");
+  await expect(pill).toHaveCSS("transform", "none");
+  expect(await pill.boundingBox()).toEqual({
+    x: 182,
+    y: 8,
+    width: 76,
+    height: 34,
+  });
+  await expect(page.locator(".ind-spinner")).toHaveCSS(
+    "animation-name",
+    "none",
+  );
+  await page.setViewportSize({ width: 340, height: 132 });
+  await show(page, "notice", {
+    ...undo,
+    level: "error",
+    code: "NoMicrophone",
+    action: null,
+  });
+  await expect(pill).toHaveCount(0);
+  await expect(page.locator(".card-ring circle")).toHaveCSS(
+    "animation-name",
+    "none",
+  );
+  await expect(page.locator(".card-body")).toHaveCSS("opacity", "1");
+  await page.getByRole("button", { name: "Dismiss" }).click();
+  expect(
+    await page.evaluate(() =>
+      window.calls.some(([cmd]) => cmd === "dismiss_overlay_notice"),
+    ),
+  ).toBe(true);
+});
+
+test("the card holds its countdown while hovered and restarts it on replacement", async ({
+  page,
+}) => {
+  await page.clock.install();
+  await page.setViewportSize({ width: 340, height: 132 });
+  const dismissals = () =>
+    page.evaluate(
+      () =>
+        window.calls.filter(([cmd]) => cmd === "dismiss_overlay_notice").length,
+    );
+  await show(page, "notice", undo);
+  const card = page.getByRole("alert");
+  await card.hover();
+  await expect(card).toHaveClass(/is-held/);
+  await page.clock.fastForward(7000);
+  expect(await dismissals()).toBe(0);
+  await show(page, "notice", {
+    ...undo,
+    code: "NoMicrophone",
+    level: "error",
+    action: null,
+  });
+  await expect(card).toHaveClass(/level-error/);
+  await page.clock.fastForward(5000);
+  expect(await dismissals()).toBe(0);
+  await page.mouse.move(1, 1);
+  await expect(card).not.toHaveClass(/is-held/);
+  await page.clock.fastForward(4100);
+  expect(await dismissals()).toBe(1);
+});
+
+test("recording takes over from the idle menu and a double tap locks it", async ({
+  page,
+}) => {
+  await show(page, "idle");
+  const pill = page.getByRole("status");
+  await pill.click({ button: "right" });
+  await expect(page.locator(".ind-chip")).toHaveCount(3);
+  await show(page, "recording");
+  await expect(page.locator(".ind-chip")).toHaveCount(0);
+  await send(page, "recording-ready");
+  await send(page, "recording-state-event", { phase: "tapped" });
+  await expect(pill).toHaveCount(0);
+  await send(page, "recording-state-event", { phase: "locked" });
+  await expect(pill).toHaveAccessibleName("Listening hands-free");
+  await expect(page.locator(".ind-lock")).toHaveCSS("opacity", "1");
+  await send(page, "hide-overlay", true);
+  await send(page, "recording-state-event", { phase: "cancelled" });
+  await show(page, "recording");
+  await expect(pill).toHaveAccessibleName("Preparing the microphone");
+  await expect(page.locator(".ind-lock")).toHaveCSS("opacity", "0");
+});

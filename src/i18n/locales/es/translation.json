@@ -410,8 +410,8 @@
         "channel": "Canal {{n}}"
       },
       "audioFeedback": {
-        "label": "Retroalimentación de audio",
-        "description": "Reproducir sonido cuando la grabación inicia y se detiene"
+        "label": "Sonidos de dictado",
+        "description": "Suena al empezar y terminar de grabar. El tema Cotorra también avisa al cancelar o si el dictado falla."
       },
       "outputDevice": {
         "title": "Dispositivo de salida",
@@ -731,7 +731,7 @@
       },
       "soundTheme": {
         "label": "Tema de sonido",
-        "description": "Elige un tema de sonido para la retroalimentación de inicio y parada de grabación",
+        "description": "Elige los sonidos que acompañan al dictado.",
         "options": {
           "cotorra": "Cotorra",
           "marimba": "Marimba",
@@ -964,6 +964,8 @@
     }
   },
   "overlay": {
+    "arming": "Preparando el micrófono",
+    "handsFree": "Escuchando en modo manos libres",
     "listening": "Escuchando",
     "transcribing": "Transcribiendo",
     "processing": "Puliendo",

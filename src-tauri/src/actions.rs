@@ -1,4 +1,4 @@
-use crate::audio_feedback::{play_feedback_sound, play_feedback_sound_blocking, SoundType};
+use crate::audio_feedback::{Cue, SoundType};
 use crate::audio_toolkit::VadPolicy;
 use crate::cleanup::ahead::WorkAhead;
 use crate::cleanup::{CapturedContext, CleanupManager, CleanupOutcome, Fallback};
@@ -646,6 +646,12 @@ impl ShortcutAction for TranscribeAction {
 
         let binding_id = binding_id.to_string();
         RECORDING_SESSION.fetch_add(1, Ordering::SeqCst);
+        let start_cue = Cue::next();
+        // Acknowledge the key before tray updates and stream planning. Only
+        // the first real mic buffer will light the waveform and sound the cue.
+        let overlay_started = Instant::now();
+        show_recording_overlay(app);
+        let overlay_elapsed = overlay_started.elapsed();
         let tray_started = Instant::now();
         set_tray_state(app, TrayIconState::Recording);
         let tray_elapsed = tray_started.elapsed();
@@ -686,14 +692,6 @@ impl ShortcutAction for TranscribeAction {
         }
         let plan_elapsed = plan_started.elapsed();
 
-        // Sizing the overlay follows the same advertised capability. A model that
-        // doesn't stream (or whose capability is not known yet) gets the compact
-        // pill instead of an oversized transparent live window.
-        let overlay_started = Instant::now();
-        match settings.overlay_style {
-            OverlayStyle::Pill => show_recording_overlay(app),
-            OverlayStyle::None => {} // show_overlay_state no-ops on None anyway
-        }
         // Everything above runs before capture can begin, so each span here is
         // added keypress->capture latency.
         debug!(
@@ -701,7 +699,7 @@ impl ShortcutAction for TranscribeAction {
             kickoff_elapsed,
             tray_elapsed,
             plan_elapsed,
-            overlay_started.elapsed()
+            overlay_elapsed
         );
         debug!("Microphone mode - always_on: {}", is_always_on);
 
@@ -743,18 +741,9 @@ impl ShortcutAction for TranscribeAction {
                     }
 
                     debug!("Microphone is receiving samples; recording is ready");
-                    utils::emit_recording_ready(&app_clone);
+                    utils::emit_recording_ready(&app_clone, generation);
 
-                    // The start chime is a readiness cue, so it must follow the
-                    // first real input callback rather than Stream::play() or a
-                    // fixed delay. The helper returns immediately when feedback
-                    // is disabled; mute still follows the same readiness point.
-                    if rm_clone.is_recording_readiness_current(generation) {
-                        play_feedback_sound_blocking(&app_clone, SoundType::Start);
-                    }
-                    if rm_clone.is_recording_readiness_current(generation) {
-                        rm_clone.apply_mute();
-                    }
+                    start_cue.ready(&app_clone, generation);
                 });
             }
             Err(e) => {
@@ -794,6 +783,7 @@ impl ShortcutAction for TranscribeAction {
     }
 
     fn stop(&self, app: &AppHandle, binding_id: &str, _shortcut_str: &str) {
+        let stop_cue = Cue::next();
         // Prevent a slow microphone from emitting a ready event or start chime
         // after the user has already requested stop.
         app.state::<Arc<AudioRecordingManager>>()
@@ -825,12 +815,6 @@ impl ShortcutAction for TranscribeAction {
             show_transcribing_overlay(app);
         }
 
-        // Unmute before playing audio feedback so the stop sound is audible
-        rm.remove_mute();
-
-        // Play audio feedback for recording stop
-        play_feedback_sound(app, SoundType::Stop);
-
         let binding_id = binding_id.to_string(); // Clone binding_id for the async task
         let post_process = self.post_process;
         let cancel_generation = rm.cancel_generation();
@@ -848,7 +832,11 @@ impl ShortcutAction for TranscribeAction {
                 .try_state::<Arc<CleanupManager>>()
                 .and_then(|cleanup| cleanup.take_work_ahead());
             let stop_recording_time = Instant::now();
-            if let Some(samples) = rm.stop_recording(&binding_id, cancel_generation) {
+            let samples = rm.stop_recording(&binding_id, cancel_generation);
+            // Never record the stop cue into the optional trailing buffer.
+            // A cancellation or a newer cue supersedes this one.
+            stop_cue.finish(&ah, samples.as_ref().map(|_| SoundType::Stop));
+            if let Some(samples) = samples {
                 // Read now: by the time transcribing ends, another take may
                 // have replaced it.
                 let input_silent = rm.last_input_silent();
@@ -1088,19 +1076,21 @@ impl ShortcutAction for TranscribeAction {
                                 std::thread::Builder::new()
                                     .name("paste".into())
                                     .spawn(move || {
-                                        if rm_for_paste.was_cancelled_since(cancel_generation) {
-                                            debug!(
-                                                "Transcription operation cancelled before paste"
-                                            );
-                                            utils::hide_recording_overlay(&ah_clone);
-                                            set_tray_state(&ah_clone, TrayIconState::Idle);
-                                            return;
-                                        }
-
                                         // A new session may have taken over the
                                         // UI while this paste ran.
                                         let owns_ui =
                                             || RECORDING_SESSION.load(Ordering::SeqCst) == session;
+                                        if rm_for_paste.was_cancelled_since(cancel_generation) {
+                                            debug!(
+                                                "Transcription operation cancelled before paste"
+                                            );
+                                            if owns_ui() {
+                                                utils::hide_recording_overlay(&ah_clone);
+                                                set_tray_state(&ah_clone, TrayIconState::Idle);
+                                            }
+                                            return;
+                                        }
+
                                         // With nothing to tell the speaker, the
                                         // indicator goes as soon as the text is in
                                         // the app, not once the clipboard is back.

@@ -876,7 +876,7 @@ fn run_effect(app: &AppHandle, state: &mut CoordinatorState, effect: Effect) {
         }
         // Reports back as `Command::Cancel`, which resets the stage and tells
         // the windows that follow along.
-        Effect::Cancel => crate::utils::cancel_current_operation(app),
+        Effect::Cancel => crate::utils::discard_tap(app),
     }
 }
 

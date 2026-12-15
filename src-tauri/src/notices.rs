@@ -12,6 +12,7 @@
 //! store, the tray or the main window, and it may carry a [`NoticeAction`]
 //! that the card offers as a button.
 
+use crate::audio_feedback::{Cue, SoundType};
 use crate::overlay;
 use crate::tray;
 use crate::tray_i18n::TrayStrings;
@@ -241,6 +242,9 @@ fn publish(app: &AppHandle, active: &[Notice], raised: Option<Notice>) {
 /// overlay.
 pub fn raise(app: &AppHandle, notice: Notice) {
     if notice.source == NoticeSource::Dictation {
+        if notice.level == NoticeLevel::Error {
+            Cue::next().finish(app, Some(SoundType::Error));
+        }
         overlay::show_overlay_notice(app, &notice);
     }
     raise_without_overlay(app, notice);
