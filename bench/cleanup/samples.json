@@ -1100,5 +1100,19 @@
     "text": "He hablado con ese equipo, perdón, con ese no he podido hablar todavía.",
     "expected": "He hablado con ese equipo, perdón, con ese no he podido hablar todavía.",
     "must_contain": ["equipo", "no he podido hablar"]
+  },
+  {
+    "id": "es-last-sentence-left-open",
+    "lang": "es",
+    "text": "Ya he subido los cambios a la rama. Mañana reviso lo que falta de la pantalla de acceso",
+    "expected": "Ya he subido los cambios a la rama. Mañana reviso lo que falta de la pantalla de acceso.",
+    "must_contain": ["Ya he subido los cambios a la rama. Mañana reviso lo que falta de la pantalla de acceso."]
+  },
+  {
+    "id": "es-abbreviation-stop-is-its-own",
+    "lang": "es",
+    "text": "Trae pan, leche, huevos, etc. y lo que veas por ahí que haga falta.",
+    "expected": "Trae pan, leche, huevos, etc. y lo que veas por ahí que haga falta.",
+    "must_contain": ["huevos, etc", "y lo que veas por ahí que haga falta."]
   }
 ]

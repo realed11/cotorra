@@ -637,7 +637,7 @@ pub(crate) const NEVER_LAST: &[&str] = &[
 ];
 
 /// Abbreviations whose stop is their own, not a sentence's.
-const ABBREVIATIONS: &[&str] = &[
+pub(crate) const ABBREVIATIONS: &[&str] = &[
     "etc", "ej", "sr", "sra", "dr", "dra", "vs", "aprox", "núm", "pág", "tel", "ud", "uds", "mr",
     "mrs", "ms", "st", "inc", "ltd", "approx",
 ];

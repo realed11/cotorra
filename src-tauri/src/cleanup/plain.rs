@@ -457,8 +457,13 @@ fn sign_in(text: &str) -> Option<Sign> {
                 .chars()
                 .next()
                 .is_some_and(char::is_lowercase);
-            // "etc., y luego": the stop is the abbreviation's.
-            let abbreviated = gap_before(i).contains(".,");
+            // "etc., y luego", "etc. y luego": the stop is the
+            // abbreviation's.
+            let abbreviated = gap_before(i).contains(".,")
+                || (i > 0
+                    && gap_before(i) == ". "
+                    && crate::audio_toolkit::chunking::ABBREVIATIONS
+                        .contains(&words[i - 1].folded.as_str()));
             if lowered && i > 0 && !follows_a_mark(gap_before(i)) && !abbreviated {
                 return Some(Sign::LowerCaseAfterAStop);
             }
@@ -678,11 +683,33 @@ fn judged_in_language(input: &PromptInput<'_>) -> Result<String, Sign> {
     if term_spelt_otherwise(input).is_some() {
         return Err(Sign::TermSpeltOtherwise);
     }
-    let text = crate::output_rules::cleaned(input.text, input.language);
+    let text = with_final_stop(crate::output_rules::cleaned(input.text, input.language));
     match sign_in(&text) {
         Some(sign) => Err(sign),
         None => Ok(capitalised(text)),
     }
+}
+
+/// `text` with the full stop its last sentence lacks, when the sentences
+/// before it have theirs. The speech model leaves the last one open now and
+/// then, where the recording ends on the last word; on real dictations the
+/// cleanup model, asked for that alone, added the stop and little else.
+/// A text with no sentence end inside it may not be punctuated at all, a
+/// list has no final stop, and both stay as they are for [`sign_in`].
+fn with_final_stop(mut text: String) -> String {
+    let said = text.trim_end();
+    let open = said.chars().next_back().is_some_and(char::is_alphanumeric);
+    let punctuated = said.contains(". ") || said.contains("? ") || said.contains("! ");
+    let list = said.lines().next_back().is_some_and(|line| {
+        line.starts_with("- ")
+            || line
+                .split_once(". ")
+                .is_some_and(|(n, _)| n.parse::<u8>().is_ok())
+    });
+    if open && punctuated && !list && said.len() == text.len() {
+        text.push('.');
+    }
+    text
 }
 
 /// The term of `input`'s vocabulary or names that `said` may hold under
@@ -970,6 +997,25 @@ mod tests {
             Some("Para mañana necesito tres cosas:\n1. Revisar el contrato\n2. Llamar al gestor\n3. Enviar la factura"));
         assert_eq!(plain_en("The plan has three steps. One, migrate the database. Two, update the API. And three, deploy the new frontend.").as_deref(),
             Some("The plan has three steps:\n1. Migrate the database\n2. Update the API\n3. Deploy the new frontend"));
+    }
+
+    #[test]
+    fn a_last_sentence_left_open_is_closed_without_the_model() {
+        assert_eq!(
+            plain("Ya he subido los cambios. Mañana reviso lo que falta del login").as_deref(),
+            Some("Ya he subido los cambios. Mañana reviso lo que falta del login.")
+        );
+        assert_eq!(
+            plain("Trae pan, leche, etc. y lo que veas por ahí.").as_deref(),
+            Some("Trae pan, leche, etc. y lo que veas por ahí.")
+        );
+        // One sentence with no stop may not be punctuated at all, and a
+        // list keeps its items open.
+        assert_eq!(plain("Mañana reviso lo que falta del login"), None);
+        let list = "La compra:\n- Pan\n- Leche";
+        assert_eq!(with_final_stop(list.to_string()), list);
+        let numbered = "Hay dos pasos. Son estos:\n1. Migrar\n2. Probar";
+        assert_eq!(with_final_stop(numbered.to_string()), numbered);
     }
 
     #[test]
