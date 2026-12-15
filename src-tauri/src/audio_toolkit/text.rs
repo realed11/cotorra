@@ -1,3 +1,4 @@
+use icu_normalizer::ComposingNormalizerBorrowed;
 use natural::phonetics::soundex;
 use once_cell::sync::Lazy;
 use regex::Regex;
@@ -8,12 +9,18 @@ use strsim::levenshtein;
 /// Strips punctuation from each word, lowercases, and joins without spaces.
 /// This allows matching "Charge B" against "ChargeBee".
 fn build_ngram(words: &[&str]) -> String {
-    words
-        .iter()
-        .flat_map(|w| w.chars())
-        .filter(|c| c.is_alphanumeric())
-        .flat_map(char::to_lowercase)
-        .collect()
+    let mut key = String::new();
+    for word in words {
+        // Compose a decomposed accent before is_alphanumeric can drop it.
+        // Keep the original bytes for any term we leave alone.
+        let word = ComposingNormalizerBorrowed::new_nfc().normalize(word);
+        key.extend(
+            word.chars()
+                .filter(|c| c.is_alphanumeric())
+                .flat_map(char::to_lowercase),
+        );
+    }
+    key
 }
 
 fn build_match_key(word: &str) -> String {
@@ -147,7 +154,7 @@ fn find_best_match(
     for term in custom_word_match_keys {
         let longest = candidate_len.max(term.len);
         let len_diff = candidate_len.abs_diff(term.len);
-        if len_diff > (longest / 4).max(2) {
+        if matching != Matching::NearMiss && len_diff > (longest / 4).max(2) {
             continue;
         }
 
@@ -159,7 +166,10 @@ fn find_best_match(
         let can_sound_alike = phonetic
             && candidate.as_bytes()[0] == term.key.as_bytes()[0]
             && supports_soundex(&term.key);
-        if !can_sound_alike && least as f64 / longest as f64 >= threshold.min(best_score) {
+        // Keep equal scores for direct corrections. Two equally close
+        // spellings are a reason to keep what was heard.
+        let lower_bound = least as f64 / longest as f64;
+        if !can_sound_alike && (lower_bound >= threshold || lower_bound > best_score) {
             continue;
         }
 
@@ -185,12 +195,18 @@ fn find_best_match(
 
         // Accept if the score is good enough (configurable threshold)
         if combined_score < threshold && combined_score < best_score {
-            best_match = Some(term.word_index);
+            best_match = Some(term);
             best_score = combined_score;
+        } else if matching == Matching::NearMiss
+            && combined_score == best_score
+            && best_match
+                .is_some_and(|best| best.word_index != term.word_index && best.key != term.key)
+        {
+            best_match = None;
         }
     }
 
-    best_match.map(|m| (m, best_score))
+    best_match.map(|m| (m.word_index, best_score))
 }
 
 /// The custom words `text` plausibly holds: said as they are, or misheard
@@ -388,7 +404,10 @@ fn correct_custom_words(
             let ngram_words = &words[i..i + n];
             // Extract punctuation from first and last words of the n-gram.
             let (prefix, _) = extract_punctuation(ngram_words[0]);
-            let (_, suffix) = extract_punctuation(ngram_words[n - 1]);
+            // A final decomposed accent belongs to the replaced word,
+            // not the punctuation we keep after it.
+            let last = ComposingNormalizerBorrowed::new_nfc().normalize(ngram_words[n - 1]);
+            let (_, suffix) = extract_punctuation(&last);
 
             // Preserve case from first word.
             let corrected = preserve_case_pattern(ngram_words[0], replacement);
@@ -839,6 +858,48 @@ mod tests {
         let terms = terms(&["Posthog", "PostDog"]);
         for text in ["lo miro en posthog ahora", "lo miro en Postdog ahora"] {
             assert_eq!(apply_custom_words_near_misses(text, &terms, 0.18), text);
+        }
+    }
+
+    #[test]
+    fn near_misses_use_the_configured_distance_and_canonical_letters() {
+        let post = terms(&["Posthog"]);
+        assert_eq!(apply_custom_words_near_misses("post", &post, 0.18), "post");
+        assert_eq!(
+            apply_custom_words_near_misses("post", &post, 0.50),
+            "Posthog"
+        );
+        let composed = terms(&["Córtora"]);
+        let decomposed = "CO\u{301}RTORA";
+        assert_eq!(
+            apply_custom_words_near_misses("Vino Perake\u{301}.", &terms(&["Paraké"]), 0.18),
+            "Vino Paraké."
+        );
+        assert_eq!(
+            apply_custom_words_near_misses(decomposed, &composed, 0.18),
+            decomposed
+        );
+        assert_eq!(
+            apply_custom_words_near_misses("CóRtOrA", &terms(&[decomposed]), 0.18),
+            "CóRtOrA"
+        );
+        assert_eq!(
+            apply_custom_words_near_misses("Lo vio en Co\u{301}tora.", &composed, 0.18),
+            "Lo vio en Córtora."
+        );
+    }
+
+    #[test]
+    fn a_tie_is_not_enough_to_pick_a_dictionary_spelling() {
+        assert_eq!(
+            apply_custom_words_near_misses("Ver post hoc.", &terms(&["PostHog", "Post Hog"]), 0.18),
+            "Ver PostHog."
+        );
+        for choices in [["PostDog", "PostHog"], ["PostHog", "PostDog"]] {
+            assert_eq!(
+                apply_custom_words_near_misses("Ver PostLog.", &terms(&choices), 0.18),
+                "Ver PostLog."
+            );
         }
     }
 
