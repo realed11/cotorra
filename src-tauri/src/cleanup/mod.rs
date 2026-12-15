@@ -1242,6 +1242,7 @@ mod tests {
             bundle_id: "com.tinyspeck.slackmacgap".to_string(),
             window_title: Some("general".to_string()),
             text_before_cursor: Some("Creo que".to_string()),
+            text_after_cursor: None,
             selected_text: None,
             at_field_start: false,
             secure_field: false,

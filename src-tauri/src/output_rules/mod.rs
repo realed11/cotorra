@@ -25,7 +25,8 @@
 //!    [`learned`] spellings, dictionary [`corrections`] and text shortcuts are applied, and doubled
 //!    [`punctuation`] is collapsed. In an email app the greeting and the
 //!    sign-off get lines of their own ([`email`]).
-//! 4. [`Rules::join`]: the text meets what is before the cursor.
+//! 4. [`Rules::join`]: the text meets what is before the cursor, and what
+//!    is after it.
 //! 5. [`compose`]: the result is a list of [`OutputAction`]s, so "press
 //!    Enter" is a step of its own and never text.
 
@@ -147,9 +148,18 @@ impl<'a> Rules<'a> {
         self
     }
 
-    /// `text`, joined to what is before the cursor in `context`.
+    /// `text`, joined to what is before the cursor in `context`, and to
+    /// what is after it.
     pub fn join(&self, text: &str, context: Option<&DictationContext>) -> String {
-        join::join(text, cursor_before(context), &self.casing)
+        let before = cursor_before(context);
+        let joined = join::join(text, before, &self.casing);
+        let after = context
+            .filter(|context| !context.secure_field)
+            .and_then(|context| context.text_after_cursor.as_deref());
+        match (before, after) {
+            (CursorBefore::Unknown, _) | (_, None) => joined,
+            (_, Some(after)) => join::meet(&joined, before, after),
+        }
     }
 }
 
@@ -504,6 +514,15 @@ mod tests {
             " Plumify lo sabe."
         );
         let empty = context(None);
+        // Inside a sentence the dictation is part of it.
+        let inside = DictationContext {
+            text_after_cursor: Some("en la oficina.".to_string()),
+            ..context(Some("Quedamos "))
+        };
+        assert_eq!(
+            rules.join("Mañana por la tarde.", Some(&inside)),
+            "mañana por la tarde "
+        );
         assert_eq!(rules.join("hola.", Some(&empty)), "Hola.");
         assert_eq!(rules.join("hola.", None), "hola.");
     }

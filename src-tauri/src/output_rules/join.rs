@@ -298,9 +298,156 @@ pub fn join(text: &str, before: CursorBefore, casing: &Casing) -> String {
     }
 }
 
+/// `text`, already joined to `before`, as it should meet `after`, the text
+/// that follows the cursor on its line.
+///
+/// A dictation put in the middle of a sentence is part of it: when the text
+/// before does not end a sentence and the text after goes on in lower case
+/// or with punctuation ("Quedamos | en la oficina", "Hola|, ¿qué tal?"),
+/// the full stop that ends a one-sentence dictation goes. A space follows
+/// the dictation when the next character is a letter, a digit or an opening
+/// mark, so "mañana" before "en la oficina" does not paste as "mañanaen".
+/// Nothing changes at the end of a line, before a line break, or in a
+/// dictation that ends a line of its own.
+pub fn meet(text: &str, before: CursorBefore, after: &str) -> String {
+    let line = after.split(['\n', '\r']).next().unwrap_or_default();
+    let next_word = line.trim_start_matches([' ', '\t']);
+    let Some(next) = next_word.chars().next() else {
+        return text.to_string();
+    };
+    let Some(last) = text.chars().next_back() else {
+        return String::new();
+    };
+    if last.is_whitespace() {
+        return text.to_string();
+    }
+    let adjacent = next_word.len() == line.len();
+
+    // Whether the cursor sits inside a sentence: something of it before,
+    // and its rest after.
+    let sentence_before = match before {
+        CursorBefore::Text(before) => before
+            .rsplit(['\n', '\r'])
+            .next()
+            .and_then(|line| last_significant(line.trim_end_matches([' ', '\t'])))
+            .is_some_and(|c| c.is_alphanumeric() || matches!(c, ',' | ';')),
+        CursorBefore::FieldStart | CursorBefore::Unknown => false,
+    };
+    let closes = matches!(next, ',' | ';' | ':' | '.' | '!' | '?' | '…') || CLOSERS.contains(&next);
+    let goes_on = next.is_lowercase() || (adjacent && closes);
+
+    let mut joined = text.to_string();
+    if sentence_before && goes_on && ends_with_its_only_stop(text) {
+        joined.pop();
+    }
+    let unspaced =
+        is_unspaced_script(next) || joined.chars().next_back().is_some_and(is_unspaced_script);
+    if adjacent && !unspaced && (next.is_alphanumeric() || OPENERS.contains(&next)) {
+        joined.push(' ');
+    }
+    joined
+}
+
+/// Whether `text` is one sentence that ends in a full stop: no other
+/// sentence end or line break inside it, and no ellipsis or abbreviation's
+/// stop at its end ("etc.", "p.m.").
+fn ends_with_its_only_stop(text: &str) -> bool {
+    let Some(sentence) = text.strip_suffix('.') else {
+        return false;
+    };
+    let last_word = sentence
+        .rsplit(|c: char| c.is_whitespace())
+        .next()
+        .unwrap_or_default();
+    sentence
+        .chars()
+        .next_back()
+        .is_some_and(char::is_alphanumeric)
+        && !last_word.contains('.')
+        && !matches!(
+            last_word.to_lowercase().as_str(),
+            "etc" | "ej" | "aprox" | "approx"
+        )
+        && !sentence.contains(['\n', '\r', '!', '?', '…'])
+        && !sentence.contains(". ")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn met(before: &str, text: &str, after: &str) -> String {
+        let before = CursorBefore::Text(before);
+        meet(&join(text, before, &Casing::default()), before, after)
+    }
+
+    #[test]
+    fn a_dictation_inside_a_sentence_loses_its_stop_and_gets_a_space() {
+        assert_eq!(
+            met("Quedamos ", "Mañana por la tarde.", "en la oficina."),
+            "mañana por la tarde "
+        );
+        assert_eq!(
+            met("Quedamos", "Mañana por la tarde.", " en la oficina."),
+            " mañana por la tarde"
+        );
+        assert_eq!(met("Hola", "Buenos días.", ", ¿qué tal?"), " buenos días");
+        assert_eq!(
+            met("I will send it ", "Tomorrow morning.", "to the team."),
+            "tomorrow morning "
+        );
+    }
+
+    #[test]
+    fn a_dictation_between_sentences_keeps_its_stop() {
+        assert_eq!(
+            met(
+                "Hola Marta. ",
+                "Te escribo por lo de ayer.",
+                "Luego hablamos."
+            ),
+            "Te escribo por lo de ayer. "
+        );
+        assert_eq!(
+            met("Hola Marta.", "Te escribo.", " Luego hablamos."),
+            " Te escribo."
+        );
+        // A sentence before a word in lower case may be a sentence of its own.
+        assert_eq!(
+            met("", "Hola a todos.", "mañana seguimos"),
+            "Hola a todos. "
+        );
+        assert_eq!(
+            met("Listo. ", "Lo reviso.", "y luego te digo"),
+            "Lo reviso. "
+        );
+    }
+
+    #[test]
+    fn the_end_of_a_line_changes_nothing() {
+        assert_eq!(met("Quedamos ", "Mañana.", ""), "mañana.");
+        assert_eq!(met("Quedamos ", "Mañana.", "\nOtra línea"), "mañana.");
+        assert_eq!(met("Quedamos ", "Mañana.", "   "), "mañana.");
+        assert_eq!(met("Quedamos ", "Mañana.\n", "en la oficina"), "mañana.\n");
+    }
+
+    #[test]
+    fn only_the_stop_of_a_single_sentence_goes() {
+        assert_eq!(
+            met("Quedamos ", "Mañana. O pasado.", "en la oficina"),
+            "mañana. O pasado. "
+        );
+        assert_eq!(met("Quedamos ", "¿Mañana?", "en la oficina"), "¿mañana? ");
+        assert_eq!(
+            met("Quedamos ", "A las 5 p.m.", "en la oficina"),
+            "a las 5 p.m. "
+        );
+        assert_eq!(
+            met("Trae pan, leche, ", "Huevos, etc.", "y lo que veas"),
+            "huevos, etc. "
+        );
+        assert_eq!(met("今日は", "いい天気です。", "明日も"), "いい天気です。");
+    }
 
     fn joined(before: &str, text: &str) -> String {
         join(text, CursorBefore::Text(before), &Casing::default())

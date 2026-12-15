@@ -133,6 +133,9 @@ pub struct DictationContext {
     /// The end of the text before the cursor, or before the selection the
     /// dictation will replace.
     pub text_before_cursor: Option<String>,
+    /// The start of the text after the cursor, or after the selection the
+    /// dictation will replace.
+    pub text_after_cursor: Option<String>,
     pub selected_text: Option<String>,
     /// Nothing comes before the cursor: it sits at the very start of the
     /// field, or the field shows only its placeholder.
@@ -204,6 +207,7 @@ pub fn capture(app: &AppHandle, wait_for_wake: bool) -> Option<DictationContext>
         bundle_id: identity.bundle_id,
         window_title: focus.window_title,
         text_before_cursor: focus.text_before_cursor,
+        text_after_cursor: focus.text_after_cursor,
         selected_text: focus.selected_text,
         at_field_start: focus.at_field_start,
         secure_field: focus.secure_field,
