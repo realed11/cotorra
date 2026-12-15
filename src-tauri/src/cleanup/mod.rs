@@ -123,10 +123,25 @@ impl CleanupOutcome {
     }
 }
 
+/// What a cleanup did with a dictation's pieces: how much of it was ready,
+/// or needed no model, when the key came up.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PieceStats {
+    /// Pieces the cleanup worked on.
+    pub pieces: usize,
+    /// Pieces whose reply had been asked for while the speaker talked.
+    pub ahead: usize,
+    /// Pieces the rules cleaned without the model.
+    pub by_rules: usize,
+    /// How long the dictation waited for the model to load.
+    pub load_wait: Duration,
+}
+
 /// One dictation's cleanup and how long its stages took.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CleanupReport {
     pub outcome: CleanupOutcome,
+    pub pieces: PieceStats,
     /// Corrections already made before the model. A skipped, late or
     /// rejected reply must not undo those, or conceal a server error.
     prepared: Option<String>,
@@ -446,11 +461,27 @@ pub async fn clean_text(
     input: &PromptInput<'_>,
     ahead: Option<&ahead::WorkAhead>,
 ) -> CleanupOutcome {
+    clean_text_counted(server, launch, format, input, ahead)
+        .await
+        .0
+}
+
+/// [`clean_text`], with what it did with the pieces.
+async fn clean_text_counted(
+    server: &Arc<LlamaServer>,
+    launch: Launch,
+    format: PromptFormat,
+    input: &PromptInput<'_>,
+    ahead: Option<&ahead::WorkAhead>,
+) -> (CleanupOutcome, PieceStats) {
     if input.text.chars().count() > MAX_DICTATION_CHARS {
-        return CleanupOutcome::Skipped(Skip::Transcript(guard::SkipReason::TooLong));
+        return (
+            CleanupOutcome::Skipped(Skip::Transcript(guard::SkipReason::TooLong)),
+            PieceStats::default(),
+        );
     }
     let pieces = release_pieces(input, ahead);
-    clean_pieces(server, launch, format, input, pieces, ahead).await
+    clean_pieces_counted(server, launch, format, input, pieces, ahead).await
 }
 
 /// [`clean_text`] with the cut already made: `pieces` joined back together
@@ -464,6 +495,20 @@ pub(crate) async fn clean_pieces(
     pieces: Vec<Piece<'_>>,
     ahead: Option<&ahead::WorkAhead>,
 ) -> CleanupOutcome {
+    clean_pieces_counted(server, launch, format, input, pieces, ahead)
+        .await
+        .0
+}
+
+async fn clean_pieces_counted(
+    server: &Arc<LlamaServer>,
+    launch: Launch,
+    format: PromptFormat,
+    input: &PromptInput<'_>,
+    pieces: Vec<Piece<'_>>,
+    ahead: Option<&ahead::WorkAhead>,
+) -> (CleanupOutcome, PieceStats) {
+    let mut stats = PieceStats::default();
     let asked = pieces
         .iter()
         .filter(|piece| matches!(piece, Piece::Text(text) if guard::skip_reason(text).is_none()))
@@ -471,8 +516,9 @@ pub(crate) async fn clean_pieces(
     if asked == 0 {
         // Nothing for the model; say why, as one request would.
         let reason = guard::skip_reason(input.text).unwrap_or(guard::SkipReason::TooShort);
-        return CleanupOutcome::Skipped(Skip::Transcript(reason));
+        return (CleanupOutcome::Skipped(Skip::Transcript(reason)), stats);
     }
+    stats.pieces = asked;
 
     let vocabularies = piece_vocabularies(&pieces, input);
     let piece_inputs = piece_inputs(input, &pieces, &vocabularies);
@@ -481,17 +527,26 @@ pub(crate) async fn clean_pieces(
     let for_the_model = piece_inputs
         .iter()
         .zip(&judgments)
-        .any(|(piece, result)| result.is_err() && guard::skip_reason(piece.text).is_none());
-    if for_the_model {
+        .filter(|(piece, result)| result.is_err() && guard::skip_reason(piece.text).is_none())
+        .count();
+    stats.by_rules = asked.saturating_sub(for_the_model);
+    if for_the_model > 0 {
         let waited = Instant::now();
-        match tokio::time::timeout(LOAD_WAIT, server.ensure_ready(launch.clone())).await {
-            Err(_) => return CleanupOutcome::Fallback(Fallback::Loading),
-            Ok(Err(e)) => return CleanupOutcome::Fallback(Fallback::Server(format!("{e:#}"))),
-            Ok(Ok(_)) => {}
-        }
+        let ready = tokio::time::timeout(LOAD_WAIT, server.ensure_ready(launch.clone())).await;
         let waited = waited.elapsed();
         if waited > Duration::from_millis(50) {
             debug!("Cleanup waited {waited:?} for the model to load");
+            stats.load_wait = waited;
+        }
+        match ready {
+            Err(_) => return (CleanupOutcome::Fallback(Fallback::Loading), stats),
+            Ok(Err(e)) => {
+                return (
+                    CleanupOutcome::Fallback(Fallback::Server(format!("{e:#}"))),
+                    stats,
+                )
+            }
+            Ok(Ok(_)) => {}
         }
     }
 
@@ -525,14 +580,14 @@ pub(crate) async fn clean_pieces(
             }
         });
     let outcomes = join_all(requests).await;
+    stats.ahead = ahead_hits.into_inner();
     if ahead.is_some() {
         debug!(
             "Cleanup: {} of {} pieces were cleaned while the speaker talked",
-            ahead_hits.into_inner(),
-            asked
+            stats.ahead, asked
         );
     }
-    assemble(&pieces, outcomes)
+    (assemble(&pieces, outcomes), stats)
 }
 
 /// The pieces a dictation is cleaned in once the key is up: those cleaned
@@ -1002,6 +1057,14 @@ impl CleanupManager {
         }
     }
 
+    /// The model the cleanup would run with and whether its server has it
+    /// loaded right now; `None` when the cleanup is off or has no model.
+    pub fn model_state(&self, settings: &AppSettings) -> Option<(&'static str, bool)> {
+        let model = self.usable_model(settings).ok()?;
+        let loaded = self.server.is_ready_with(&model.path_in(&self.models_dir));
+        Some((model.name, loaded))
+    }
+
     /// Loads the cleanup model in the background, when it is enabled and
     /// downloaded. Returns at once.
     pub fn warm_model(self: &Arc<Self>, settings: &AppSettings) {
@@ -1048,8 +1111,8 @@ impl CleanupManager {
     ) -> CleanupReport {
         let started = Instant::now();
         let mut prepared = None;
-        let outcome = match self.usable_model(settings) {
-            Err(skip) => CleanupOutcome::Skipped(skip),
+        let (outcome, pieces) = match self.usable_model(settings) {
+            Err(skip) => (CleanupOutcome::Skipped(skip), PieceStats::default()),
             Ok(model) => {
                 let context = context
                     .context
@@ -1081,6 +1144,7 @@ impl CleanupManager {
         }
         CleanupReport {
             outcome,
+            pieces,
             prepared,
             context_read: context.read_in,
             elapsed: started.elapsed(),
@@ -1092,13 +1156,19 @@ impl CleanupManager {
         model: &CleanupModel,
         input: &PromptInput<'_>,
         ahead: Option<&ahead::WorkAhead>,
-    ) -> CleanupOutcome {
+    ) -> (CleanupOutcome, PieceStats) {
         let launch = match self.launch(model) {
             Ok(launch) => launch,
-            Err(e) => return CleanupOutcome::Fallback(Fallback::Server(format!("{e:#}"))),
+            Err(e) => {
+                return (
+                    CleanupOutcome::Fallback(Fallback::Server(format!("{e:#}"))),
+                    PieceStats::default(),
+                )
+            }
         };
         let started = Instant::now();
-        let outcome = clean_text(&self.server, launch, model.format, input, ahead).await;
+        let (outcome, pieces) =
+            clean_text_counted(&self.server, launch, model.format, input, ahead).await;
         match &outcome {
             CleanupOutcome::Cleaned(_) => {
                 info!("Cleanup with {} took {:?}", model.name, started.elapsed())
@@ -1110,7 +1180,7 @@ impl CleanupManager {
                 started.elapsed()
             ),
         }
-        outcome
+        (outcome, pieces)
     }
 
     /// Call after a cleanup setting changed: a server that is off, or holds
@@ -1507,6 +1577,7 @@ mod tests {
         );
         let report = |outcome| CleanupReport {
             outcome,
+            pieces: PieceStats::default(),
             prepared: Some(text.to_string()),
             context_read: None,
             elapsed: Duration::ZERO,
