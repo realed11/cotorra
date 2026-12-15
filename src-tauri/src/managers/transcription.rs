@@ -944,17 +944,15 @@ impl TranscriptionManager {
         };
         self.touch_activity();
 
-        // Whether the session has been told of the pause since the last audio.
-        let mut idle_told = false;
         // When the pause the session was told of began.
         let mut idle_since: Option<Instant> = None;
         loop {
-            let cmd = if session.wants_idle() && !idle_told {
-                match rx.recv_timeout(SPEAKER_IDLE) {
+            let cmd = if let Some(wait) = session.idle_timeout().filter(|_| idle_since.is_none()) {
+                let since = Instant::now();
+                match rx.recv_timeout(wait) {
                     Ok(cmd) => cmd,
                     Err(mpsc::RecvTimeoutError::Timeout) => {
-                        idle_told = true;
-                        idle_since = Some(Instant::now());
+                        idle_since = Some(since);
                         if !cancelled.load(Ordering::Acquire) {
                             session.idle();
                         }
@@ -974,10 +972,9 @@ impl TranscriptionManager {
                     if cancelled.load(Ordering::Acquire) {
                         continue;
                     }
-                    idle_told = false;
                     if idle_since
                         .take()
-                        .is_some_and(|since| since.elapsed() + SPEAKER_IDLE >= LONG_PAUSE)
+                        .is_some_and(|since| since.elapsed() >= LONG_PAUSE)
                     {
                         session.long_pause();
                     }

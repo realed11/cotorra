@@ -390,36 +390,31 @@ impl CoordinatorState {
             held_binding,
         ) {
             PttAction::CancelRelease => {
-                if input.mode != ShortcutActivation::HoldOrDoubleTap {
-                    self.pending_release = None;
-                    return None;
-                }
-                // In hold-or-double-tap a press this soon after a release is
-                // the second tap of a quick double tap, not an auto-repeat:
-                // macOS never sends a held key as release/press pairs, and a
-                // fast double tap leaves well under `RELEASE_GRACE` between
-                // its taps. Settle the release now, as a tap or as the end of
-                // a hold, and let the press through to be read against that.
-                if let Some(effect) = self.on_grace_expired() {
-                    return Some(effect);
-                }
+                self.pending_release = None;
+                return None;
             }
             PttAction::DeferRelease => {
-                self.pending_release = Some(PendingRelease {
+                let release = PendingRelease {
                     hold_threshold: input.effective_hold_threshold(),
                     mode: input.mode,
                     binding_id: input.binding_id,
                     hotkey_string: input.hotkey_string,
                     deadline: now + RELEASE_GRACE,
                     released_at: now,
-                });
+                };
+                // In double-tap mode a new press never cancels a release.
+                // A hold ends now, and even a very fast second tap must
+                // find the double-tap window already open.
+                if input.mode == ShortcutActivation::HoldOrDoubleTap {
+                    return self.resolve_release(release);
+                }
+                self.pending_release = Some(release);
                 return None;
             }
             PttAction::Passthrough => {}
         }
 
         // Debounce rapid-fire press events (key repeat / double-tap).
-        // Releases in the hold modes are deferred above to absorb X11 auto-repeat.
         // External triggers are exempt: each one is a deliberate edge from the
         // user's own integration, and dropping it desyncs toggle parity.
         if input.is_pressed && !input.external {
@@ -543,6 +538,10 @@ impl CoordinatorState {
     /// holding — the live recording, or a press remembered while busy.
     fn on_grace_expired(&mut self) -> Option<Effect> {
         let pending = self.pending_release.take()?;
+        self.resolve_release(pending)
+    }
+
+    fn resolve_release(&mut self, pending: PendingRelease) -> Option<Effect> {
         match &self.stage {
             Stage::Recording(id) if *id == pending.binding_id => self.finish_hold(
                 pending.binding_id,
@@ -1446,15 +1445,14 @@ mod tests {
     // tap records nothing.
     // ---------------------------------------------------------------------
 
-    /// Press, then release `held` later, and let the release grace run out.
+    /// Press, then release `held` later.
     fn tap(state: &mut CoordinatorState, at: Instant, held: Duration) -> Option<Effect> {
         let mode = ShortcutActivation::HoldOrDoubleTap;
         assert!(matches!(
             state.on_input(input(mode, true), at),
             Some(Effect::Start { .. })
         ));
-        assert!(state.on_input(input(mode, false), at + held).is_none());
-        state.on_deadline(at + held + RELEASE_GRACE)
+        state.on_input(input(mode, false), at + held)
     }
 
     #[test]
@@ -1520,12 +1518,8 @@ mod tests {
         assert!(state.next_deadline().is_none());
     }
 
-    /// A quick double tap leaves less than `RELEASE_GRACE` between the first
-    /// release and the second press. That press used to be taken for an
-    /// auto-repeat and swallow the release, so the two taps read as one and
-    /// the recording was discarded as a lone tap.
     #[test]
-    fn double_tap_quick_second_tap_inside_the_release_grace_locks() {
+    fn double_tap_quick_second_tap_locks() {
         let mode = ShortcutActivation::HoldOrDoubleTap;
         let mut state = CoordinatorState::new();
         let t0 = Instant::now();
@@ -1534,7 +1528,8 @@ mod tests {
             Some(Effect::Start { .. })
         ));
         assert!(state.on_input(input(mode, false), t0 + ms(80)).is_none());
-        // 35 ms later, before the grace runs out.
+        assert_eq!(state.next_deadline(), Some(t0 + ms(80) + DOUBLE_TAP_WINDOW));
+        // Just 35 ms after the first release.
         assert!(state.on_input(input(mode, true), t0 + ms(115)).is_none());
         assert!(state.is_recording_locked(), "the second tap must lock");
         assert!(state.on_input(input(mode, false), t0 + ms(190)).is_none());
@@ -1547,18 +1542,24 @@ mod tests {
         ));
     }
 
-    /// A press right after a long hold's release still ends that hold.
     #[test]
-    fn double_tap_press_inside_the_grace_after_a_hold_stops_the_hold() {
+    fn a_hold_ends_immediately_and_a_new_press_is_remembered() {
         let mode = ShortcutActivation::HoldOrDoubleTap;
         let mut state = CoordinatorState::new();
         let t0 = Instant::now();
         state.on_input(input(mode, true), t0);
         let released = t0 + HOLD_THRESHOLD + ms(500);
-        assert!(state.on_input(input(mode, false), released).is_none());
         assert!(matches!(
-            state.on_input(input(mode, true), released + ms(30)),
+            state.on_input(input(mode, false), released),
             Some(Effect::Stop { .. })
+        ));
+        assert!(state.next_deadline().is_none());
+        assert!(state
+            .on_input(input(mode, true), released + ms(30))
+            .is_none());
+        assert!(matches!(
+            state.on_processing_finished(),
+            Some(Effect::Start { .. })
         ));
     }
 
@@ -1600,7 +1601,7 @@ mod tests {
         let t1 = t0 + ms(1000);
         assert!(state.on_input(input(mode, true), t1).is_none());
         assert!(state.on_input(input(mode, false), t1 + ms(80)).is_none());
-        assert!(state.on_deadline(t1 + ms(80) + RELEASE_GRACE).is_none());
+        assert!(state.next_deadline().is_none());
         assert!(state.on_processing_finished().is_none());
         assert_eq!(state.stage, Stage::Idle);
     }

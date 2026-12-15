@@ -104,6 +104,9 @@ pub(super) struct ChunkedDecode<'a> {
     model_id: String,
     cutter: Cutter,
     transcripts: Vec<Transcript>,
+    /// The only transcript is a tentative read of the uncut first chunk.
+    /// It is final on release and discarded on the very next audio frame.
+    previewed: bool,
     /// The first run that failed or was cancelled; nothing more is decoded
     /// after it.
     failure: Option<EngineError>,
@@ -138,6 +141,7 @@ impl<'a> ChunkedDecode<'a> {
                 ChunkPlan::Pauses => Cutter::Pauses(PauseCutter::new(make_scorer, first_min)),
             },
             transcripts: Vec::new(),
+            previewed: false,
             failure: None,
             on_partial: None,
             after_long_pause: false,
@@ -182,17 +186,37 @@ impl<'a> ChunkedDecode<'a> {
 
     /// Adds audio, decoding each chunk it makes certain.
     pub(super) fn push(&mut self, pcm: Vec<f32>) {
-        if self.failure.is_some() {
+        if self.failure.is_some() || pcm.is_empty() {
             return;
+        }
+        if std::mem::take(&mut self.previewed) {
+            debug_assert_eq!(self.transcripts.len(), 1);
+            self.transcripts.clear();
         }
         let chunks = self.cutter.push(pcm);
         self.decode(chunks);
     }
 
+    /// A language detector must still get its full window. Speculate only
+    /// when the setup is independent of audio.
+    pub(super) fn can_preview(&self) -> bool {
+        matches!(&self.cutter, Cutter::Pauses(cutter) if cutter.can_preview())
+            && !matches!(&self.setup, ChunkSetup::Pending(p) if p.plan.detects())
+    }
+
     /// No audio has come for a while: the speaker paused. With the pause
     /// plan, what came before is decoded now.
     pub(super) fn idle(&mut self) {
-        if self.failure.is_some() {
+        if self.failure.is_some() || self.previewed {
+            return;
+        }
+        if self.can_preview() {
+            if let Cutter::Pauses(cutter) = &mut self.cutter {
+                if let Some(audio) = cutter.early_preview() {
+                    self.previewed = true;
+                    self.decode(vec![audio]);
+                }
+            }
             return;
         }
         let chunks = self.cutter.idle();
@@ -216,7 +240,7 @@ impl<'a> ChunkedDecode<'a> {
     /// Decodes what is left. Every chunk's transcript in order and the setup
     /// they ran with, or the run that failed or was cancelled.
     pub(super) fn finish(mut self) -> Result<(Vec<Transcript>, RunSetup), EngineError> {
-        if self.failure.is_none() {
+        if self.failure.is_none() && !self.previewed {
             let chunks = self.cutter.finish();
             self.decode(chunks);
         }
@@ -263,7 +287,7 @@ impl<'a> ChunkedDecode<'a> {
         sink(PartialTranscript {
             text,
             language: setup.spoken_language(detected.as_deref()).language,
-            settled: self.cutter.all_cut(),
+            settled: self.previewed || self.cutter.all_cut(),
         });
     }
 

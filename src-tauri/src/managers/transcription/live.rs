@@ -3,6 +3,7 @@
 
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use log::{debug, error, info};
 use transcribe_cpp::StreamOptions;
@@ -100,9 +101,15 @@ impl<'a> LiveSession<'a> {
         }
     }
 
-    /// Whether [`Self::idle`] does anything.
-    pub(super) fn wants_idle(&self) -> bool {
-        matches!(self.decoder, LiveDecoder::Chunked(_))
+    /// A tentative read never cuts audio, so two missed capture frames
+    /// plus slack are enough to check for silence. Keep the full wait
+    /// before a permanent cut.
+    pub(super) fn idle_timeout(&self) -> Option<Duration> {
+        match &self.decoder {
+            LiveDecoder::Stream(..) => None,
+            LiveDecoder::Chunked(chunks) if chunks.can_preview() => Some(Duration::from_millis(80)),
+            LiveDecoder::Chunked(_) => Some(super::SPEAKER_IDLE),
+        }
     }
 
     /// No audio has come for a while: the speaker paused.

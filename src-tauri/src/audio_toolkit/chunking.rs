@@ -451,6 +451,17 @@ impl PauseCutter {
         chunks
     }
 
+    pub(crate) fn can_preview(&self) -> bool {
+        self.start == 0 && (MIN_IDLE_CHUNK_SAMPLES..self.min_chunk).contains(&self.pending())
+    }
+
+    /// What a release now would decode, when a pause came too soon to cut
+    /// the first chunk. Keep every sample here in case the speaker goes on.
+    pub(crate) fn early_preview(&mut self) -> Option<Vec<f32>> {
+        (self.can_preview() && self.ends_in_silence() && !self.unscored)
+            .then(|| self.pending.clone())
+    }
+
     /// The speaker is silent: no audio has come for a while. Everything so
     /// far is a chunk if it is long enough.
     pub fn idle(&mut self) -> Vec<Vec<f32>> {
@@ -1100,6 +1111,35 @@ mod tests {
             vec![said(1.0).len() + said(2.0).len()]
         );
         assert!(cutter.finish().is_empty(), "nothing is left");
+    }
+
+    #[test]
+    fn a_short_preview_never_cuts_the_first_phrase_in_two() {
+        let mut cutter = pause_cutter(6.0, None);
+        push_frames(&mut cutter, &speech(2.5));
+        assert!(cutter.early_preview().is_none(), "still speaking");
+        let gap = clip(&[0.0; 16]);
+        push_frames(&mut cutter, &gap);
+        let first = [speech(2.5), gap].concat();
+        assert_eq!(cutter.early_preview(), Some(first.clone()));
+        assert!(cutter.idle().is_empty());
+        assert!(cutter.long_pause().is_empty());
+        let rest = said(4.0);
+        push_frames(&mut cutter, &rest);
+        assert!(cutter.early_preview().is_none());
+        assert_eq!(cutter.idle(), vec![[first, rest].concat()]);
+        push_frames(&mut cutter, &said(2.1));
+        assert!(cutter.early_preview().is_none(), "only the first chunk");
+    }
+
+    #[test]
+    fn an_early_preview_is_exactly_what_release_would_decode() {
+        let mut cutter = pause_cutter(6.0, None);
+        push_frames(&mut cutter, &said(0.7));
+        assert!(cutter.early_preview().is_none(), "too short to speculate");
+        push_frames(&mut cutter, &said(2.0));
+        let preview = cutter.early_preview().expect("a short utterance");
+        assert_eq!(cutter.finish(), vec![preview]);
     }
 
     #[test]
