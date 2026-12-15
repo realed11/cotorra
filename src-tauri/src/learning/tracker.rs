@@ -3,7 +3,7 @@
 //!
 //! The field is read in a sequential loop (read, wait, read again), never on
 //! overlapping timers: a slow app then only slows this loop, not the next
-//! paste. The paste is located once, right before the cursor, and pinned by
+//! paste. The paste is located once, at the cursor, and pinned by
 //! the text before and after it, so any later state of the field maps back to
 //! the region that holds what was pasted, or proves the region is gone.
 
@@ -13,28 +13,24 @@ use objc2_core_foundation::{CFNumber, CFRetained};
 
 /// Fields longer than this, in characters, are not followed: each read would
 /// copy the whole document.
-const MAX_FIELD_CHARS: i64 = 20_000;
-
-/// One reading of the focused field.
-pub struct Snapshot {
-    pub element: CFRetained<AXUIElement>,
-    pub value: String,
-    /// The cursor, in UTF-16 units.
-    pub cursor: usize,
-}
+const MAX_FIELD_CHARS: usize = 20_000;
 
 /// Why a field could not be followed.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Skip {
     NoFocusedElement,
+    ElementChanged,
     SecureField,
     TooLong,
     NoTextReadback,
     MissingCursor,
 }
 
-/// Reads the focused field of the app `pid`.
-pub fn read(pid: i32) -> Result<Snapshot, Skip> {
+/// The field's identity is checked before reading its text, including on
+/// the last read when the user has already started another dictation.
+pub struct Field(CFRetained<AXUIElement>);
+
+pub fn focused(pid: i32) -> Result<Field, Skip> {
     // SAFETY: creating an element for a pid is always valid; a pid that has
     // exited only makes the reads below fail.
     let app = unsafe { AXUIElement::new_application(pid) };
@@ -45,28 +41,49 @@ pub fn read(pid: i32) -> Result<Snapshot, Skip> {
         .ok_or(Skip::NoFocusedElement)?;
     // SAFETY: `element` is a valid element.
     unsafe { element.set_messaging_timeout(MESSAGING_TIMEOUT) };
+    Ok(Field(element))
+}
 
-    if string_attribute(&element, "AXSubrole").as_deref() == Some("AXSecureTextField") {
-        return Err(Skip::SecureField);
+impl Field {
+    /// Only the first read needs a cursor. A selection can disappear while
+    /// the user edits or submits a message.
+    pub fn locate(&self, pasted: &str) -> Result<Option<Anchor>, Skip> {
+        let value = self.value()?;
+        let cursor = selected_range(&self.0).ok_or(Skip::MissingCursor)?;
+        let cursor = (cursor.location + cursor.length).max(0) as usize;
+        Ok(Anchor::locate(&value, cursor, pasted))
     }
-    let length = copy_attribute(&element, "AXNumberOfCharacters")
-        .and_then(|value| value.downcast_ref::<CFNumber>()?.as_i64());
-    if length.is_some_and(|length| length > MAX_FIELD_CHARS) {
-        return Err(Skip::TooLong);
+
+    pub fn refocused(&self, pid: i32) -> Result<Field, Skip> {
+        let current = focused(pid)?;
+        if current.0 != self.0 {
+            return Err(Skip::ElementChanged);
+        }
+        Ok(current)
     }
-    let mut value = string_attribute(&element, "AXValue").ok_or(Skip::NoTextReadback)?;
-    // Some fields report their placeholder as their value while empty.
-    if string_attribute(&element, "AXPlaceholderValue").is_some_and(|p| !p.is_empty() && p == value)
-    {
-        value.clear();
+
+    pub fn value(&self) -> Result<String, Skip> {
+        let element = &self.0;
+        if string_attribute(element, "AXSubrole").as_deref() == Some("AXSecureTextField") {
+            return Err(Skip::SecureField);
+        }
+        let length = copy_attribute(element, "AXNumberOfCharacters")
+            .and_then(|value| value.downcast_ref::<CFNumber>()?.as_i64());
+        if length.is_some_and(|length| length > MAX_FIELD_CHARS as i64) {
+            return Err(Skip::TooLong);
+        }
+        let mut value = string_attribute(element, "AXValue").ok_or(Skip::NoTextReadback)?;
+        if value.len() > MAX_FIELD_CHARS && value.encode_utf16().nth(MAX_FIELD_CHARS).is_some() {
+            return Err(Skip::TooLong);
+        }
+        // Some fields report their placeholder as their value while empty.
+        if string_attribute(element, "AXPlaceholderValue")
+            .is_some_and(|p| !p.is_empty() && p == value)
+        {
+            value.clear();
+        }
+        Ok(value)
     }
-    let cursor = selected_range(&element).ok_or(Skip::MissingCursor)?;
-    let cursor = (cursor.location + cursor.length).max(0) as usize;
-    Ok(Snapshot {
-        element,
-        value,
-        cursor,
-    })
 }
 
 /// The byte offset of `units` UTF-16 units into `text`, clamped to its end.
@@ -90,9 +107,8 @@ pub struct Anchor {
 }
 
 impl Anchor {
-    /// Finds `pasted` ending at the cursor, or right before the whitespace
-    /// the paste may have added. `None` when the field doesn't hold the paste
-    /// there: the paste landed elsewhere, or the app changed it on the way.
+    /// Whitespace Cotorra adds before the cursor belongs to the paste. A
+    /// backspace over it must not invalidate the anchor for the next edit.
     pub fn locate(value: &str, cursor_units: usize, pasted: &str) -> Option<Self> {
         let pasted = pasted.trim();
         if pasted.is_empty() {
@@ -100,8 +116,37 @@ impl Anchor {
         }
         let cursor = byte_offset(value, cursor_units);
         let before_cursor = value[..cursor].trim_end();
-        let start = before_cursor.strip_suffix(pasted).map(str::len)?;
-        let end = start + pasted.len();
+        let (start, end) = if let Some(before) = before_cursor.strip_suffix(pasted) {
+            // A dictated final line break is already there. Keep it out
+            // of the edit, or the first read would look like Enter.
+            let end = if value[before_cursor.len()..cursor].contains('\n') {
+                before_cursor.len()
+            } else {
+                cursor
+            };
+            (before.len(), end)
+        } else {
+            // A quick click or selection can move the cursor into the paste
+            // before the first read. Require one whole, unambiguous copy.
+            let mut copies = value.match_indices(pasted);
+            let (start, _) = copies.next()?;
+            let end = start + pasted.len();
+            if copies.next().is_some()
+                || !(start..end).contains(&cursor)
+                || value[..start].ends_with(char::is_alphanumeric)
+                || value[end..].starts_with(char::is_alphanumeric)
+            {
+                return None;
+            }
+            // The cursor no longer tells us about a trailing space. It
+            // can be edited away when it is all that follows the paste.
+            let end = if value[end..].trim_matches([' ', '\t', '\u{a0}']).is_empty() {
+                value.len()
+            } else {
+                end
+            };
+            (start, end)
+        };
         Some(Self {
             before: value[..start].to_string(),
             after: value[end..].to_string(),
@@ -139,12 +184,56 @@ mod tests {
         let value = "Dear team, thanks for coming. ";
         let anchor = Anchor::locate(value, value.len(), "thanks for coming.").unwrap();
         assert_eq!(anchor.before, "Dear team, ");
-        assert_eq!(anchor.after, " ");
+        assert_eq!(anchor.after, "");
         assert!(anchor.continues_sentence());
         assert_eq!(
             anchor.region("Dear team, thanks for joining. "),
-            Some("thanks for joining.")
+            Some("thanks for joining. ")
         );
+        // Backspacing over the space Cotorra added, then correcting the name.
+        assert_eq!(
+            anchor.region("Dear team, thanks for coming."),
+            Some("thanks for coming.")
+        );
+        assert_eq!(
+            anchor.region("Dear team, thanks for Cotorra."),
+            Some("thanks for Cotorra.")
+        );
+    }
+
+    #[test]
+    fn a_space_before_the_cursor_is_not_part_of_the_suffix_after_it() {
+        let value = "Con post hoc y Ana";
+        let anchor = Anchor::locate(value, "Con post hoc ".len(), "post hoc").unwrap();
+        assert_eq!(anchor.region("Con PostHog y Ana"), Some("PostHog "));
+        assert_eq!(anchor.region("Con PostHog y María"), None);
+    }
+
+    #[test]
+    fn the_user_can_already_have_moved_into_the_paste_to_edit_it() {
+        let value = "😀 Mira post hoc mañana. ";
+        let anchor = Anchor::locate(value, 9, "Mira post hoc mañana.").unwrap();
+        assert_eq!(
+            anchor.region("😀 Mira PostHog mañana."),
+            Some("Mira PostHog mañana.")
+        );
+        // Never pick a copy elsewhere in the document or a partial word.
+        assert_eq!(
+            Anchor::locate("Hola Marta. Otra frase", 16, "Hola Marta."),
+            None
+        );
+        assert_eq!(Anchor::locate("Hola Martana.", 7, "Marta"), None);
+        assert_eq!(
+            Anchor::locate("Hola Marta. Hola Marta.", 7, "Hola Marta."),
+            None
+        );
+    }
+
+    #[test]
+    fn a_dictated_line_break_is_not_a_new_enter() {
+        let value = "Hola Marta.\n";
+        let anchor = Anchor::locate(value, value.len(), value).unwrap();
+        assert_eq!(anchor.region("Hola Martha.\n"), Some("Hola Martha."));
     }
 
     #[test]
@@ -160,7 +249,7 @@ mod tests {
     #[test]
     fn a_paste_that_is_not_before_the_cursor_is_not_followed() {
         assert_eq!(Anchor::locate("Other text", 10, "Hola"), None);
-        assert_eq!(Anchor::locate("Hola Marta", 4, "Hola Marta"), None);
+        assert_eq!(Anchor::locate("Hola Marta", 4, "Marta"), None);
         assert_eq!(Anchor::locate("", 0, ""), None);
     }
 

@@ -5,7 +5,7 @@ use crate::settings::{get_settings, AppSettings, AutoSubmitKey, ClipboardHandlin
 use enigo::{Direction, Enigo, Key, Keyboard};
 use log::info;
 use std::sync::{mpsc, Mutex, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tauri::{AppHandle, Manager};
 use tauri_plugin_clipboard_manager::ClipboardExt;
 
@@ -215,9 +215,17 @@ pub fn paste(
     let pasted = text.clone();
     // A paste followed by Enter sent the text away: nothing left to follow.
     let follow = sends_keys(settings.paste_method) && submit.is_none();
-    let result = paste_as_configured(text, submit, app_handle.clone(), settings, on_sent);
+    // Measure the first vocabulary read from Cmd+V. Holding the chord and
+    // restoring the clipboard already take most of that delay.
+    let mut sent_at = None;
+    let result = paste_as_configured(text, submit, app_handle.clone(), settings, &mut || {
+        sent_at = Some(Instant::now());
+        on_sent();
+    });
     if result.is_ok() && follow {
-        crate::learning::follow_paste(&app_handle, pasted);
+        if let Some(sent_at) = sent_at {
+            crate::learning::follow_paste(&app_handle, pasted, sent_at);
+        }
     }
     result.map(|()| PasteOutcome::Pasted)
 }

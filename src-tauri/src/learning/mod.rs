@@ -15,18 +15,21 @@ mod tracker;
 use crate::cleanup::apps;
 use crate::managers::audio::AudioRecordingManager;
 use crate::notices::{self, Notice, NoticeAction, NoticeCode, NoticeSource};
-use crate::settings::{get_settings, write_settings};
+use crate::settings::{get_settings, write_settings, AppSettings};
 use log::{debug, info, warn};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager};
-use tracker::{Anchor, Snapshot};
+use tracker::Anchor;
 
 /// Willow starts reading 0.2 s after the paste: the app has taken it by then.
 const START_DELAY: Duration = Duration::from_millis(200);
 /// Pause between two reads of the field.
 const POLL: Duration = Duration::from_millis(250);
+/// While a word is changing, get its last letters before the user sends
+/// the message. Once typing stops, go back to the usual rate.
+const TYPING_POLL: Duration = Duration::from_millis(80);
 /// The longest a paste is followed.
 const TIMEOUT: Duration = Duration::from_secs(30);
 /// After an edit, this long without another one ends the session.
@@ -37,14 +40,14 @@ const SETTLED: Duration = Duration::from_secs(4);
 static SESSION: AtomicU64 = AtomicU64::new(0);
 
 /// Why a session ended.
-#[derive(Debug)]
+#[derive(Debug, PartialEq, Eq)]
 enum End {
     /// The user pressed Enter: a new line after the paste.
     Enter,
-    /// Another dictation started, or another paste followed.
-    Superseded,
-    /// The focus moved to another element.
-    ElementChanged,
+    /// Another dictation started. The last edit still counts.
+    Recording,
+    /// Another paste followed, or privacy settings changed. Discard edits.
+    Cancelled,
     /// The text around the paste changed (sent, cleared, rewritten).
     ContentChanged,
     /// The field could no longer be read.
@@ -61,7 +64,7 @@ pub fn stop_following() {
 
 /// Starts following the field `pasted` just went into, if the settings allow
 /// it. Returns at once; the session runs on its own thread.
-pub fn follow_paste(app: &AppHandle, pasted: String) {
+pub fn follow_paste(app: &AppHandle, pasted: String, sent_at: Instant) {
     let settings = get_settings(app);
     if !settings.learn_from_corrections || !settings.cleanup_use_context {
         return;
@@ -73,92 +76,121 @@ pub fn follow_paste(app: &AppHandle, pasted: String) {
     let app = app.clone();
     let spawned = std::thread::Builder::new()
         .name("learn-from-edits".into())
-        .spawn(move || follow(&app, session, &pasted));
+        .spawn(move || {
+            std::thread::sleep(START_DELAY.saturating_sub(sent_at.elapsed()));
+            follow(&app, session, &pasted);
+        });
     if let Err(e) = spawned {
         warn!("Could not start following the paste: {e}");
     }
 }
 
+fn can_learn(settings: &AppSettings, bundle_id: &str) -> bool {
+    settings.learn_from_corrections
+        && settings.cleanup_use_context
+        && !crate::context::is_excluded(bundle_id, &settings.context_excluded_apps)
+        && !apps::is_code_app(bundle_id)
+}
+
 fn follow(app: &AppHandle, session: u64, pasted: &str) {
-    std::thread::sleep(START_DELAY);
     let Some(target) = crate::context::frontmost_identity(app) else {
         return;
     };
     let settings = get_settings(app);
-    if !settings.learn_from_corrections || !settings.cleanup_use_context {
-        return;
-    }
-    if crate::context::is_excluded(&target.bundle_id, &settings.context_excluded_apps) {
-        return debug!("Not learning from edits in {}: excluded", target.bundle_id);
-    }
-    if apps::is_code_app(&target.bundle_id) {
-        debug!(
-            "Not learning from edits in {}: a code app",
-            target.bundle_id
-        );
-        return;
+    if !can_learn(&settings, &target.bundle_id) {
+        return debug!("Not learning from edits: disabled or excluded");
     }
     if SESSION.load(Ordering::SeqCst) != session {
         return;
     }
-    let first = match tracker::read(target.pid) {
-        Ok(snapshot) => snapshot,
+    let field = match tracker::focused(target.pid) {
+        Ok(field) => field,
         Err(skip) => return debug!("Not following the paste: {skip:?}"),
     };
-    let Some(anchor) = Anchor::locate(&first.value, first.cursor, pasted) else {
-        return debug!("Not following the paste: it is not right before the cursor");
+    // Some apps still expose the pre-paste value at 200 ms. Retry once
+    // in the same field only, never on a secure or oversized field.
+    let located = match field.locate(pasted) {
+        Ok(None) | Err(tracker::Skip::MissingCursor | tracker::Skip::NoTextReadback) => {
+            std::thread::sleep(POLL);
+            if SESSION.load(Ordering::SeqCst) != session || recording(app) {
+                return;
+            }
+            field
+                .refocused(target.pid)
+                .and_then(|current| current.locate(pasted))
+        }
+        result => result,
     };
-    let original = pasted.trim().to_string();
-
-    let (edited, end) = watch(app, session, target.pid, &first, &anchor, &original);
+    let anchor = match located {
+        Ok(Some(anchor)) => anchor,
+        Ok(None) => return debug!("Not following the paste: not found at the cursor"),
+        Err(skip) => return debug!("Not following the paste: {skip:?}"),
+    };
+    let original = pasted.trim();
+    let (edited, end) = watch(&anchor, original, |delay| {
+        std::thread::sleep(delay);
+        if SESSION.load(Ordering::SeqCst) != session {
+            return Err(End::Cancelled);
+        }
+        let finishing = recording(app);
+        let value = field
+            .refocused(target.pid)
+            .and_then(|current| current.value())
+            .map_err(|skip| {
+                debug!("Cannot read the paste again: {skip:?}");
+                End::AccessFailure
+            })?;
+        Ok((value, finishing))
+    });
     debug!("Stopped following the paste: {end:?}");
     if edited == original || SESSION.load(Ordering::SeqCst) != session {
         return;
     }
     let settings = get_settings(app);
     let terms = rules::learnable_terms(
-        &original,
+        original,
         &edited,
         anchor.continues_sentence(),
         &settings.custom_words,
         &|word| is_common_word(app, word, &settings.spoken_languages),
     );
-    if !terms.is_empty() && SESSION.load(Ordering::SeqCst) == session {
-        learn(app, terms);
+    if terms.is_empty() {
+        debug!("No new vocabulary in the edit");
+    } else {
+        learn(app, session, &target.bundle_id, terms);
     }
 }
 
-/// Reads the field until the session ends, and returns the last state of the
-/// region that held the paste.
+/// A new recording ends the watch *after* the read, so a word finished
+/// just before the shortcut is not lost. A cancelled session reads nothing.
 fn watch(
-    app: &AppHandle,
-    session: u64,
-    pid: i32,
-    first: &Snapshot,
     anchor: &Anchor,
     original: &str,
+    mut read: impl FnMut(Duration) -> Result<(String, bool), End>,
 ) -> (String, End) {
     let started = Instant::now();
     let mut last = original.to_string();
     let mut last_edit: Option<Instant> = None;
+    let original_lines = original.matches('\n').count();
     loop {
-        std::thread::sleep(POLL);
-        if SESSION.load(Ordering::SeqCst) != session || recording(app) {
-            return (last, End::Superseded);
-        }
-        let Ok(snapshot) = tracker::read(pid) else {
-            return (last, End::AccessFailure);
+        let typing = last_edit.is_some_and(|at| at.elapsed() < POLL);
+        let (value, finishing) = match read(if typing { TYPING_POLL } else { POLL }) {
+            Ok(reading) => reading,
+            Err(End::Cancelled) => return (original.to_string(), End::Cancelled),
+            Err(end) => return (last, end),
         };
-        if snapshot.element != first.element {
-            return (last, End::ElementChanged);
-        }
-        let Some(region) = anchor.region(&snapshot.value) else {
+        let Some(region) = anchor.region(&value) else {
             return (last, End::ContentChanged);
         };
+        // A chat app can clear the field on Enter without inserting a
+        // newline. Do not follow the next message in the same field.
+        if region.trim().is_empty() {
+            return (last, End::ContentChanged);
+        }
         // A line break the paste didn't have is the user pressing Enter: keep
         // what came before it.
         let new_lines = region.matches('\n').count();
-        if new_lines > original.matches('\n').count() {
+        if new_lines > original_lines {
             if let Some((before_enter, _)) = region.rsplit_once('\n') {
                 last = before_enter.trim().to_string();
             }
@@ -168,6 +200,9 @@ fn watch(
         if region != last {
             last = region.to_string();
             last_edit = Some(Instant::now());
+        }
+        if finishing {
+            return (last, End::Recording);
         }
         if last_edit.is_some_and(|at| at.elapsed() >= SETTLED) {
             return (last, End::Settled);
@@ -186,22 +221,12 @@ fn recording(app: &AppHandle) -> bool {
 }
 
 /// Adds `terms` to the dictionary and says so on the indicator.
-fn learn(app: &AppHandle, terms: Vec<String>) {
+fn learn(app: &AppHandle, session: u64, bundle_id: &str, terms: Vec<String>) {
     let mut settings = get_settings(app);
-    let mut added = Vec::new();
-    for term in terms {
-        let lower = term.to_lowercase();
-        if settings
-            .custom_words
-            .iter()
-            .any(|known| known.to_lowercase() == lower)
-        {
-            continue;
-        }
-        settings.custom_words.push(term.clone());
-        settings.learned_words.push(term.clone());
-        added.push(term);
+    if !can_learn(&settings, bundle_id) || SESSION.load(Ordering::SeqCst) != session {
+        return;
     }
+    let added = add_terms(&mut settings, terms);
     if added.is_empty() {
         return;
     }
@@ -216,16 +241,42 @@ fn learn(app: &AppHandle, terms: Vec<String>) {
     );
 }
 
+fn add_terms(settings: &mut AppSettings, terms: Vec<String>) -> Vec<String> {
+    let mut added = Vec::new();
+    for term in terms {
+        let lower = term.to_lowercase();
+        if settings
+            .custom_words
+            .iter()
+            .any(|known| known.to_lowercase() == lower)
+        {
+            continue;
+        }
+        settings.custom_words.push(term.clone());
+        settings.learned_words.push(term.clone());
+        added.push(term);
+    }
+    added
+}
+
 /// Undo for [`learn`]: takes the words out of the dictionary again.
 pub fn forget(app: &AppHandle, words: &[String]) {
     let mut settings = get_settings(app);
-    settings.custom_words.retain(|known| !words.contains(known));
-    settings
-        .learned_words
-        .retain(|known| !words.contains(known));
+    undo_terms(&mut settings, words);
     write_settings(app, settings);
     announce_dictionary_change(app);
     info!("Forgot {} learned term(s)", words.len());
+}
+
+fn undo_terms(settings: &mut AppSettings, words: &[String]) {
+    // The user may have deleted the learned term and added it manually
+    // while the notice was still offering Undo.
+    settings
+        .custom_words
+        .retain(|known| !words.contains(known) || !settings.learned_words.contains(known));
+    settings
+        .learned_words
+        .retain(|known| !words.contains(known));
 }
 
 fn announce_dictionary_change(app: &AppHandle) {
@@ -300,3 +351,6 @@ mod spelling {
             .any(|language| check(Some(&NSString::from_str(language))))
     }
 }
+
+#[cfg(test)]
+mod tests;
