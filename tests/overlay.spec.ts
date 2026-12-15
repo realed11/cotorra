@@ -64,6 +64,11 @@ const undo: Notice = {
   action: { kind: "recover_dictation", entry_id: 57 },
 };
 
+const shellWidth = (page: Page) =>
+  page
+    .locator(".pill")
+    .evaluate((el) => getComputedStyle(el, "::before").width);
+
 test("the first buffer lights the wave, lock and spinner share its slot, then a fresh take", async ({
   page,
 }) => {
@@ -86,12 +91,16 @@ test("the first buffer lights the wave, lock and spinner share its slot, then a 
   await expect(bar).toHaveCSS("background-color", "rgb(255, 255, 255)");
   await send(page, "recording-state-event", { phase: "locked" });
   await expect(pill).toHaveAccessibleName("Listening hands-free");
-  await expect(pill).toHaveCSS("width", "127px");
+  await expect.poll(() => shellWidth(page)).toBe("127px");
   await expect(page.locator(".ind-lock")).toHaveCSS("opacity", "1");
-  await expect(page.locator(".ind-lock")).toHaveCSS("width", "21px");
+  await expect(page.locator(".ind-lock")).toHaveCSS("width", "9px");
+  await expect(page.locator(".ind-lock")).toHaveCSS(
+    "color",
+    "rgb(255, 178, 36)",
+  );
   await expect(page.locator(".ind-wave i").first()).toHaveCSS(
     "background-color",
-    "rgb(255, 178, 36)",
+    "rgb(255, 255, 255)",
   );
   await show(page, "transcribing");
   await send(page, "recording-state-event", { phase: "stopped" });
@@ -110,7 +119,7 @@ test("the first buffer lights the wave, lock and spinner share its slot, then a 
   await expect(page.locator(".ind-app")).toHaveCount(0);
 });
 
-test("a lone tap stays hidden and the next recording can preempt a pending Undo", async ({
+test("an expired tap stays hidden and the next recording can preempt a pending Undo", async ({
   page,
 }) => {
   await show(page, "recording");
@@ -265,7 +274,7 @@ test("recording takes over from the idle menu and a double tap locks it", async 
   await expect(page.locator(".ind-chip")).toHaveCount(0);
   await send(page, "recording-ready");
   await send(page, "recording-state-event", { phase: "tapped" });
-  await expect(pill).toHaveCount(0);
+  await expect(pill).toBeVisible();
   await send(page, "recording-state-event", { phase: "locked" });
   await expect(pill).toHaveAccessibleName("Listening hands-free");
   await expect(page.locator(".ind-lock")).toHaveCSS("opacity", "1");
@@ -338,4 +347,49 @@ test("a learned word has its own check and one sound per visible card", async ({
         { generation },
       ]),
     );
+});
+
+test("a fast second Fn press never restarts the entrance or shifts the waveform", async ({
+  page,
+}) => {
+  const pill = page.locator(".pill");
+  const wave = page.locator(".ind-wave");
+  await show(page, "recording");
+  await send(page, "overlay-app", {
+    icon: "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg'/>",
+  });
+  await send(page, "recording-ready");
+  await expect(pill).toHaveCSS("margin-bottom", "8px");
+  await expect(page.locator(".ind-face")).toHaveCSS("opacity", "1");
+  const before = await wave.boundingBox();
+  await send(page, "recording-state-event", { phase: "tapped" });
+  expect(await pill.getAttribute("class")).toContain("is-open");
+  await send(page, "recording-state-event", { phase: "locked" });
+  const frames = await wave.evaluate(async (el) => {
+    const result = [];
+    for (let i = 0; i < 14; i++) {
+      await new Promise(requestAnimationFrame);
+      const { x, y } = el.getBoundingClientRect();
+      result.push({
+        x,
+        y,
+        opacity: getComputedStyle(el.closest(".pill")!).opacity,
+        color: getComputedStyle(el.firstElementChild!).backgroundColor,
+      });
+    }
+    return result;
+  });
+  for (const frame of frames) {
+    expect(frame).toMatchObject({
+      x: before!.x,
+      y: before!.y,
+      opacity: "1",
+      color: "rgb(255, 255, 255)",
+    });
+  }
+  await expect.poll(() => shellWidth(page)).toBe("127px");
+  await expect(page.locator(".ind-lock")).toHaveCSS("opacity", "1");
+  await show(page, "transcribing");
+  await expect.poll(() => shellWidth(page)).toBe("102px");
+  await expect(page.locator(".ind-lock")).toHaveCSS("opacity", "0");
 });

@@ -17,6 +17,7 @@
   /* A quick settle with a slight overshoot, for the pill changing width. */
   --ind-snap: cubic-bezier(0.3, 1.35, 0.5, 1);
   --ind-rise: cubic-bezier(0.26, 0.72, 0.4, 1.14);
+  --ind-bounce: cubic-bezier(0.22, 0.86, 0.38, 1.22);
 }
 
 /* ---------- Placement ---------- */
@@ -91,7 +92,7 @@
   margin-block: 8px;
   transition:
     opacity 20ms ease-out,
-    margin 150ms var(--ind-rise),
+    margin 150ms var(--ind-bounce),
     width 60ms var(--ind-snap);
 }
 
@@ -118,8 +119,10 @@
   border-radius: 17px;
   transform: none;
   transition:
-    transform 150ms var(--ind-rise),
-    border-radius 115ms ease-out;
+    transform 150ms var(--ind-bounce),
+    border-radius 115ms ease-out,
+    right 145ms var(--ind-bounce),
+    left 145ms var(--ind-bounce);
 }
 
 .ind-rise {
@@ -156,13 +159,16 @@
   width: 102px;
 }
 
-/* A hands-free session widens the pill to make room for the lock. */
-.pill.is-hands-free {
-  width: 100px;
+/* Only the black surface grows. The wave, icon and spinner keep the
+   same coordinates, including when the second tap lands mid-rise. */
+.pill.is-hands-free::before {
+  right: -25px;
 }
 
-.pill.has-app.is-hands-free {
-  width: 127px;
+/* At the right edge, open towards the available space instead. */
+.align-right .pill.is-hands-free::before {
+  right: 0;
+  left: -25px;
 }
 
 /* While nothing is dictated the pill holds three buttons. */
@@ -278,9 +284,7 @@
   min-height: 2px;
   border-radius: 1px;
   background: var(--ind-fg);
-  transition:
-    height 42ms linear,
-    background-color 100ms ease;
+  transition: height 42ms linear;
 }
 
 /* The ends fade off, so the waveform has no hard edge. */
@@ -352,51 +356,34 @@
   animation-play-state: running;
 }
 
-/* Hands-free: the recording is locked on. The lock takes no room until then. */
+/* The lock sits in the extension and never participates in flex layout. */
 .ind-lock {
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: 21px;
-  height: 21px;
-  margin-left: -30px;
-  border-radius: 50%;
-  color: var(--ind-bg);
-  background: var(--ind-lock);
-  box-shadow: 0 0 10px rgb(255 178 36 / 32%);
-  scale: 0.4;
+  position: absolute;
+  top: 11px;
+  right: -10px;
+  width: 9px;
+  height: 12px;
+  color: var(--ind-lock);
+  filter: drop-shadow(0 0 5px rgb(255 178 36 / 60%));
+  pointer-events: none;
   opacity: 0;
+  transform: scale(0.6);
   transition:
-    margin-left 60ms ease,
-    opacity 60ms ease,
-    scale 125ms var(--ind-snap);
+    opacity 55ms ease-out,
+    transform 85ms ease-out;
+}
+
+.align-right .ind-lock {
+  left: -10px;
+  right: auto;
 }
 
 .is-hands-free .ind-lock {
-  margin-left: 0;
   opacity: 1;
-  scale: 1;
-}
-
-.is-hands-free .ind-wave i {
-  background: var(--ind-lock);
-}
-
-.is-open.is-hands-free .ind-shackle {
-  animation: ind-latch 220ms 45ms ease-in-out backwards;
-}
-
-@keyframes ind-latch {
-  0%,
-  28% {
-    transform: translateY(-4px);
-  }
-  70% {
-    transform: translateY(1px);
-  }
-  100% {
-    transform: none;
-  }
+  transform: none;
+  transition:
+    opacity 65ms ease-out 30ms,
+    transform 150ms var(--ind-snap) 25ms;
 }
 
 /* ---------- Notice card ---------- */

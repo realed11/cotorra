@@ -111,26 +111,23 @@ const cx = (...parts: (string | false | null | undefined)[]) =>
 
 // A padlock drawn for this app: the hands-free mark.
 const Lock: React.FC = () => (
-  <span className="ind-lock" aria-hidden="true">
-    <svg width="11" height="14" viewBox="0 0 18 24">
-      <path
-        className="ind-shackle"
-        d="M4.6 11V7a4.4 4.4 0 0 1 8.8 0V11"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="2.6"
-        strokeLinecap="round"
-      />
-      <rect
-        x="1.5"
-        y="10"
-        width="15"
-        height="12.5"
-        rx="3.2"
-        fill="currentColor"
-      />
-    </svg>
-  </span>
+  <svg className="ind-lock" viewBox="0 0 18 24" aria-hidden="true">
+    <path
+      d="M5 11V7.5a4 4 0 0 1 8 0V11"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2.6"
+      strokeLinecap="round"
+    />
+    <rect
+      x="1.5"
+      y="10"
+      width="15"
+      height="12.5"
+      rx="3.2"
+      fill="currentColor"
+    />
+  </svg>
 );
 
 const RecordingOverlay: React.FC = () => {
@@ -141,8 +138,6 @@ const RecordingOverlay: React.FC = () => {
   const [polishing, setPolishing] = useState(false);
   // Hands-free: the recording outlives the key, and a lock says so.
   const [locked, setLocked] = useState(false);
-  // The key came up after a tap and a second tap may follow: nothing to show.
-  const [tapped, setTapped] = useState(false);
   // The microphone can take a moment to deliver samples after it opens.
   const [captureReady, setCaptureReady] = useState(false);
   const [levels, setLevels] = useState(SILENCE);
@@ -227,7 +222,6 @@ const RecordingOverlay: React.FC = () => {
             : 0;
         setCancelled(cancelled);
         setShown(false);
-        setTapped(false);
         setHeld(false);
         // Keep the content still while it fades, including a lock or menu.
       }),
@@ -253,11 +247,15 @@ const RecordingOverlay: React.FC = () => {
       }),
 
       events.recordingStateEvent.listen(({ payload }) => {
-        // Expiring a lone tap must never flash the pill back on screen.
+        // The mic stays open between taps. Keep the same pill and waveform
+        // until the coordinator locks it or discards the lone tap.
+        if (payload.phase === "tapped") return;
         lockedByKey = payload.phase === "locked";
-        if (payload.phase === "cancelled") return;
+        if (payload.phase === "cancelled") {
+          if (listening) setShown(false);
+          return;
+        }
         setLocked(lockedByKey);
-        setTapped(payload.phase === "tapped");
       }),
 
       // The pill can be dragged. The system moves the window; once it stops
@@ -282,7 +280,7 @@ const RecordingOverlay: React.FC = () => {
     };
   }, []);
 
-  const pillOpen = shown && !notice && !(tapped && mode === "listening");
+  const pillOpen = shown && !notice;
   const cardOpen = shown && !!notice;
   const hold = notice?.action ? NOTICE_WITH_ACTION_HOLD_MS : NOTICE_HOLD_MS;
 
