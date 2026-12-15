@@ -2,7 +2,8 @@
 //! runs it when the key is released (`cotorra --dictate-file`), once in a
 //! single pass after the release and once worked ahead while it is spoken.
 //! Both must clean it, the worked-ahead one must transcribe the same words
-//! and be ready sooner.
+//! and be ready sooner. A last chunk read once the audio has stopped must be
+//! the text a release would have decoded.
 //!
 //! Needs macOS `say` with the Spanish voice Mónica, the Parakeet Ultra model
 //! in the Hugging Face cache, the llama-server sidecar
@@ -82,6 +83,16 @@ fn data_dir(dir: &Path) -> PathBuf {
 
 /// The dictation's result, from `--json`.
 fn dictate(wav: &Path, data: &Path, single_pass: bool, tail_ms: u32) -> Value {
+    dictate_with(
+        wav,
+        data,
+        tail_ms,
+        if single_pass { &["--single-pass"] } else { &[] },
+    )
+}
+
+/// [`dictate`] with more of `--dictate-file`'s flags.
+fn dictate_with(wav: &Path, data: &Path, tail_ms: u32, flags: &[&str]) -> Value {
     let mut command = Command::new(env!("CARGO_BIN_EXE_cotorra"));
     command
         .env("COTORRA_DATA_DIR", data)
@@ -89,10 +100,8 @@ fn dictate(wav: &Path, data: &Path, single_pass: bool, tail_ms: u32) -> Value {
         .arg(wav)
         .arg("--tail-ms")
         .arg(tail_ms.to_string())
-        .args(["--repeat", "2", "--json"]);
-    if single_pass {
-        command.arg("--single-pass");
-    }
+        .args(["--repeat", "2", "--json"])
+        .args(flags);
     let stdout = run(&mut command);
     // The second run, on models already loaded.
     let line = stdout.lines().last().expect("a result");
@@ -204,5 +213,77 @@ fn an_early_pause_can_end_the_dictation_or_be_followed_by_a_correction() {
         "{pasted}"
     );
     assert!(!pasted.contains("martes"), "{pasted}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+#[ignore = "needs the speech and cleanup models, the sidecar and macOS say"]
+fn the_last_chunk_is_read_once_the_audio_stops_and_reads_the_same() {
+    let dir = std::env::temp_dir().join(format!("cotorra-tail-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("a temporary folder");
+    let data = data_dir(&dir);
+    let wav = speak(
+        "Eh, esta semana hemos terminado el diseño de la página principal y ya está en revisión con el cliente.",
+        &dir,
+    );
+    // Released a second and a half after the last word: the recording's
+    // voice detection stopped sending audio a second before, and what was
+    // pending was read then. It is the audio a release decodes.
+    let at_release = dictate_with(&wav, &data, 1500, &["--no-tail-read"]);
+    let read_ahead = dictate_with(&wav, &data, 1500, &[]);
+    println!(
+        "Released 1500 ms after the last word: transcription {} ms at the release, {} ms read ahead",
+        at_release["transcription_ms"], read_ahead["transcription_ms"]
+    );
+    assert_eq!(at_release["tail_reads"], 0);
+    assert_eq!(read_ahead["transcript"], at_release["transcript"]);
+    assert_eq!(read_ahead["pasted"], at_release["pasted"]);
+    assert_eq!(read_ahead["chunks_ahead"], read_ahead["chunks"]);
+    assert_eq!(read_ahead["tail_read_used"], true);
+    assert!(
+        read_ahead["transcription_ms"].as_u64() < at_release["transcription_ms"].as_u64(),
+        "reading ahead was not faster"
+    );
+
+    // Released 300 ms after it, while that audio still comes: nothing can
+    // be read that a release would not decode otherwise.
+    let at_release = dictate_with(&wav, &data, 300, &["--no-tail-read"]);
+    let soon = dictate_with(&wav, &data, 300, &[]);
+    assert_eq!(soon["tail_read_used"], false);
+    assert_eq!(soon["transcript"], at_release["transcript"]);
+    assert_eq!(soon["pasted"], at_release["pasted"]);
+    // Unless every chunk ends 224 ms after its last word, which is another
+    // chunk to the speech model: nearly the same words, sooner.
+    let early = dictate_with(&wav, &data, 300, &["--early-tail-read"]);
+    println!(
+        "Released 300 ms after the last word: transcription {} ms, {} ms read early",
+        soon["transcription_ms"], early["transcription_ms"]
+    );
+    assert_eq!(early["tail_read_used"], true);
+    assert_eq!(early["chunks_ahead"], early["chunks"]);
+    assert!(early["transcription_ms"].as_u64() < soon["transcription_ms"].as_u64());
+    let whole = words(soon["transcript"].as_str().expect("a transcript"));
+    let trimmed = words(early["transcript"].as_str().expect("a transcript"));
+    assert!(distance(&whole, &trimmed) * 10 <= whole.len());
+
+    // The speaker goes on after a pause: the read is dropped, and the phrase
+    // is transcribed whole, as without it.
+    let resumed = dir.join("resumed");
+    std::fs::create_dir_all(&resumed).expect("a second clip");
+    let wav = speak(
+        "Esta semana hemos terminado el diseño [[slnc 900]] de la página principal del cliente.",
+        &resumed,
+    );
+    let at_release = dictate_with(&wav, &data, 0, &["--no-tail-read"]);
+    for flags in [&[][..], &["--early-tail-read"]] {
+        let read_ahead = dictate_with(&wav, &data, 0, flags);
+        assert!(read_ahead["tail_reads"]
+            .as_u64()
+            .is_some_and(|reads| reads >= 1));
+        if flags.is_empty() {
+            assert_eq!(read_ahead["transcript"], at_release["transcript"]);
+            assert_eq!(read_ahead["pasted"], at_release["pasted"]);
+        }
+    }
     let _ = std::fs::remove_dir_all(&dir);
 }
