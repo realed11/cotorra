@@ -132,6 +132,34 @@ fn looks_like_term(word: &str, at_sentence_start: bool, is_common: &dyn Fn(&str)
     !is_common(word) && (!capitalised || !is_common(&word.to_lowercase()))
 }
 
+/// The same candidates are compared across reads while the user types.
+/// A prefix may still grow. It becomes a valid shorter name if confirmed.
+#[derive(Default, PartialEq, Eq)]
+pub(super) struct Candidates {
+    pub terms: Vec<String>,
+    pub has_prefix: bool,
+}
+
+/// Ignore case and a word break when checking for a partial replacement.
+/// "post hoc" → "Post" or "PostH" can still become "PostHog".
+fn is_prefix(old: &[Word], new: &[Word]) -> bool {
+    let letters = |words: &[Word]| {
+        words
+            .iter()
+            .flat_map(|w| w.core.chars())
+            .flat_map(char::to_lowercase)
+            .collect::<String>()
+    };
+    let old = letters(old);
+    let new = letters(new);
+    new.len() < old.len() && old.starts_with(&new)
+}
+
+/// Compare replacements without calling the system spell checker on every keystroke.
+pub(super) fn candidates(original: &str, edited: &str, continues_sentence: bool) -> Candidates {
+    collect(original, edited, continues_sentence, &[], &|_| false)
+}
+
 /// The terms worth learning from turning `original` into `edited`.
 ///
 /// `continues_sentence`: the text before the paste left a sentence open, so
@@ -144,10 +172,20 @@ pub fn learnable_terms(
     known: &[String],
     is_common: &dyn Fn(&str) -> bool,
 ) -> Vec<String> {
+    collect(original, edited, continues_sentence, known, is_common).terms
+}
+
+fn collect(
+    original: &str,
+    edited: &str,
+    continues_sentence: bool,
+    known: &[String],
+    is_common: &dyn Fn(&str) -> bool,
+) -> Candidates {
     let old = words(original);
     let new = words(edited);
     if old.is_empty() || old.len() > MAX_WORDS || new.len() > MAX_WORDS * 2 {
-        return Vec::new();
+        return Candidates::default();
     }
 
     let hunks = hunks(&old, &new);
@@ -156,10 +194,10 @@ pub fn learnable_terms(
     let changes: Vec<&Hunk> = hunks.iter().filter(|hunk| !hunk.old.is_empty()).collect();
     let replaced: usize = changes.iter().map(|hunk| hunk.old.len()).sum();
     if changes.len() > MAX_SUBSTITUTIONS || replaced > (old.len() / 2).max(2) {
-        return Vec::new();
+        return Candidates::default();
     }
 
-    let mut terms: Vec<String> = Vec::new();
+    let mut found = Candidates::default();
     for hunk in changes {
         if !(1..=2).contains(&hunk.old.len()) || !(1..=2).contains(&hunk.new.len()) {
             continue;
@@ -185,12 +223,13 @@ pub fn learnable_terms(
             list.iter()
                 .any(|known| known.to_lowercase() == term.to_lowercase())
         };
-        if already(known) || already(&terms) {
+        if already(known) || already(&found.terms) {
             continue;
         }
-        terms.push(term);
+        found.has_prefix |= is_prefix(&old[hunk.old.clone()], &new[hunk.new.clone()]);
+        found.terms.push(term);
     }
-    terms
+    found
 }
 
 #[cfg(test)]
@@ -208,6 +247,18 @@ mod tests {
 
     fn learn(original: &str, edited: &str) -> Vec<String> {
         learnable_terms(original, edited, false, &[], &common)
+    }
+
+    #[test]
+    fn only_a_prefix_of_the_words_being_replaced_needs_longer() {
+        let short = |before, after| candidates(before, after, false).has_prefix;
+        assert!(short("Mira post hoc.", "Mira Post."));
+        assert!(short("Mira post hoc.", "Mira PostHo."));
+        assert!(short("Con Ángela.", "Con Áng."));
+        assert!(!short("Mira post hoc.", "Mira PostHog."));
+        assert!(!short("Mira post hoc.", "Mira PostHoc."));
+        assert!(!short("Llama a marta.", "Llama a Marta."));
+        assert!(!short("PostHog usa Mail.", "PostHog usa Post."));
     }
 
     #[test]

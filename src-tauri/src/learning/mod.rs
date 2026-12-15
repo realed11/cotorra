@@ -182,7 +182,7 @@ fn watch_with_clock(
     let started = now();
     let mut last = original.to_string();
     let mut last_edit: Option<Instant> = None;
-    let mut replacement = Vec::new();
+    let mut replacement = rules::Candidates::default();
     let mut changed_at = started;
     let original_lines = original.matches('\n').count();
     loop {
@@ -217,10 +217,7 @@ fn watch_with_clock(
             // Compare just the substituted words so typing elsewhere does
             // not restart their timer. Consult the system dictionary only
             // once, after settling and rechecking the privacy boundary.
-            let words =
-                rules::learnable_terms(original, region, anchor.continues_sentence(), &[], &|_| {
-                    false
-                });
+            let words = rules::candidates(original, region, anchor.continues_sentence());
             if replacement != words {
                 changed_at = now;
                 replacement = words;
@@ -229,7 +226,14 @@ fn watch_with_clock(
         if finishing {
             return (last, End::Recording);
         }
-        if (!replacement.is_empty() && now.duration_since(changed_at) >= SETTLED)
+        // A shorter spelling may be deliberate. Give a prefix the same
+        // grace as a deletion, then accept it if it hasn't grown.
+        let settle = if replacement.has_prefix {
+            INCOMPLETE
+        } else {
+            SETTLED
+        };
+        if (!replacement.terms.is_empty() && now.duration_since(changed_at) >= settle)
             || last_edit.is_some_and(|at| now.duration_since(at) >= INCOMPLETE)
         {
             return (last, End::Settled);

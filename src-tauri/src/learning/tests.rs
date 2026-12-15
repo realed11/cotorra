@@ -156,6 +156,30 @@ fn follows_only_the_synthetic_appkit_field() {
         ["PostHog"]
     );
 
+    for pause in [700, 1000, 1500].map(Duration::from_millis) {
+        step("prefix");
+        let started = Instant::now();
+        let mut complete = false;
+        let (observed, end) = watch(&anchor, original, |delay| {
+            std::thread::sleep(delay);
+            if !complete && started.elapsed() >= pause {
+                step("edit");
+                complete = true;
+            }
+            let current = field.refocused(pid).expect("same text view");
+            Ok((current.value().expect("read edit"), false))
+        });
+        assert_eq!(end, End::Settled);
+        assert_eq!(observed, "😀 Mira PostHog.", "paused for {pause:?}");
+        let mut settings = AppSettings::default();
+        let terms = rules::learnable_terms(original, &observed, false, &[], &|_| true);
+        let added = add_terms(&mut settings, terms);
+        assert_eq!(added, ["PostHog"]);
+        assert_eq!(settings.learned_words, ["PostHog"]);
+        undo_terms(&mut settings, &added);
+        assert!(settings.learned_words.is_empty() && settings.custom_words.is_empty());
+    }
+
     step("secret");
     assert!(matches!(
         field.refocused(pid),
@@ -165,6 +189,62 @@ fn follows_only_the_synthetic_appkit_field() {
     assert_eq!(secret.value(), Err(tracker::Skip::SecureField));
     drop(input);
     assert!(helper.wait().expect("fixture exits on EOF").success());
+}
+
+#[test]
+fn a_prefix_is_not_a_complete_replacement_after_a_second() {
+    let pasted = "Mira post hoc aquí.";
+    let anchor = Anchor::locate(pasted, pasted.len(), pasted).unwrap();
+    for pause in [700, 1000, 1500] {
+        let start = Instant::now();
+        let clock = std::cell::Cell::new(start);
+        let mut readings = [
+            (0, "Mira Post aquí."),
+            (pause - 1, "Mira Post aquí."),
+            (pause, "Mira PostHog aquí."),
+            (pause + 900, "Mira PostHog aquí."),
+        ]
+        .into_iter();
+        let (edited, end) = watch_with_clock(
+            &anchor,
+            pasted,
+            |_| {
+                let (ms, text) = readings
+                    .next()
+                    .expect("must settle as soon as the full term is stable");
+                clock.set(start + Duration::from_millis(ms));
+                Ok((text.into(), false))
+            },
+            || clock.get(),
+        );
+        assert_eq!(end, End::Settled);
+        assert_eq!(edited, "Mira PostHog aquí.", "pause of {pause} ms");
+    }
+}
+
+#[test]
+fn a_deliberately_shorter_name_can_still_settle_or_be_sent() {
+    let pasted = "Llama a Alexandra.";
+    let short = "Llama a Alex.";
+    let anchor = Anchor::locate(pasted, pasted.len(), pasted).unwrap();
+    for (finish, expected) in [(true, End::Recording), (false, End::Settled)] {
+        let start = Instant::now();
+        let clock = std::cell::Cell::new(start);
+        let mut reads = [(0, false), (1500, finish), (3999, false), (4000, false)].into_iter();
+        let (edited, end) = watch_with_clock(
+            &anchor,
+            pasted,
+            |_| {
+                let (ms, recording) = reads.next().expect("bounded wait for a shorter name");
+                clock.set(start + Duration::from_millis(ms));
+                Ok((short.to_string(), recording))
+            },
+            || clock.get(),
+        );
+        assert_eq!(end, expected);
+        assert_eq!(edited, short);
+        assert_eq!(reads.len(), if finish { 2 } else { 0 });
+    }
 }
 
 #[test]

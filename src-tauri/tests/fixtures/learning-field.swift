@@ -30,6 +30,9 @@ DispatchQueue.main.async {
         while let command = readLine() {
             DispatchQueue.main.sync {
                 switch command {
+                case "prefix":
+                    field.string = "😀 Mira Post."
+                    field.setSelectedRange(NSRange(location: field.string.utf16.count - 1, length: 0))
                 case "edit":
                     field.string = "😀 Mira PostHog."
                     field.setSelectedRange(NSRange(location: field.string.utf16.count, length: 0))
@@ -44,5 +47,5 @@ DispatchQueue.main.async {
         exit(0)
     }
 }
-DispatchQueue.main.asyncAfter(deadline: .now() + 12) { exit(1) }
+DispatchQueue.main.asyncAfter(deadline: .now() + 25) { exit(1) }
 app.run()
