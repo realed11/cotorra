@@ -32,8 +32,10 @@ const POLL: Duration = Duration::from_millis(250);
 const TYPING_POLL: Duration = Duration::from_millis(80);
 /// The longest a paste is followed.
 const TIMEOUT: Duration = Duration::from_secs(30);
-/// After an edit, this long without another one ends the session.
-const SETTLED: Duration = Duration::from_secs(4);
+/// Confirm a stable replacement quickly. Deleting a word or moving its
+/// punctuation is not a replacement and must leave time to type it back.
+const SETTLED: Duration = Duration::from_millis(900);
+const INCOMPLETE: Duration = Duration::from_secs(4);
 
 /// Bumped by every followed paste, so a newer one ends the session of an
 /// older one.
@@ -166,14 +168,25 @@ fn follow(app: &AppHandle, session: u64, pasted: &str) {
 fn watch(
     anchor: &Anchor,
     original: &str,
-    mut read: impl FnMut(Duration) -> Result<(String, bool), End>,
+    read: impl FnMut(Duration) -> Result<(String, bool), End>,
 ) -> (String, End) {
-    let started = Instant::now();
+    watch_with_clock(anchor, original, read, Instant::now)
+}
+
+fn watch_with_clock(
+    anchor: &Anchor,
+    original: &str,
+    mut read: impl FnMut(Duration) -> Result<(String, bool), End>,
+    now: impl Fn() -> Instant,
+) -> (String, End) {
+    let started = now();
     let mut last = original.to_string();
     let mut last_edit: Option<Instant> = None;
+    let mut replacement = Vec::new();
+    let mut changed_at = started;
     let original_lines = original.matches('\n').count();
     loop {
-        let typing = last_edit.is_some_and(|at| at.elapsed() < POLL);
+        let typing = last_edit.is_some_and(|at| now().duration_since(at) < POLL);
         let (value, finishing) = match read(if typing { TYPING_POLL } else { POLL }) {
             Ok(reading) => reading,
             Err(End::Cancelled) => return (original.to_string(), End::Cancelled),
@@ -197,17 +210,31 @@ fn watch(
             return (last, End::Enter);
         }
         let region = region.trim();
+        let now = now();
         if region != last {
             last = region.to_string();
-            last_edit = Some(Instant::now());
+            last_edit = Some(now);
+            // Compare just the substituted words so typing elsewhere does
+            // not restart their timer. Consult the system dictionary only
+            // once, after settling and rechecking the privacy boundary.
+            let words =
+                rules::learnable_terms(original, region, anchor.continues_sentence(), &[], &|_| {
+                    false
+                });
+            if replacement != words {
+                changed_at = now;
+                replacement = words;
+            }
         }
         if finishing {
             return (last, End::Recording);
         }
-        if last_edit.is_some_and(|at| at.elapsed() >= SETTLED) {
+        if (!replacement.is_empty() && now.duration_since(changed_at) >= SETTLED)
+            || last_edit.is_some_and(|at| now.duration_since(at) >= INCOMPLETE)
+        {
             return (last, End::Settled);
         }
-        if started.elapsed() >= TIMEOUT {
+        if now.duration_since(started) >= TIMEOUT {
             return (last, End::Timeout);
         }
     }

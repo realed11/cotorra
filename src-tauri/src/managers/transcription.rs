@@ -722,6 +722,18 @@ impl TranscriptionManager {
         Ok(())
     }
 
+    /// Opportunistic startup load. Share the in-flight worker with Fn and
+    /// leave any failure to be retried on actual use. Never fetch a model.
+    pub fn preload_downloaded_model(&self, id: &str) {
+        if self
+            .model_manager
+            .get_model_info(id)
+            .is_some_and(|info| info.is_downloaded)
+        {
+            self.initiate_model_load(false);
+        }
+    }
+
     /// Starts loading the model in the background unless it's loaded or
     /// loading, and returns whether it did. Only a dictation sets
     /// `raise_notice`: file jobs and Settings report their own failures.

@@ -107,10 +107,16 @@ fn cancel(app: &AppHandle, explicit: bool) {
     }
 
     let cancelled_samples = audio_manager.cancel_recording();
-    if let Some(cue) = cue {
-        cue.finish(app, explicit.then_some(SoundType::Cancel));
-    }
     let input_silent = audio_manager.last_input_silent();
+    if let Some(cue) = cue {
+        // A recoverable dictation sounds once, when Undo actually appears.
+        // Silent or short recordings have no card to give this feedback.
+        let undo_card = notices_enabled()
+            && cancelled_samples
+                .as_ref()
+                .is_some_and(|samples| crate::recovery::worth_keeping(samples, input_silent));
+        cue.finish(app, (explicit && !undo_card).then_some(SoundType::Cancel));
+    }
 
     // Abandon any live streaming transcription, and stop a transcription
     // already in progress

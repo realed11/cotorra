@@ -12,7 +12,7 @@
 //! store, the tray or the main window, and it may carry a [`NoticeAction`]
 //! that the card offers as a button.
 
-use crate::audio_feedback::{Cue, SoundType};
+use crate::audio_feedback::SoundType;
 use crate::overlay;
 use crate::tray;
 use crate::tray_i18n::TrayStrings;
@@ -166,6 +166,19 @@ pub struct Notice {
 }
 
 impl Notice {
+    pub fn sound(&self) -> SoundType {
+        match self.code {
+            NoticeCode::WordLearned | NoticeCode::LastDictationCopied => SoundType::Success,
+            NoticeCode::DictationCancelled => SoundType::Cancel,
+            NoticeCode::NoDictationToCopy => SoundType::Warning,
+            _ => match self.level {
+                NoticeLevel::Error => SoundType::Error,
+                NoticeLevel::Warning => SoundType::Warning,
+                NoticeLevel::Info => SoundType::Info,
+            },
+        }
+    }
+
     pub fn new(code: NoticeCode, source: NoticeSource) -> Self {
         Self {
             code,
@@ -242,9 +255,6 @@ fn publish(app: &AppHandle, active: &[Notice], raised: Option<Notice>) {
 /// overlay.
 pub fn raise(app: &AppHandle, notice: Notice) {
     if notice.source == NoticeSource::Dictation {
-        if notice.level == NoticeLevel::Error {
-            Cue::next().finish(app, Some(SoundType::Error));
-        }
         overlay::show_overlay_notice(app, &notice);
     }
     raise_without_overlay(app, notice);
@@ -348,6 +358,22 @@ mod tests {
 
     fn file(code: NoticeCode) -> Notice {
         Notice::new(code, NoticeSource::File)
+    }
+
+    #[test]
+    fn a_card_sounds_like_its_outcome() {
+        use NoticeCode::*;
+        for (code, expected) in [
+            (WordLearned, SoundType::Success),
+            (LastDictationCopied, SoundType::Success),
+            (DictationCancelled, SoundType::Cancel),
+            (MicrophoneChanged, SoundType::Info),
+            (NoDictationToCopy, SoundType::Warning),
+            (NoTextField, SoundType::Warning),
+            (MicrophoneSilent, SoundType::Error),
+        ] {
+            assert_eq!(dictation(code).sound(), expected);
+        }
     }
 
     #[test]

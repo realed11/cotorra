@@ -344,6 +344,11 @@ const PAUSE_CUT_SAMPLES: usize = 8 * RATE;
 /// (a comma, "el martes, no, perdón") the model was seen to drop the first
 /// word after the cut.
 const MIN_CUT_PAUSE_SAMPLES: usize = 600 * RATE / 1000;
+/// A speaker who rarely stops can otherwise leave nearly 20 s to decode
+/// at release. Once 12 s have arrived, use a clear breath with at least
+/// 2 s of speech after it. Never introduce an earlier cut through a word.
+const BREATH_LOOKBACK: usize = 12 * RATE;
+const BREATH_SAMPLES: usize = 350 * RATE / 1000;
 /// A live chunk without such a pause is cut at its longest pause once it is
 /// this long, or here when it has none at all.
 const MAX_LIVE_CHUNK_SAMPLES: usize = 20 * RATE;
@@ -553,6 +558,16 @@ impl PauseCutter {
                 && cut >= self.start + PAUSE_CUT_SAMPLES.max(self.min_chunk)
         }) {
             return Some(cut);
+        }
+        if scored >= self.start + BREATH_LOOKBACK {
+            if let Some(&(cut, _)) = pauses.iter().rev().find(|&&(cut, gap)| {
+                gap >= BREATH_SAMPLES
+                    && cut >= self.start + PAUSE_CUT_SAMPLES.max(self.min_chunk)
+                    && cut + MIN_IDLE_CHUNK_SAMPLES <= scored
+                    && cut <= self.start + MAX_LIVE_CHUNK_SAMPLES
+            }) {
+                return Some(cut);
+            }
         }
         if scored < self.start + MAX_LIVE_CHUNK_SAMPLES {
             return None;
@@ -1112,6 +1127,17 @@ mod tests {
         assert!((10.0..10.8).contains(&cut), "cut at {cut}");
         chunks.extend(cutter.finish());
         assert_eq!(chunks.concat(), pcm, "every sample once, in order");
+    }
+
+    #[test]
+    fn a_long_dictation_can_decode_at_a_breath_before_release() {
+        let pcm = clip(&probs_with_pauses(18.7, &[(9.0, 9.48)]));
+        let mut cutter = pause_cutter(6.0, None);
+        let mut chunks = push_frames(&mut cutter, &pcm);
+        assert_eq!(chunks.len(), 1);
+        chunks.extend(cutter.finish());
+        assert!((9.0..9.48).contains(&cuts(&chunks)[0]));
+        assert_eq!(chunks.concat(), pcm);
     }
 
     #[test]

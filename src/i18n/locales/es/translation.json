@@ -411,7 +411,7 @@
       },
       "audioFeedback": {
         "label": "Sonidos de dictado",
-        "description": "Suena al empezar y terminar de grabar. El tema Cotorra también avisa al cancelar o si el dictado falla."
+        "description": "Suena al empezar y terminar. El tema Cotorra también distingue el modo manos libres, la cancelación y los avisos."
       },
       "outputDevice": {
         "title": "Dispositivo de salida",
@@ -492,7 +492,7 @@
         },
         "hoverActions": {
           "label": "Botones del indicador",
-          "description": "Deja el puntero en el borde del que sale el indicador y aparece con tres botones: abrir Cotorra, copiar el último dictado y añadir un término. Con clic derecho lo ocultas un rato."
+          "description": "Deja el puntero un instante donde aparece la píldora para abrir Cotorra, copiar el último dictado o añadir un término. Con clic derecho puedes ocultarla."
         }
       },
       "pasteMethod": {
@@ -911,13 +911,13 @@
   "errors": {
     "loadDirectory": "Error al cargar el directorio: {{error}}",
     "micPermissionDeniedTitle": "Acceso al micrófono denegado",
-    "micPermissionDenied": "Conceda el acceso al micrófono en Ajustes del Sistema → Privacidad y seguridad → Micrófono.",
+    "micPermissionDenied": "Actívalo en Ajustes del Sistema → Privacidad y seguridad → Micrófono.",
     "noInputDeviceTitle": "No se encontró micrófono",
-    "noInputDevice": "No se detectó ningún dispositivo de entrada de audio. Conecta un micrófono o auriculares e inténtalo de nuevo.",
+    "noInputDevice": "Conecta un micrófono o unos auriculares y vuelve a intentarlo.",
     "microphoneSilentTitle": "El micrófono está en silencio",
-    "microphoneSilent": "Tu micrófono solo envió silencio. Comprueba que no esté silenciado o elige otro micrófono en Configuración.",
+    "microphoneSilent": "Comprueba si está silenciado o elige otro micrófono en Ajustes.",
     "recordingFailedTitle": "Error al iniciar la grabación",
-    "modelLoadFailed": "Cotorra no pudo cargar este modelo. Inténtalo de nuevo o elige otro.",
+    "modelLoadFailed": "Vuelve a intentarlo o elige otro modelo en Ajustes.",
     "modelLoadFailedTitle": "Error al cargar el modelo",
     "noModelSelected": "Descarga o elige un modelo en Ajustes, en Modelos.",
     "noModelSelectedTitle": "Ningún modelo seleccionado",
@@ -925,15 +925,15 @@
     "pasteFailedTitle": "Error al pegar el texto",
     "pasteFailed": "No se pudo pegar el texto en la aplicación activa.",
     "cleanupFailedTitle": "Pegado sin limpieza",
-    "cleanupFailed": "El modelo de limpieza no pudo ejecutarse, así que la transcripción se pegó tal cual.",
+    "cleanupFailed": "Se ha pegado la transcripción sin corregir.",
     "postProcessFailedTitle": "Pegado sin post proceso",
-    "postProcessFailed": "El post proceso no terminó, así que la transcripción se pegó tal cual.",
+    "postProcessFailed": "Se ha pegado el dictado tal como se transcribió.",
     "filePostProcessFailedTitle": "Transcrito sin post proceso",
     "filePostProcessFailed": "El post proceso no terminó, así que la transcripción se guardó tal cual.",
     "fileTranscriptionFailedTitle": "Error al transcribir el archivo",
     "transcriptionFailedTitle": "Error de transcripción",
     "noTextFieldTitle": "No había ningún campo de texto seleccionado",
-    "noTextField": "Lo hemos copiado: pégalo con ⌘V.",
+    "noTextField": "Tu dictado está en el portapapeles. Pégalo con ⌘V.",
     "wordLearnedTitle": "Añadido al vocabulario: {{detail}}",
     "dictationCancelledTitle": "Dictado cancelado. ¿Ha sido sin querer?",
     "microphoneChangedTitle": "Usando {{detail}}",
@@ -964,6 +964,7 @@
     }
   },
   "overlay": {
+    "addedToVocabulary": "Añadido al vocabulario",
     "arming": "Preparando el micrófono",
     "handsFree": "Escuchando en modo manos libres",
     "listening": "Escuchando",

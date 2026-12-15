@@ -27,7 +27,7 @@
 //! polled from a dedicated recording thread. Events are emitted to the frontend
 //! via Tauri's event system.
 
-use handy_keys::{Hotkey, HotkeyId, HotkeyManager, HotkeyState, KeyboardListener};
+use handy_keys::{Hotkey, HotkeyId, HotkeyManager, HotkeyState, Key, KeyboardListener, Modifiers};
 use log::{debug, error, info};
 use serde::Serialize;
 use specta::Type;
@@ -116,7 +116,7 @@ impl HandyKeysState {
         info!("handy-keys manager thread started");
 
         // Maps binding IDs to HotkeyIds and hotkey strings
-        let mut binding_to_hotkey: HashMap<String, HotkeyId> = HashMap::new();
+        let mut binding_to_hotkey: HashMap<String, Vec<HotkeyId>> = HashMap::new();
         let mut hotkey_to_binding: HashMap<HotkeyId, (String, String)> = HashMap::new(); // (binding_id, hotkey_string)
 
         loop {
@@ -182,7 +182,7 @@ impl HandyKeysState {
     /// Register a hotkey
     fn do_register(
         manager: &HotkeyManager,
-        binding_to_hotkey: &mut HashMap<String, HotkeyId>,
+        binding_to_hotkey: &mut HashMap<String, Vec<HotkeyId>>,
         hotkey_to_binding: &mut HashMap<HotkeyId, (String, String)>,
         binding_id: &str,
         hotkey_string: &str,
@@ -191,12 +191,31 @@ impl HandyKeysState {
             .parse()
             .map_err(|e| format!("Failed to parse hotkey '{}': {}", hotkey_string, e))?;
 
-        let id = manager
-            .register(hotkey)
-            .map_err(|e| format!("Failed to register hotkey: {}", e))?;
-
-        binding_to_hotkey.insert(binding_id.to_string(), id);
-        hotkey_to_binding.insert(id, (binding_id.to_string(), hotkey_string.to_string()));
+        let keys = if binding_id == "cancel" {
+            let fn_bound = hotkey_to_binding.iter().any(|(id, (name, _))| {
+                crate::transcription_coordinator::is_transcribe_binding(name)
+                    && manager
+                        .get_hotkey(*id)
+                        .is_some_and(|key| key.modifiers == Modifiers::FN && key.key.is_none())
+            });
+            cancel_hotkeys(hotkey, fn_bound)
+        } else {
+            vec![hotkey]
+        };
+        let mut ids = Vec::new();
+        for key in keys {
+            match manager.register(key) {
+                Ok(id) => {
+                    ids.push(id);
+                    hotkey_to_binding
+                        .insert(id, (binding_id.to_string(), hotkey_string.to_string()));
+                }
+                // A user binding on Fn+Esc takes priority. Keep bare Esc.
+                Err(e) if !ids.is_empty() => log::warn!("Cannot also cancel with Fn+Esc: {e}"),
+                Err(e) => return Err(format!("Failed to register hotkey: {e}")),
+            }
+        }
+        binding_to_hotkey.insert(binding_id.to_string(), ids);
 
         debug!(
             "Registered handy-keys shortcut: {} -> {:?}",
@@ -208,11 +227,11 @@ impl HandyKeysState {
     /// Unregister a hotkey
     fn do_unregister(
         manager: &HotkeyManager,
-        binding_to_hotkey: &mut HashMap<String, HotkeyId>,
+        binding_to_hotkey: &mut HashMap<String, Vec<HotkeyId>>,
         hotkey_to_binding: &mut HashMap<HotkeyId, (String, String)>,
         binding_id: &str,
     ) -> Result<(), String> {
-        if let Some(id) = binding_to_hotkey.remove(binding_id) {
+        for id in binding_to_hotkey.remove(binding_id).unwrap_or_default() {
             manager
                 .unregister(id)
                 .map_err(|e| format!("Failed to unregister hotkey: {}", e))?;
@@ -516,4 +535,40 @@ pub fn stop_handy_keys_recording(app: AppHandle) -> Result<(), String> {
     let result = state.stop_recording();
     super::resume_all_shortcuts(&app);
     result
+}
+
+// handy-keys matches modifiers exactly. While Fn is down the Escape
+// event carries FN. Register both forms only for the life of the recording.
+fn cancel_hotkeys(cancel: Hotkey, fn_bound: bool) -> Vec<Hotkey> {
+    let mut keys = vec![cancel];
+    if fn_bound && cancel.key == Some(Key::Escape) && cancel.modifiers.is_empty() {
+        keys.push(Hotkey {
+            modifiers: Modifiers::FN,
+            ..cancel
+        });
+    }
+    keys
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn escape_cancels_with_fn_held_or_released_but_never_steals_another_chord() {
+        let escape: Hotkey = "escape".parse().unwrap();
+        let registered = cancel_hotkeys(escape, true);
+        let matches = |modifiers| {
+            registered
+                .iter()
+                .filter(|h| h.key == Some(Key::Escape) && h.modifiers.matches(modifiers))
+                .count()
+        };
+        assert_eq!(matches(Modifiers::FN), 1);
+        assert_eq!(matches(Modifiers::empty()), 1);
+        assert_eq!(matches(Modifiers::FN | Modifiers::CMD_LEFT), 0);
+        assert_eq!(cancel_hotkeys(escape, false), vec![escape]);
+        let custom = "shift+escape".parse().unwrap();
+        assert_eq!(cancel_hotkeys(custom, true), vec![custom]);
+    }
 }

@@ -48,3 +48,8 @@ write("start", 0.25, (0, 294, 350, 0.050))
 write("stop", 0.25, (0, 350, 294, 0.050))
 write("cancel", 0.18, (0, 310, 196, 0.038), peak_db=-13)
 write("error", 0.29, (0, 350, 330, 0.029), (0.115, 294, 262, 0.038), peak_db=-12)
+# The lock clicks into place a fifth above the mic's opening tone.
+write("lock", 0.19, (0, 488, 523, 0.023), (0.057, 634, 698, 0.030), peak_db=-13)
+write("success", 0.28, (0, 522, 587, 0.040), (0.083, 740, 784, 0.047), peak_db=-13)
+write("info", 0.21, (0, 442, 494, 0.039), peak_db=-13)
+write("warning", 0.25, (0, 466, 392, 0.055), (0.090, 392, 349, 0.034), peak_db=-13)

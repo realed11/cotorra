@@ -15,11 +15,15 @@ use std::sync::Arc;
 use std::time::Duration;
 use tauri::{AppHandle, Manager};
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SoundType {
     Start,
     Stop,
     Cancel,
+    Lock,
+    Success,
+    Info,
+    Warning,
     Error,
 }
 
@@ -35,6 +39,10 @@ fn sound_path(settings: &AppSettings, sound: SoundType) -> Option<String> {
         (theme, SoundType::Start) => theme.to_start_path(),
         (theme, SoundType::Stop) => theme.to_stop_path(),
         (SoundTheme::Cotorra, SoundType::Cancel) => "resources/cotorra_cancel.wav".into(),
+        (SoundTheme::Cotorra, SoundType::Lock) => "resources/cotorra_lock.wav".into(),
+        (SoundTheme::Cotorra, SoundType::Success) => "resources/cotorra_success.wav".into(),
+        (SoundTheme::Cotorra, SoundType::Info) => "resources/cotorra_info.wav".into(),
+        (SoundTheme::Cotorra, SoundType::Warning) => "resources/cotorra_warning.wav".into(),
         (SoundTheme::Cotorra, SoundType::Error) => "resources/cotorra_error.wav".into(),
         _ => return None,
     })
@@ -65,6 +73,18 @@ pub struct Cue(u64);
 impl Cue {
     pub fn next() -> Self {
         Self(LATEST.fetch_add(1, Ordering::AcqRel) + 1)
+    }
+
+    /// The lock is a second note in the current recording. It must not
+    /// invalidate the mic-ready cue, change system mute, or outlive release.
+    pub fn locked(app: &AppHandle) {
+        let cue = Self(LATEST.load(Ordering::Acquire));
+        let app = app.clone();
+        tauri::async_runtime::spawn_blocking(move || {
+            if cue.current() && app.state::<Arc<AudioRecordingManager>>().is_recording() {
+                cue.play_sound(&app, SoundType::Lock);
+            }
+        });
     }
 
     fn current(self) -> bool {
@@ -208,6 +228,10 @@ mod tests {
             SoundType::Start,
             SoundType::Stop,
             SoundType::Cancel,
+            SoundType::Lock,
+            SoundType::Success,
+            SoundType::Info,
+            SoundType::Warning,
             SoundType::Error,
         ] {
             settings.audio_feedback = false;
@@ -220,8 +244,16 @@ mod tests {
         settings.audio_feedback_volume = 0.4;
         for theme in [SoundTheme::Custom, SoundTheme::Pop, SoundTheme::Marimba] {
             settings.sound_theme = theme;
-            assert_eq!(sound_path(&settings, SoundType::Cancel), None);
-            assert_eq!(sound_path(&settings, SoundType::Error), None);
+            for sound in [
+                SoundType::Cancel,
+                SoundType::Lock,
+                SoundType::Success,
+                SoundType::Info,
+                SoundType::Warning,
+                SoundType::Error,
+            ] {
+                assert_eq!(sound_path(&settings, sound), None);
+            }
             assert!(sound_path(&settings, SoundType::Start).is_some());
             assert!(sound_path(&settings, SoundType::Stop).is_some());
         }
@@ -234,6 +266,10 @@ mod tests {
             SoundType::Start,
             SoundType::Stop,
             SoundType::Cancel,
+            SoundType::Lock,
+            SoundType::Success,
+            SoundType::Info,
+            SoundType::Warning,
             SoundType::Error,
         ] {
             let path = sound_path(&settings, sound).expect("bundled cue");

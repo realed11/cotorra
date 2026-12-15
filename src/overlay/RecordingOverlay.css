@@ -9,7 +9,8 @@
   --ind-fg: #fff;
   --ind-fg-dim: rgb(255 255 255 / 60%);
   --ind-lock: #ffb224;
-  --ind-info: #3d8bff;
+  --ind-info: #78baff;
+  --ind-success: #61e6ac;
   --ind-warning: #ffb224;
   --ind-error: #ff5d55;
   --ind-font: -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif;
@@ -277,7 +278,9 @@
   min-height: 2px;
   border-radius: 1px;
   background: var(--ind-fg);
-  transition: height 42ms linear;
+  transition:
+    height 42ms linear,
+    background-color 100ms ease;
 }
 
 /* The ends fade off, so the waveform has no hard edge. */
@@ -352,23 +355,48 @@
 /* Hands-free: the recording is locked on. The lock takes no room until then. */
 .ind-lock {
   flex: none;
-  width: 9px;
-  height: 12px;
-  margin-left: -18px;
-  color: var(--ind-lock);
-  filter: drop-shadow(0 0 5px rgb(255 178 36 / 60%));
+  display: grid;
+  place-items: center;
+  width: 21px;
+  height: 21px;
+  margin-left: -30px;
+  border-radius: 50%;
+  color: var(--ind-bg);
+  background: var(--ind-lock);
+  box-shadow: 0 0 10px rgb(255 178 36 / 32%);
   scale: 0.4;
   opacity: 0;
   transition:
     margin-left 60ms ease,
-    opacity 50ms ease,
-    scale 60ms ease;
+    opacity 60ms ease,
+    scale 125ms var(--ind-snap);
 }
 
 .is-hands-free .ind-lock {
   margin-left: 0;
   opacity: 1;
   scale: 1;
+}
+
+.is-hands-free .ind-wave i {
+  background: var(--ind-lock);
+}
+
+.is-open.is-hands-free .ind-shackle {
+  animation: ind-latch 220ms 45ms ease-in-out backwards;
+}
+
+@keyframes ind-latch {
+  0%,
+  28% {
+    transform: translateY(-4px);
+  }
+  70% {
+    transform: translateY(1px);
+  }
+  100% {
+    transform: none;
+  }
 }
 
 /* ---------- Notice card ---------- */
@@ -421,7 +449,7 @@
 
 .card.is-open .card-body {
   opacity: 1;
-  transition: opacity 160ms ease 140ms;
+  transition: opacity 100ms ease 45ms;
 }
 
 .card-body {
@@ -433,18 +461,82 @@
 }
 
 .card-icon {
+  display: grid;
+  place-items: center;
   flex: none;
-  width: 18px;
-  height: 18px;
-  color: var(--ind-info);
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--ind-info);
+  color: var(--ind-bg);
+}
+
+.level-success .card-icon {
+  background: var(--ind-success);
 }
 
 .level-warning .card-icon {
-  color: var(--ind-warning);
+  background: var(--ind-warning);
 }
 
 .level-error .card-icon {
-  color: var(--ind-error);
+  background: var(--ind-error);
+}
+
+.level-error .card-icon svg,
+.level-warning .card-icon svg {
+  fill: currentColor;
+}
+
+.card.is-open .card-icon {
+  animation: ind-stamp 240ms 55ms ease-out backwards;
+}
+
+@keyframes ind-stamp {
+  from {
+    opacity: 0;
+    transform: scale(0.52);
+  }
+  58% {
+    opacity: 1;
+    transform: scale(1.13);
+  }
+  82% {
+    transform: scale(0.96);
+  }
+  to {
+    transform: scale(1);
+  }
+}
+
+.card.is-open.level-success .card-icon svg path {
+  stroke-dasharray: 32;
+  animation: ind-tick 190ms 130ms ease-out backwards;
+}
+
+@keyframes ind-tick {
+  from {
+    stroke-dashoffset: 32;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+.card.is-open.level-error .card-icon svg {
+  animation: ind-attention 240ms 140ms ease-out;
+}
+
+@keyframes ind-attention {
+  25% {
+    transform: translateX(-1.5px);
+  }
+  55% {
+    transform: translateX(1.5px);
+  }
+  80% {
+    transform: translateX(-0.5px);
+  }
 }
 
 .card-text {
@@ -452,7 +544,7 @@
   min-width: 0;
   display: grid;
   gap: 3px;
-  padding-top: 1px;
+  padding-top: 2px;
 }
 
 .card-text strong {
@@ -476,6 +568,11 @@
   -webkit-line-clamp: 3;
   -webkit-box-orient: vertical;
   overflow: hidden;
+}
+
+.card-learned strong {
+  margin-top: 2px;
+  font-size: 15px;
 }
 
 .card-close {

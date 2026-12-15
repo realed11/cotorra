@@ -25,7 +25,7 @@ use tauri::{AppHandle, Manager};
 const MIN_SAMPLES: usize = 16_000;
 
 /// Whether a cancelled recording is worth keeping.
-fn worth_keeping(samples: &[f32], input_silent: bool) -> bool {
+pub(crate) fn worth_keeping(samples: &[f32], input_silent: bool) -> bool {
     !input_silent && samples.len() >= MIN_SAMPLES
 }
 

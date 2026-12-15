@@ -42,6 +42,9 @@ pub struct RecordingStateEvent {
 }
 
 fn emit_recording_phase(app: &AppHandle, phase: RecordingPhase) {
+    if phase == RecordingPhase::Locked {
+        crate::audio_feedback::Cue::locked(app);
+    }
     if let Err(e) = (RecordingStateEvent { phase }).emit(app) {
         warn!("Failed to emit recording state {phase:?}: {e}");
     }
@@ -1444,6 +1447,27 @@ mod tests {
         ));
         assert!(state.on_input(input(mode, false), at + held).is_none());
         state.on_deadline(at + held + RELEASE_GRACE)
+    }
+
+    #[test]
+    fn escape_during_a_hold_consumes_the_remaining_fn_release() {
+        let mode = ShortcutActivation::HoldOrDoubleTap;
+        let mut state = CoordinatorState::new();
+        let start = Instant::now();
+        assert!(matches!(
+            state.on_input(input(mode, true), start),
+            Some(Effect::Start { .. })
+        ));
+        state.on_cancel(true);
+        assert!(state
+            .on_input(input(mode, false), start + ms(1500))
+            .is_none());
+        assert_eq!(state.stage, Stage::Idle);
+        assert!(state.next_deadline().is_none());
+        assert!(matches!(
+            state.on_input(input(mode, true), start + ms(1650)),
+            Some(Effect::Start { .. })
+        ));
     }
 
     #[test]

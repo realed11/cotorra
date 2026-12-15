@@ -127,7 +127,9 @@ fn looks_like_term(word: &str, at_sentence_start: bool, is_common: &dyn Fn(&str)
     if has_digit || inner_capital || (capitalised && !at_sentence_start) {
         return true;
     }
-    !is_common(word) && !is_common(&word.to_lowercase())
+    // The spell checker runs on the main thread. A lower-case correction
+    // needs just one call, even when the spelling is new.
+    !is_common(word) && (!capitalised || !is_common(&word.to_lowercase()))
 }
 
 /// The terms worth learning from turning `original` into `edited`.

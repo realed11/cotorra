@@ -1,8 +1,9 @@
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
-  Alert02Icon,
-  AlertCircleIcon,
+  ExclamationMarkBigIcon,
+  Tick02Icon,
+  Undo02Icon,
   BookEditIcon,
   Cancel01Icon,
   Copy01Icon,
@@ -35,6 +36,7 @@ type BackendState =
   | "live_notice";
 
 interface OverlayView {
+  generation: number;
   state: BackendState;
   position: OverlayPosition;
   align: OverlayAlign;
@@ -109,23 +111,26 @@ const cx = (...parts: (string | false | null | undefined)[]) =>
 
 // A padlock drawn for this app: the hands-free mark.
 const Lock: React.FC = () => (
-  <svg className="ind-lock" viewBox="0 0 18 24" aria-hidden="true">
-    <path
-      d="M5 11V7.5a4 4 0 0 1 8 0V11"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2.6"
-      strokeLinecap="round"
-    />
-    <rect
-      x="1.5"
-      y="10"
-      width="15"
-      height="12.5"
-      rx="3.2"
-      fill="currentColor"
-    />
-  </svg>
+  <span className="ind-lock" aria-hidden="true">
+    <svg width="11" height="14" viewBox="0 0 18 24">
+      <path
+        className="ind-shackle"
+        d="M4.6 11V7a4.4 4.4 0 0 1 8.8 0V11"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2.6"
+        strokeLinecap="round"
+      />
+      <rect
+        x="1.5"
+        y="10"
+        width="15"
+        height="12.5"
+        rx="3.2"
+        fill="currentColor"
+      />
+    </svg>
+  </span>
 );
 
 const RecordingOverlay: React.FC = () => {
@@ -178,7 +183,7 @@ const RecordingOverlay: React.FC = () => {
       setPosition(view.position);
       setAlign(view.align);
       setNotice(view.notice);
-      if (view.notice) setNoticeSeq((seq) => seq + 1);
+      if (view.notice) setNoticeSeq(view.generation);
       else setHeld(false);
       setPolishing(view.state === "processing");
       // A card takes over the panel while the old pill fades in place.
@@ -281,6 +286,12 @@ const RecordingOverlay: React.FC = () => {
   const cardOpen = shown && !!notice;
   const hold = notice?.action ? NOTICE_WITH_ACTION_HOLD_MS : NOTICE_HOLD_MS;
 
+  // Tell the native sound player only once this card has mounted. Undo
+  // can be delayed by a cancel fade or superseded by another recording.
+  useEffect(() => {
+    if (cardOpen) void commands.overlayNoticeShown(noticeSeq);
+  }, [cardOpen, noticeSeq]);
+
   // A new notice starts its countdown in full.
   useEffect(() => {
     holdLeft.current = hold;
@@ -337,13 +348,22 @@ const RecordingOverlay: React.FC = () => {
     ? (noticeDisplay(notice.code).explanation?.(t) ?? notice.detail)
     : null;
   const action = notice?.action ?? null;
+  const learned = notice?.code === "WordLearned" && notice.detail;
+  const outcome =
+    notice?.code === "WordLearned" || notice?.code === "LastDictationCopied"
+      ? "success"
+      : notice?.code === "NoDictationToCopy"
+        ? "warning"
+        : notice?.level;
   const levelIcon =
     (notice && noticeDisplay(notice.code).icon) ??
-    (notice?.level === "error"
-      ? AlertCircleIcon
-      : notice?.level === "warning"
-        ? Alert02Icon
-        : InformationCircleIcon);
+    (outcome === "success"
+      ? Tick02Icon
+      : outcome === "error" || outcome === "warning"
+        ? ExclamationMarkBigIcon
+        : notice?.code === "DictationCancelled"
+          ? Undo02Icon
+          : InformationCircleIcon);
 
   return (
     <div className={cx("stage", `at-${position}`, `align-${align}`)}>
@@ -451,7 +471,7 @@ const RecordingOverlay: React.FC = () => {
           "card",
           cardOpen && "is-open",
           action?.kind === "recover_dictation" && "is-recovery",
-          notice && `level-${notice.level}`,
+          outcome && `level-${outcome}`,
           held && "is-held",
         )}
         role="alert"
@@ -462,16 +482,22 @@ const RecordingOverlay: React.FC = () => {
         <div className="card-body">
           {notice && (
             <>
-              {/* Hugeicons are outlines: a heavier stroke keeps the glyph as
-                present on black as the filled one it replaced. */}
-              <Icon
-                icon={levelIcon}
-                size={18}
-                strokeWidth={2}
-                className="card-icon"
-              />
+              <span className="card-icon" key={noticeSeq} aria-hidden="true">
+                <Icon
+                  icon={levelIcon}
+                  size={16}
+                  strokeWidth={outcome === "success" ? 3.2 : 2.2}
+                />
+              </span>
               <div className="card-text">
-                <strong>{noticeTitle(t, notice)}</strong>
+                {learned ? (
+                  <div className="card-learned">
+                    <span>{t("overlay.addedToVocabulary")}</span>
+                    <strong>{learned}</strong>
+                  </div>
+                ) : (
+                  <strong>{noticeTitle(t, notice)}</strong>
+                )}
                 {action ? (
                   <button
                     className="card-action"
@@ -481,7 +507,7 @@ const RecordingOverlay: React.FC = () => {
                     {t(ACTION_LABEL[action.kind])}
                   </button>
                 ) : (
-                  explanation && <span>{explanation}</span>
+                  !learned && explanation && <span>{explanation}</span>
                 )}
               </div>
               <button

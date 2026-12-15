@@ -301,6 +301,20 @@ pub fn initialize_shortcuts(app: AppHandle) -> Result<(), String> {
     app.manage(ShortcutsInitialized);
     crate::secure_input::reconcile_fallback(&app);
 
+    // Give the speech worker the time between launch and the first Fn.
+    // Only the interactive app reaches this point, after permission checks.
+    let settings = get_settings(&app);
+    if settings.onboarding_completed
+        && matches!(
+            settings.model_unload_timeout,
+            crate::settings::ModelUnloadTimeout::Hour1 | crate::settings::ModelUnloadTimeout::Never
+        )
+        && !crate::memory::is_tight()
+    {
+        let tm =
+            app.state::<std::sync::Arc<crate::managers::transcription::TranscriptionManager>>();
+        tm.preload_downloaded_model(&settings.selected_model);
+    }
     log::info!("Shortcuts initialized successfully");
     Ok(())
 }

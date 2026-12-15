@@ -1,3 +1,4 @@
+use crate::audio_feedback::{Cue, SoundType};
 use crate::input;
 use crate::notices::{self, Notice, NoticeAction, NoticeCode, NoticeLevel, NoticeSource};
 use crate::settings;
@@ -248,6 +249,7 @@ struct OverlayView<'a> {
     position: OverlayPosition,
     align: OverlayAlign,
     notice: Option<&'a Notice>,
+    generation: u64,
 }
 
 fn show_overlay_state(app_handle: &AppHandle, state: &'static str) {
@@ -277,7 +279,7 @@ fn show_overlay_state_on_main(app_handle: &AppHandle, state: &str, notice: Optio
     if let Some(overlay_window) = app_handle.get_webview_window("recording_overlay") {
         // Invalidate any delayed hide still in flight from a previous session
         // (see `hide_recording_overlay`).
-        OVERLAY_SHOW_GENERATION.fetch_add(1, Ordering::SeqCst);
+        let generation = OVERLAY_SHOW_GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
 
         let size_started = std::time::Instant::now();
         let _ = overlay_window.set_size(tauri::Size::Logical(tauri::LogicalSize { width, height }));
@@ -309,7 +311,12 @@ fn show_overlay_state_on_main(app_handle: &AppHandle, state: &str, notice: Optio
             show_elapsed
         );
 
+        *CARD_SOUND
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) =
+            notice.map(|n| (generation, n.sound()));
         let view = OverlayView {
+            generation,
             state,
             position: settings.overlay_position,
             align: settings.overlay_align,
@@ -369,25 +376,65 @@ pub fn show_processing_overlay(app_handle: &AppHandle) {
     show_overlay_state(app_handle, "processing");
 }
 
+// Only the webview knows when Undo has finished waiting for the pill to
+// fade. A replacement or a fast new recording can preempt that wait.
+static CARD_SOUND: Mutex<Option<(u64, SoundType)>> = Mutex::new(None);
+
+fn take_card_sound(
+    pending: &mut Option<(u64, SoundType)>,
+    generation: u64,
+    shown: u64,
+) -> Option<SoundType> {
+    pending
+        .take_if(|(id, _)| *id == generation && generation == shown)
+        .map(|(_, sound)| sound)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn overlay_notice_shown(app: AppHandle, generation: u64) {
+    let sound = take_card_sound(
+        &mut CARD_SOUND
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner),
+        generation,
+        OVERLAY_SHOW_GENERATION.load(Ordering::SeqCst),
+    );
+    if let Some(sound) = sound.filter(|_| notices_enabled() && !is_session_showing()) {
+        Cue::next().finish(&app, Some(sound));
+    }
+}
+
+pub(crate) fn notices_enabled() -> bool {
+    OVERLAY_ENABLED.load(Ordering::Relaxed)
+}
+
 /// Shows `notice` in place of the session's overlay and fades it after
 /// [`NOTICE_HOLD`] unless something newer has shown. With the overlay off, it
 /// still hides the session's overlay in case the setting changed mid-session.
 pub fn show_overlay_notice(app_handle: &AppHandle, notice: &Notice) {
     // A failure about the session outranks what was waiting for it to end.
     if notice.level != NoticeLevel::Info {
+        OVERLAY_SESSION_SHOWING.store(false, Ordering::SeqCst);
         take_pending_info();
     }
-    if !OVERLAY_ENABLED.load(Ordering::Relaxed) {
+    if !notices_enabled() {
+        // Keep the existing audible error when visuals have been turned off.
+        if notice.level == NoticeLevel::Error {
+            Cue::next().finish(app_handle, Some(SoundType::Error));
+        }
         hide_recording_overlay(app_handle);
         return;
     }
-    OVERLAY_SESSION_SHOWING.store(false, Ordering::SeqCst);
-
     let state = notice_state(OVERLAY_SESSION_LIVE.load(Ordering::SeqCst));
     let handle = app_handle.clone();
     let notice = notice.clone();
     // On the main thread for the same reason as show_overlay_state.
     let _ = app_handle.run_on_main_thread(move || {
+        // A recording may have started while this was on its way to AppKit.
+        if notice.level == NoticeLevel::Info && defer_info(&notice) {
+            return;
+        }
         show_overlay_state_on_main(&handle, state, Some(&notice));
 
         let generation = OVERLAY_SHOW_GENERATION.load(Ordering::SeqCst);
@@ -415,17 +462,25 @@ fn take_pending_info() -> Option<Notice> {
         .take()
 }
 
-/// Shows an informational notice now, or, while a dictation owns the
-/// indicator, when that dictation ends: a card in place of the pill would hide
-/// the waveform while the user speaks. A newer one replaces a waiting one.
-pub fn show_info_notice(app_handle: &AppHandle, notice: Notice) {
-    if OVERLAY_SESSION_SHOWING.load(Ordering::SeqCst) {
-        *PENDING_INFO
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(notice);
-        return;
+// Read the session flag under the same lock as take_pending_info. Otherwise
+// a recording can finish between checking the flag and storing the notice,
+// leaving a learned word waiting for the end of the *next* dictation.
+fn defer_info(notice: &Notice) -> bool {
+    let mut pending = PENDING_INFO
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if !is_session_showing() {
+        return false;
     }
-    show_overlay_notice(app_handle, &notice);
+    *pending = Some(notice.clone());
+    true
+}
+
+/// Never cover the waveform while the speaker is still talking.
+pub fn show_info_notice(app_handle: &AppHandle, notice: Notice) {
+    if !defer_info(&notice) {
+        show_overlay_notice(app_handle, &notice);
+    }
 }
 
 /// Hides the notice early, unless a new session has replaced it.
@@ -596,10 +651,11 @@ const POINTER_TICK: Duration = Duration::from_millis(150);
 const IDLE_DWELL: Duration = Duration::from_millis(350);
 /// How long the pill stays once the pointer has left it.
 const IDLE_LEAVE: Duration = Duration::from_millis(700);
-/// The strip: this wide around the pill's place, this deep from the edge.
-/// Shallow, so a text field or a tab bar by the edge is not inside it.
+/// Centre the hover target on the pill at its configured anchor.
 const STRIP_WIDTH: f64 = 140.0;
-const STRIP_DEPTH: f64 = 10.0;
+// Include the resting position of the pill itself, not just the gap
+// between it and the Dock. Dwell still filters out a passing pointer.
+const STRIP_DEPTH: f64 = 42.0;
 /// The pointer may be this far outside the pill's window and still hold it.
 const IDLE_SLACK: f64 = 8.0;
 /// Half the idle pill with its margin, for an indicator kept to a side.
@@ -1040,17 +1096,32 @@ mod tests {
     }
 
     #[test]
+    fn only_the_visible_card_can_play_and_only_once() {
+        let mut pending = Some((2, SoundType::Success));
+        assert_eq!(take_card_sound(&mut pending, 1, 2), None);
+        assert_eq!(
+            take_card_sound(&mut pending, 2, 2),
+            Some(SoundType::Success)
+        );
+        assert_eq!(take_card_sound(&mut pending, 2, 2), None);
+        let mut hidden = Some((3, SoundType::Cancel));
+        assert_eq!(take_card_sound(&mut hidden, 3, 4), None);
+    }
+
+    #[test]
     fn the_strip_hugs_the_edge_under_the_pill() {
         let window = Rect::new(100.0, 800.0, OVERLAY_WIDTH, OVERLAY_HEIGHT);
         let bottom = strip_of(window, OverlayPosition::Bottom, OverlayAlign::Center);
         // The last points before the edge, centred on the window.
         assert!(bottom.contains((233, 849)));
-        assert!(!bottom.contains((233, 835)));
+        assert!(bottom.contains((233, 825)));
+        assert!(!bottom.contains((233, 805)));
         assert!(!bottom.contains((120, 849)));
 
         let top_left = strip_of(window, OverlayPosition::Top, OverlayAlign::Left);
         assert!(top_left.contains((120, 800)));
-        assert!(!top_left.contains((120, 811)));
+        assert!(top_left.contains((120, 825)));
+        assert!(!top_left.contains((120, 845)));
         assert!(!top_left.contains((300, 800)));
     }
 

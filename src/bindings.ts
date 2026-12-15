@@ -1256,6 +1256,9 @@ async getActiveNotices() : Promise<Notice[]> {
 async dismissNotice(source: NoticeSource, code: NoticeCode) : Promise<void> {
     await TAURI_INVOKE("dismiss_notice", { source, code });
 },
+async overlayNoticeShown(generation: number) : Promise<void> {
+    await TAURI_INVOKE("overlay_notice_shown", { generation });
+},
 /**
  * Hides the overlay notice; it stays active in the tray and footer.
  */

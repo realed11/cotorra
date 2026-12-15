@@ -166,3 +166,38 @@ fn follows_only_the_synthetic_appkit_field() {
     drop(input);
     assert!(helper.wait().expect("fixture exits on EOF").success());
 }
+
+#[test]
+fn only_a_stable_replacement_settles_quickly_even_when_typing_continues() {
+    let pasted = "Mira post hoc aquí.";
+    let anchor = Anchor::locate(pasted, pasted.len(), pasted).unwrap();
+    let start = Instant::now();
+    let clock = std::cell::Cell::new(start);
+    let mut reads = [
+        (0, "Mira aquí."),
+        (1150, "Mira aquí."), // still replacing a deletion
+        (1200, "Mira PostH aquí."),
+        (1950, "Mira PostHog aquí."),
+        (2450, "Mira PostHog aquí. Y"),
+        (2890, "Mira PostHog aquí. Y ahora"),
+    ]
+    .into_iter();
+    let (edited, end) = watch_with_clock(
+        &anchor,
+        pasted,
+        |_| {
+            let (ms, value) = reads
+                .next()
+                .expect("expected the correction within a second");
+            clock.set(start + Duration::from_millis(ms));
+            Ok((value.into(), false))
+        },
+        || clock.get(),
+    );
+    assert_eq!(end, End::Settled);
+    assert_eq!(edited, "Mira PostHog aquí. Y ahora");
+    assert_eq!(
+        rules::learnable_terms(pasted, &edited, false, &[], &|_| true),
+        ["PostHog"]
+    );
+}

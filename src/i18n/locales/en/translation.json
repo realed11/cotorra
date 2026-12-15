@@ -411,7 +411,7 @@
       },
       "audioFeedback": {
         "label": "Dictation sounds",
-        "description": "Play sounds when recording starts and stops. The Cotorra theme also signals cancellations and failed dictations."
+        "description": "Play sounds when recording starts and stops. The Cotorra theme also signals hands-free mode, cancellation and notices."
       },
       "outputDevice": {
         "title": "Output Device",
@@ -492,7 +492,7 @@
         },
         "hoverActions": {
           "label": "Indicator buttons",
-          "description": "Rest the pointer on the edge the indicator rises from and it comes up with three buttons: open Cotorra, copy your last dictation, add a term. Right-click it to hide it for a while."
+          "description": "Rest the pointer where the pill appears to open Cotorra, copy your last dictation or add a term. Right-click to hide it."
         }
       },
       "pasteMethod": {
@@ -913,11 +913,11 @@
     "micPermissionDeniedTitle": "Microphone Access Denied",
     "micPermissionDenied": "Grant microphone access in System Settings → Privacy & Security → Microphone.",
     "noInputDeviceTitle": "No Microphone Found",
-    "noInputDevice": "No audio input device was detected. Please connect a microphone or headset and try again.",
+    "noInputDevice": "Connect a microphone or headset and try again.",
     "microphoneSilentTitle": "Microphone Is Silent",
-    "microphoneSilent": "Your microphone sent only silence. Check that it isn't muted, or choose a different microphone in Settings.",
+    "microphoneSilent": "Check if it’s muted or choose another microphone in Settings.",
     "recordingFailedTitle": "Failed to Start Recording",
-    "modelLoadFailed": "Cotorra couldn't load this model. Try again or choose a different one.",
+    "modelLoadFailed": "Try again or choose another model in Settings.",
     "modelLoadFailedTitle": "Failed to Load Model",
     "noModelSelected": "Download or select a model in Settings, under Models.",
     "noModelSelectedTitle": "No Model Selected",
@@ -964,6 +964,7 @@
     }
   },
   "overlay": {
+    "addedToVocabulary": "Added to vocabulary",
     "arming": "Preparing the microphone",
     "handsFree": "Listening hands-free",
     "listening": "Listening",

@@ -818,6 +818,7 @@ pub fn run(cli_args: CliArgs) {
             helpers::clamshell::is_laptop,
             notices::get_active_notices,
             notices::dismiss_notice,
+            overlay::overlay_notice_shown,
             notices::dismiss_overlay_notice,
             notices::run_notice_action,
             commands::cleanup::get_cleanup_models,
