@@ -57,6 +57,9 @@ struct Sample {
     tone: Option<String>,
     #[serde(default)]
     vocabulary: Vec<String>,
+    /// Terms added by editing a previous paste.
+    #[serde(default)]
+    learned_words: Vec<String>,
     before: Option<String>,
     /// Names seen around the cursor, as the context would give them.
     #[serde(default)]
@@ -194,7 +197,9 @@ async fn clean_sample(
     sample: &Sample,
     pieces: bool,
 ) -> (String, CleanupOutcome, Duration, Option<String>) {
-    let settings = get_default_settings();
+    let mut settings = get_default_settings();
+    settings.custom_words.clone_from(&sample.vocabulary);
+    settings.learned_words.clone_from(&sample.learned_words);
     let category = sample.category.as_deref().map(category);
     let rules = Rules::new(&settings, None, sample.lang.as_deref())
         .in_tone(sample.tone.as_deref().map_or(CleanupTone::None, tone))

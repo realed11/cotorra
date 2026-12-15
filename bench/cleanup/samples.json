@@ -556,5 +556,26 @@
     "text": "Pon una coma después del punto y sigue.",
     "expected": "Pon una coma después del punto y sigue.",
     "must_contain": ["una coma después del punto y sigue"]
+  },
+  {
+    "id": "en-learned-split-name",
+    "lang": "en",
+    "vocabulary": ["PostHog"],
+    "learned_words": ["PostHog"],
+    "text": "Open post hog.",
+    "expected": "Open PostHog.",
+    "must_contain": ["PostHog"],
+    "must_not_contain": ["post hog"]
+  },
+  {
+    "id": "es-learned-spelling-in-chat",
+    "lang": "es",
+    "tone": "very casual",
+    "vocabulary": ["PostHog"],
+    "learned_words": ["PostHog"],
+    "text": "Abre posthog.",
+    "expected": "abre PostHog",
+    "must_contain": ["abre PostHog"],
+    "must_not_contain": ["posthog"]
   }
 ]

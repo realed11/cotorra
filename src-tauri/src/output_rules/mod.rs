@@ -21,7 +21,7 @@
 //! 3. [`rewrite`], after the cleanup: leaked tags are stripped and a looping
 //!    text gives way to the transcript (both from `cleanup::guard`), the
 //!    app's [`tone`] sets the capitals and the final stop,
-//!    dictionary [`corrections`] and text shortcuts are applied, and doubled
+//!    [`learned`] spellings, dictionary [`corrections`] and text shortcuts are applied, and doubled
 //!    [`punctuation`] is collapsed. In an email app the greeting and the
 //!    sign-off get lines of their own ([`email`]).
 //! 4. [`Rules::join`]: the text meets what is before the cursor.
@@ -32,6 +32,7 @@ pub mod corrections;
 pub mod email;
 pub mod fillers;
 pub mod join;
+mod learned;
 pub mod lists;
 pub mod numbers;
 pub mod punctuation;
@@ -66,6 +67,7 @@ const CAPITAL_NOUN_LANGUAGES: &[&str] = &["de", "lb"];
 /// What the rules need to know about one dictation.
 #[derive(Clone, Debug)]
 pub struct Rules<'a> {
+    learned_words: &'a [String],
     corrections: &'a [corrections::DictionaryCorrection],
     shortcuts: &'a [text_shortcuts::TextShortcut],
     casing: Casing,
@@ -107,6 +109,7 @@ impl<'a> Rules<'a> {
         let tone = category.map(|category| settings.cleanup_tones.for_category(category));
         let primary_language = language.and_then(|code| code.split(['-', '_']).next());
         Self {
+            learned_words: &settings.learned_words,
             corrections: &settings.dictionary_corrections,
             shortcuts: &settings.text_shortcuts,
             tone: tone.unwrap_or(CleanupTone::None),
@@ -238,6 +241,7 @@ pub fn rewrite(text: &str, spoken: &str, rules: &Rules) -> String {
         scrubbed.as_str()
     };
     let text = tone::in_tone(text, rules.tone, &rules.casing.protected);
+    let text = learned::restore(&text, rules);
     let text = corrections::apply(&text, rules.corrections);
     let text = text_shortcuts::expand(&text, rules.shortcuts);
     let text = punctuation::collapse_doubled(&text);
@@ -296,6 +300,32 @@ mod tests {
             at_field_start: before.is_none(),
             ..DictationContext::default()
         }
+    }
+
+    #[test]
+    fn a_manual_spelling_overrides_learning_and_plain_vocabulary_is_still_a_hint() {
+        let mut settings = AppSettings::default();
+        settings.custom_words.push("PostHog".into());
+        let apply = |s: &AppSettings| {
+            let rules = Rules::new(s, None, Some("en"));
+            rewrite("Open post hog.", "Open post hog.", &rules)
+        };
+        assert_eq!(apply(&settings), "Open post hog.");
+        settings.learned_words.push("PostHog".into());
+        assert_eq!(apply(&settings), "Open PostHog.");
+        settings.dictionary_corrections.push(DictionaryCorrection {
+            wrong: "posthog".into(),
+            right: "Posthog Analytics".into(),
+        });
+        assert_eq!(apply(&settings), "Open Posthog Analytics.");
+        settings.dictionary_corrections[0].wrong = "post hog".into();
+        assert_eq!(apply(&settings), "Open Posthog Analytics.");
+        settings.text_shortcuts.push(TextShortcut {
+            trigger: "post hog".into(),
+            replacement: "analytics".into(),
+        });
+        settings.dictionary_corrections.clear();
+        assert_eq!(apply(&settings), "Open analytics.");
     }
 
     #[test]
