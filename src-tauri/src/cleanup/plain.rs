@@ -14,7 +14,7 @@
 //!
 //! - a hesitation sound or a filler set off by commas ("es que, bueno, no sé");
 //!   not "pues" on its own, which the model keeps ("Vale, pues apúntalo");
-//! - a correction ("el martes, no, perdón, el miércoles");
+//! - a correction the matching clauses or dates didn't already settle;
 //! - a word said twice in a row ("el el coche"), other than for emphasis;
 //! - a spoken list ("Primero, ..."; not "la segunda copia"), a run of number
 //!   words or a symbol said by name ("arroba");
@@ -71,8 +71,13 @@ pub(super) const SET_OFF_FILLERS: &[&str] = &[
 /// How a speaker takes back what they just said.
 pub(super) const CORRECTIONS: &[&str] = &[
     "perdon",
+    "perdona",
+    "disculpa",
+    "corrijo",
+    "miento",
     "mejor dicho",
     "quiero decir",
+    "queria decir",
     "rectifico",
     "digo",
     "espera",
@@ -390,14 +395,16 @@ fn sign_in(text: &str) -> Option<Sign> {
     }
     // The speech model closes what it took for a sentence.
     let tail = &trimmed[last.end..];
-    // An item of the hyphen list a "bullet" command made ends without one
-    // (see `punctuation::list_items_without_period`). A numbered list the
-    // rules made of spoken sentences still goes to the model.
-    let ends_in_bullet = trimmed
+    // Both voice-command bullets and numbered lists lose their final
+    // stop. A two-item enumeration can still be an incomplete list.
+    let list = trimmed
         .lines()
         .next_back()
-        .is_some_and(|line| line.starts_with("- "));
-    if !tail.contains(['.', '?', '!']) && !ends_in_bullet {
+        .is_some_and(|line| line.starts_with("- "))
+        || (trimmed.contains("\n2. ")
+            && trimmed.contains("\n3. ")
+            && super::split::ends_in_list_item(trimmed));
+    if !tail.contains(['.', '?', '!']) && !list {
         return Some(Sign::NoFinalStop);
     }
     let inside = &trimmed[..last.end];
@@ -427,7 +434,9 @@ fn sign_in(text: &str) -> Option<Sign> {
     // Where the last verb that asks was, in this sentence.
     let mut asked: Option<usize> = None;
     for (i, word) in words.iter().enumerate() {
-        let opens_sentence = i == 0 || ends_sentence(gap_before(i));
+        // A dot between letters without any space belongs to the same
+        // token (Jose@example.com, a filename, a URL).
+        let opens_sentence = i == 0 || (gap_before(i) != "." && ends_sentence(gap_before(i)));
         if opens_sentence {
             asked = None;
         }
@@ -474,14 +483,22 @@ fn sign_in(text: &str) -> Option<Sign> {
             && i > 0
             && gap_before(i).trim().is_empty()
             && BEFORE_DIGO.contains(&words[i - 1].folded.as_str());
-        if phrase_at(&words, i, CORRECTIONS).is_some() && !a_verb {
-            return Some(Sign::Correction);
+        let aside = matches!(
+            word.folded.as_str(),
+            "perdona" | "disculpa" | "corrijo" | "miento"
+        );
+        if !a_verb && (!aside || (i > 0 && is_comma(gap_after(i)))) {
+            if let Some(n) = phrase_at(&words, i, CORRECTIONS) {
+                if !super::takeback::separate_facts(trimmed, &words, i, i + n) {
+                    return Some(Sign::Correction);
+                }
+            }
         }
         if phrase_at(&words, i, LIST_OPENERS).is_some() && starts_clause(i) {
             return Some(Sign::SpokenList);
         }
         // "porque las. Transcripciones": no sentence ends on such a word.
-        let closed = gap_after(i).starts_with('.');
+        let closed = gap_after(i).starts_with('.') && (i + 1 == words.len() || gap_after(i) != ".");
         if closed
             && crate::audio_toolkit::chunking::NEVER_LAST.contains(&written.to_lowercase().as_str())
         {
@@ -493,7 +510,11 @@ fn sign_in(text: &str) -> Option<Sign> {
         if let Some(len) = phrase_at(&words, i, SET_OFF_FILLERS) {
             let before = gap_before(i);
             let set_off_before = is_comma(before) || (opens_sentence && word.folded == "no");
-            if set_off_before && is_comma(gap_after(i + len - 1)) {
+            if set_off_before
+                && is_comma(gap_after(i + len - 1))
+                && !(word.folded == "no"
+                    && super::takeback::separate_facts(trimmed, &words, i, i + len))
+            {
                 return Some(Sign::Filler);
             }
         }
@@ -617,14 +638,17 @@ pub fn judged(input: &PromptInput<'_>) -> Result<String, Sign> {
         };
     }
 
-    // A short identifier often gives the detector too little evidence.
-    // Never pick a language: both sets of rules must independently find
-    // nothing to fix and return the input byte for byte.
+    // A short sentence or identifier can give the detector too little
+    // evidence. Never pick a language: both sets of rules must independently
+    // find nothing to fix and return the input byte for byte. Keep fragments
+    // and small numbers (amounts and times) with the model.
+    let words = input.text.split_whitespace().count();
+    let digits = input.text.bytes().filter(u8::is_ascii_digit).count();
     if input.spoken_languages.is_empty()
         || !input.spoken_languages.iter().all(|code| supported(code))
-        || input.text.split_whitespace().count() > 10
+        || words > 10
         || input.text.contains('\n')
-        || input.text.bytes().filter(u8::is_ascii_digit).count() < 4
+        || (digits < 4 && (digits != 0 || words < 5))
     {
         return Err(Sign::Language);
     }
@@ -650,14 +674,11 @@ fn judged_in_language(input: &PromptInput<'_>) -> Result<String, Sign> {
     if continues {
         return Err(Sign::ContinuesASentence);
     }
-    // A clause the speaker took back and said again is gone before the
-    // signs are looked for: what is left may need nobody.
-    let said = super::takeback::without_restated(input.text);
     // A term the piece may hold under another spelling is the model's call.
-    if spelt_otherwise(&said, input).is_some() {
+    if term_spelt_otherwise(input).is_some() {
         return Err(Sign::TermSpeltOtherwise);
     }
-    let text = crate::output_rules::cleaned(&said, input.language);
+    let text = crate::output_rules::cleaned(input.text, input.language);
     match sign_in(&text) {
         Some(sign) => Err(sign),
         None => Ok(capitalised(text)),
@@ -667,16 +688,22 @@ fn judged_in_language(input: &PromptInput<'_>) -> Result<String, Sign> {
 /// The term of `input`'s vocabulary or names that `said` may hold under
 /// another spelling. The terms it was offered for their sound alone were
 /// never said.
-fn spelt_otherwise<'a>(said: &str, input: &PromptInput<'a>) -> Option<&'a String> {
-    input.vocabulary.iter().chain(input.names).find(|term| {
-        !said.contains(term.as_str()) && crate::audio_toolkit::may_be_written_otherwise(said, term)
-    })
-}
-
-/// The term `input`'s text may hold under another spelling: what a
-/// [`Sign::TermSpeltOtherwise`] is about.
 pub fn term_spelt_otherwise<'a>(input: &PromptInput<'a>) -> Option<&'a String> {
-    spelt_otherwise(&super::takeback::without_restated(input.text), input)
+    let said = input.text;
+    input.vocabulary.iter().chain(input.names).find(|term| {
+        // "Maialen" is a prefix of "Maialene". A plural such as "APIs"
+        // already has the dictionary spelling.
+        let letter = |c: char| c.is_alphanumeric() || c == '_';
+        let written = said.match_indices(term.as_str()).any(|(i, spelling)| {
+            let tail = &said[i + spelling.len()..];
+            !said[..i].ends_with(letter)
+                && ["", "s", "es"].iter().any(|suffix| {
+                    tail.strip_prefix(suffix)
+                        .is_some_and(|after| !after.starts_with(letter))
+                })
+        });
+        !written && crate::audio_toolkit::may_be_written_otherwise(said, term)
+    })
 }
 
 #[cfg(test)]
@@ -704,7 +731,7 @@ mod tests {
     }
 
     #[test]
-    fn only_unchanged_short_numbers_can_pass_without_a_language() {
+    fn only_unchanged_short_sentences_and_identifiers_pass_without_a_language() {
         let languages = ["es-ES".into(), "en".into()];
         let input = PromptInput {
             text: "Mi NIF es 12.345.678 Z.",
@@ -715,6 +742,9 @@ mod tests {
             input.text,
             "Mi NIF es 12345678 Z.",
             "Your order number is 4371.",
+            "He quedado con Ana en Madrid.",
+            "I just finished the last report.",
+            "Can you send a link to the workshop?",
         ] {
             assert_eq!(
                 judged(&PromptInput {
@@ -755,6 +785,10 @@ mod tests {
         for text in [
             "Quiero pedir una cosa.",
             "La cifra es 123.",
+            "Nos vemos a las 9.",
+            "He quedado, perdón, quedaremos mañana.",
+            "Can you send me the link",
+            "La reunión es el martes, digo, el miércoles.",
             "Mi NIF es 12345678 Z",
             "El código es 1234, perdón, 4321.",
             "Um, the code is 1234.",
@@ -836,11 +870,58 @@ mod tests {
     }
 
     #[test]
-    fn fillers_and_corrections_go_to_the_model() {
+    fn a_clear_schedule_change_needs_no_model_but_other_signs_still_count() {
+        let settings = crate::settings::get_default_settings();
+        let prepared = |text| plain(&super::super::prepare(text, &settings, &[], Some("es")));
+        assert_eq!(
+            prepared("Quedamos el martes, no, perdón, el miércoles por la mañana.").as_deref(),
+            Some("Quedamos el miércoles por la mañana.")
+        );
+        assert_eq!(
+            prepared("La reunión es a las cuatro, no, espera, mejor a las cinco y media.")
+                .as_deref(),
+            Some("La reunión es a las 5:30.")
+        );
+        assert_eq!(
+            prepared("Dime como llego el lunes, digo, el martes a tu casa."),
+            None
+        );
+    }
+
+    #[test]
+    fn a_dot_inside_a_word_needs_no_cleanup() {
         for text in [
+            "Escribe a Jose@example.com para el alta.",
+            "Dejé el archivo en la ruta /Users/Jose/informe.pdf.",
+            "Mira la página https://github.com/realed11/cotorra.",
+        ] {
+            assert_eq!(plain(text).as_deref(), Some(text), "{text}");
+        }
+        assert!(plain("Quedamos aquí. mañana te aviso.").is_none());
+    }
+
+    #[test]
+    fn a_contrast_or_a_second_fact_must_keep_both_values() {
+        for text in [
+            "El lunes, no, el martes tampoco.",
+            "No digo el jueves, digo el martes.",
+            "El martes, no, el viernes sí quiero reservar.",
+            "Te lo envío el lunes. Perdón, el viernes se me pasó.",
+            "Llego a las 4. Perdona, a las 5 tengo otra reunión.",
+            "We planned it for Tuesday. Actually, Thursday works better.",
+            "I sent the report to Maria on Friday. Actually, I sent the invoice to Maria on Friday too.",
+        ] {
+            assert_eq!(plain(text).as_deref(), Some(text), "{text}");
+        }
+    }
+
+    #[test]
+    fn fillers_and_ambiguous_corrections_go_to_the_model() {
+        for text in [
+            "Salimos el martes, digo, el viernes temprano.",
             "Es que, bueno, no sé si llegaremos a tiempo.",
-            "Quedamos el martes, no, perdón, el miércoles.",
-            "Quedamos el martes, digo, el miércoles por la tarde.",
+            "Quedamos con Pedro, no, perdón, con Luis.",
+            "Quedamos en casa, digo, en la oficina por la tarde.",
             "No, no creo que sea buena idea.",
             "Lo que pasa es que, bueno, no llegamos a tiempo.",
         ] {
@@ -870,6 +951,14 @@ mod tests {
     }
 
     #[test]
+    fn clearly_enumerated_items_need_no_second_formatting_pass() {
+        assert_eq!(plain("Para mañana necesito tres cosas, primero, revisar el contrato, segundo, llamar al gestor y, tercero, enviar la factura.").as_deref(),
+            Some("Para mañana necesito tres cosas:\n1. Revisar el contrato\n2. Llamar al gestor\n3. Enviar la factura"));
+        assert_eq!(plain_en("The plan has three steps. One, migrate the database. Two, update the API. And three, deploy the new frontend.").as_deref(),
+            Some("The plan has three steps:\n1. Migrate the database\n2. Update the API\n3. Deploy the new frontend"));
+    }
+
+    #[test]
     fn unfinished_punctuation_goes_to_the_model() {
         for text in [
             "Mañana tengo reunión con el equipo de producto",
@@ -885,8 +974,8 @@ mod tests {
             "Me dirías cómo funciona.",
             "Me podés explicar cómo funciona.",
             "Por qué va tan lento.",
-            // A take-back, with its commas or without.
-            "Quedamos el martes, digo, el miércoles.",
+            // A take-back without enough evidence for the rules.
+            "Quedamos en Madrid, digo, en Zaragoza.",
             "Quedamos el martes digo el miércoles.",
             "Empieza y sigue con ello porque las. Transcripciones siguen siendo lentas.",
         ] {
@@ -970,6 +1059,21 @@ mod tests {
     #[test]
     fn a_term_or_another_language_goes_to_the_model() {
         let text = "Mañana tengo reunión con el equipo de producto a las diez.";
+        for (text, term) in [
+            ("Las APIs están caídas.", "API"),
+            ("Los servidores funcionan correctamente.", "servidor"),
+        ] {
+            assert_eq!(
+                without_model(&PromptInput {
+                    text,
+                    language: Some("es"),
+                    vocabulary: &[term.to_string()],
+                    ..PromptInput::default()
+                })
+                .as_deref(),
+                Some(text)
+            );
+        }
 
         // "Bercel" may be the dictionary's "Vercel"; one already written
         // right needs nobody.
@@ -981,6 +1085,15 @@ mod tests {
             ..PromptInput::default()
         };
         assert_eq!(without_model(&misheard), None);
+        assert_eq!(
+            without_model(&PromptInput {
+                text: "Le he pasado el informe a Maialene.",
+                language: Some("es"),
+                names: &["Maialen".to_string()],
+                ..PromptInput::default()
+            }),
+            None
+        );
         let written = PromptInput {
             text: "Lo estoy dejando en Vercel de momento.",
             language: Some("es"),

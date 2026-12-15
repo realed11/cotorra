@@ -55,7 +55,7 @@ pub enum Rejection {
     TooShort,
     /// Opens the way an assistant does ("Sure, here is...").
     Preamble,
-    /// The transcript, twice.
+    /// The transcript, or a phrase of it, twice.
     Doubled,
     /// One word or phrase over and over: a model stuck in a loop.
     Looping,
@@ -66,6 +66,8 @@ pub enum Rejection {
     /// A run of words that were never said, in a reply that otherwise
     /// follows the transcript: a clause the model made up.
     Invented,
+    /// One side of a negated comparison disappeared from the reply.
+    LostContrast,
 }
 
 /// Removes what a model wraps a good reply in: a reasoning block, leaked
@@ -415,8 +417,38 @@ pub fn rejection(original: &str, cleaned: &str, vocabulary: &[String]) -> Option
     if starts_with_preamble(&original_words, &cleaned_words) {
         return Some(Rejection::Preamble);
     }
-    if is_doubled(&cleaned_words) && !is_doubled(&original_words) {
+    // Both halves may really have been said, with a hesitation in one
+    // of them. A deletion alone never introduces an echo.
+    let mut heard = original_words.iter();
+    if (is_doubled(&cleaned_words) || echoes_pair(&original_words, &cleaned_words))
+        && !cleaned_words.iter().all(|word| heard.any(|w| w == word))
+    {
         return Some(Rejection::Doubled);
+    }
+    // A single changed day can reverse the meaning and still pass both
+    // the length and the drift checks. A take-back may remove a day, but
+    // its replacement must be one the speaker actually said.
+    let weekday = |w: &String| super::takeback::is_weekday(w);
+    if let Some(last) = original_words.iter().rposition(weekday) {
+        if cleaned_words
+            .iter()
+            .any(|w| weekday(w) && !original_words.contains(w))
+        {
+            return Some(Rejection::Invented);
+        }
+        // Even a contrast may reach the model because of an unrelated
+        // filler or a preceding sentence fragment in the field.
+        let contrast = original_words
+            .get(last + 1)
+            .is_some_and(|w| super::takeback::contrasts(w))
+            || original_words.windows(2).any(|p| p == ["no", "digo"]);
+        if contrast
+            && original_words
+                .iter()
+                .any(|w| weekday(w) && !cleaned_words.contains(w))
+        {
+            return Some(Rejection::LostContrast);
+        }
     }
 
     if cleaned_words.len() >= DRIFT_MIN_WORDS {
@@ -440,6 +472,25 @@ pub fn rejection(original: &str, cleaned: &str, vocabulary: &[String]) -> Option
     }
 
     None
+}
+
+/// A small model sometimes restarts after two words ("el informe pasado
+/// el informe ..."). Check adjacent copies and copies one word apart.
+/// A pair already said twice, or formed by editing, isn't evidence of an
+/// echo. Neither is a single word repeated for emphasis.
+fn echoes_pair(original: &[String], cleaned: &[String]) -> bool {
+    [2, 3].into_iter().any(|distance| {
+        cleaned.windows(distance + 2).any(|run| {
+            let pair = &run[..2];
+            pair[0] != pair[1]
+                && pair == &run[distance..]
+                && pair.iter().any(|w| w.chars().count() >= 4)
+                && original.windows(2).filter(|p| *p == pair).take(2).count() == 1
+                && pair
+                    .iter()
+                    .any(|word| original.iter().filter(|w| *w == word).take(2).count() == 1)
+        })
+    })
 }
 
 /// The longest run of words of a reply, in a row, that the transcript does
@@ -831,6 +882,86 @@ mod tests {
             ),
             None
         );
+    }
+
+    #[test]
+    fn a_contrast_may_not_lose_either_weekday() {
+        for (original, changed) in [
+            ("Eh, el lunes, no, el martes tampoco.", "El martes tampoco."),
+            ("No digo el jueves, digo el martes.", "No digo el martes."),
+            (
+                "El lunes, no, el viernes sí quiero reservar.",
+                "El viernes sí quiero reservar.",
+            ),
+        ] {
+            assert!(check(original, changed).is_some(), "{original}");
+            assert_eq!(check(original, original), None);
+        }
+    }
+
+    #[test]
+    fn a_cleanup_cannot_invent_a_different_weekday() {
+        let said = "El martes, no, perdón, el miércoles quedamos a las diez.";
+        assert_eq!(
+            check(said, "El jueves quedamos a las 10."),
+            Some(Rejection::Invented)
+        );
+        assert_eq!(check(said, "El miércoles quedamos a las 10."), None);
+        assert_eq!(
+            check("We are meeting on Monday.", "We are meeting on Friday."),
+            Some(Rejection::Invented)
+        );
+        assert_eq!(
+            check("La entrega es el sabado.", "La entrega es el sábado."),
+            None
+        );
+        assert_eq!(
+            check("I may decide on Tuesday.", "I may decide on Tuesday."),
+            None
+        );
+        assert_eq!(
+            check(
+                "Let's meet this Friday in May.",
+                "Let's meet this Friday in May."
+            ),
+            None
+        );
+    }
+
+    #[test]
+    fn a_short_echo_is_not_a_correction_or_emphasis() {
+        let original =
+            "Eh, le he pasado el informe a aina hoa y se lo mando también a Marta mañana.";
+        for reply in [
+            "El informe pasado el informe a aina hoa y se lo mando también a Marta mañana.",
+            "Le he pasado el informe el informe a Ainhoa y se lo mando también a Marta mañana.",
+        ] {
+            assert_eq!(check(original, reply), Some(Rejection::Doubled), "{reply}");
+        }
+        for (said, written) in [
+            (
+                original,
+                "Le he pasado el informe a Ainhoa y se lo mando también a Marta mañana.",
+            ),
+            ("Esto es muy muy importante.", "Esto es muy muy importante."),
+            (
+                "Lo siento mucho, lo, eh, siento mucho.",
+                "Lo siento mucho, lo siento mucho.",
+            ),
+            ("Paso a paso, poco a poco.", "Paso a paso, poco a poco."),
+            ("No, no, otra vez, otra vez.", "No, otra vez, otra vez."),
+            (
+                "I told you, I told you about it.",
+                "I told you. I told you about it.",
+            ),
+            (
+                "He left the room. Then the room went dark.",
+                "He left the room. The room went dark.",
+            ),
+            ("I can, um, I can go.", "I can, I can go."),
+        ] {
+            assert_eq!(check(said, written), None, "{said}");
+        }
     }
 
     #[test]

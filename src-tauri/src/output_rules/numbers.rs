@@ -159,7 +159,7 @@ const EN_TENS: &[(&str, u32)] = &[
 ];
 
 /// The value of one Spanish number word, or of digits.
-fn es_word(word: &str) -> Option<u32> {
+pub(crate) fn es_word(word: &str) -> Option<u32> {
     if word.chars().all(|c| c.is_ascii_digit()) {
         return word.parse().ok();
     }
@@ -202,7 +202,7 @@ fn es_number(text: &str, words: &[Word], i: usize) -> Option<(u32, usize)> {
     Some((first, 1))
 }
 
-fn en_word(word: &str) -> Option<u32> {
+pub(crate) fn en_word(word: &str) -> Option<u32> {
     if word.chars().all(|c| c.is_ascii_digit()) {
         return word.parse().ok();
     }

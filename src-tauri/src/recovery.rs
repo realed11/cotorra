@@ -8,7 +8,7 @@
 
 use crate::actions::{output_text, run_output_actions};
 use crate::audio_toolkit::read_wav_samples;
-use crate::cleanup::{CapturedContext, CleanupManager, CleanupOutcome};
+use crate::cleanup::{CapturedContext, CleanupManager};
 use crate::managers::history::HistoryManager;
 use crate::managers::transcription::TranscriptionManager;
 use crate::notices::{self, Notice, NoticeAction, NoticeCode, NoticeSource};
@@ -188,9 +188,7 @@ fn transcribe_and_clean(
         let report = tauri::async_runtime::block_on(
             cleanup.clean_dictation(&settings, &spoken, None, &context, None),
         );
-        if let CleanupOutcome::Cleaned(text) = report.outcome {
-            cleaned = Some(text);
-        }
+        (cleaned, _) = report.into_text_and_error();
     }
     Ok(Recovered {
         transcript,

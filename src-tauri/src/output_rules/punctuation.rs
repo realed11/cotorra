@@ -166,6 +166,19 @@ pub fn list_items_without_period(text: &str) -> String {
     out
 }
 
+/// The model can close a Spanish question with a period when it moves
+/// a correction from the next sentence into it. Only replace that last
+/// stop if the opening mark still has no matching end in the sentence.
+pub(super) fn close_question(mut text: String) -> String {
+    if let Some((_, question)) = text.strip_suffix('.').and_then(|s| s.rsplit_once('¿')) {
+        if !question.is_empty() && !question.contains(['.', '?', '!', '…', '\n']) {
+            text.pop();
+            text.push('?');
+        }
+    }
+    text
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -274,5 +287,20 @@ mod tests {
         ] {
             assert_eq!(collapse_doubled(text), text);
         }
+    }
+}
+#[test]
+fn a_final_question_cannot_end_with_a_period() {
+    assert_eq!(
+        close_question("Hola. ¿Quedamos el miércoles.".into()),
+        "Hola. ¿Quedamos el miércoles?"
+    );
+    for text in [
+        "¿Quedamos? El miércoles.",
+        "Lo reviso mañana.",
+        "¿Qué tal...",
+        "¿Uno?\nDos.",
+    ] {
+        assert_eq!(close_question(text.into()), text);
     }
 }

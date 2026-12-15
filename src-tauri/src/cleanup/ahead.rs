@@ -184,6 +184,12 @@ impl WorkAhead {
             return;
         }
         let language = dictation_language(&settings, &spoken, partial.language.as_deref());
+        let spoken = super::prepare(
+            &spoken,
+            &settings,
+            super::context_names(context.as_ref()),
+            language.as_deref(),
+        );
         let input = prompt_input(
             &spoken,
             language.as_deref(),

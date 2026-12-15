@@ -2,11 +2,9 @@
 //! Primero, el informe. Segundo, la lista de errores. Y tercero, una
 //! estimación." → a numbered list.
 //!
-//! The cleanup model makes a list out of one sentence ("primero, pan,
-//! segundo, leche") but often leaves one spoken a sentence per item as it
-//! was, depending on how the dictation was cut: the same English dictation
-//! came out as a list cleaned in pieces and as prose cleaned in one. Spoken
-//! that way the items are exact, so they are made here.
+//! Three consecutive markers are enough even when the speaker counts
+//! ("One, ... Two, ... Three, ...") or gives all the ordinals in one
+//! sentence. Shorter or less clearly delimited lists stay with the model.
 //!
 //! The rule: two or more sentences in a row on one line that open with the
 //! ordinals in order ("Primero/Primera", "Segundo/a", … or "First",
@@ -26,6 +24,15 @@ const ORDINALS: &[&[&str]] = &[
     &["cuarto", "cuarta", "fourth"],
     &["quinto", "quinta", "fifth"],
     &["sexto", "sexta", "sixth"],
+];
+
+const CARDINALS: &[&[&str]] = &[
+    &["uno", "one"],
+    &["dos", "two"],
+    &["tres", "three"],
+    &["cuatro", "four"],
+    &["cinco", "five"],
+    &["seis", "six"],
 ];
 
 /// Openers of a last item, whatever its number.
@@ -55,20 +62,21 @@ fn sentences(line: &str) -> Vec<(usize, usize)> {
 }
 
 /// The item a sentence holds when it opens with ordinal `number` (from 1),
-/// or with a last-item opener when `may_be_last`: the text after the
+/// or with a last-item opener from the third item: the text after the
 /// ordinal and its comma, and whether it was a last-item opener.
-fn item(sentence: &str, number: usize, may_be_last: bool) -> Option<(&str, bool)> {
+fn item(sentence: &str, number: usize, counting: bool) -> Option<(&str, bool)> {
     let folded: String = sentence.chars().flat_map(fold_char).collect();
     let rest = ["y ", "and "]
         .iter()
         .find_map(|and| folded.strip_prefix(and))
         .unwrap_or(&folded);
-    let ordinals = ORDINALS.get(number - 1).copied().unwrap_or(&[]);
+    let markers = if counting { CARDINALS } else { ORDINALS };
+    let ordinals = markers.get(number - 1).copied().unwrap_or(&[]);
     let opens = |ordinal: &&str| {
         rest.strip_prefix(*ordinal)
             .is_some_and(|after| after.starts_with(','))
     };
-    let last = may_be_last && LAST.iter().any(opens);
+    let last = number >= 3 && LAST.iter().any(opens);
     if !last && !ordinals.iter().any(opens) {
         return None;
     }
@@ -78,15 +86,57 @@ fn item(sentence: &str, number: usize, may_be_last: bool) -> Option<(&str, bool)
     (!text.is_empty()).then_some((text, last))
 }
 
-fn capitalised(text: &str) -> String {
-    let mut chars = text.chars();
-    match chars.next() {
-        Some(first) => first.to_uppercase().chain(chars).collect(),
-        None => String::new(),
+/// Turn the unambiguous boundaries of a single sentence into the
+/// sentence breaks the ordinary list formatter already understands.
+fn inline_items(line: &str) -> Option<String> {
+    if line.matches(',').take(5).count() < 5
+        || [". ", "? ", "! "].iter().any(|stop| line.contains(stop))
+    {
+        return None;
     }
+    let mut out = String::new();
+    let mut next = 0;
+    let mut needs_text = false;
+    for part in line.split(", ") {
+        let folded = part.to_lowercase();
+        let marker = folded
+            .strip_prefix("y ")
+            .or_else(|| folded.strip_prefix("and "))
+            .unwrap_or(&folded);
+        if let Some(index) = ORDINALS.iter().position(|row| row.contains(&marker)) {
+            if index != next || needs_text {
+                return None;
+            }
+            if !out.is_empty() {
+                if next > 0 {
+                    if let Some(base) = out.strip_suffix(" y").or_else(|| out.strip_suffix(" and"))
+                    {
+                        out.truncate(base.len());
+                    }
+                }
+                out.push_str(". ");
+            }
+            out.push_str(&capitalised(part));
+            next += 1;
+            needs_text = true;
+        } else {
+            if !out.is_empty() {
+                out.push_str(", ");
+            }
+            out.push_str(part);
+            needs_text = part.is_empty();
+        }
+    }
+    (next >= 3 && !needs_text).then_some(out)
+}
+
+fn capitalised(text: &str) -> String {
+    super::join::Casing::default().capitalise_start(text)
 }
 
 fn list_line(line: &str) -> String {
+    let expanded = inline_items(line);
+    let line = expanded.as_deref().unwrap_or(line);
     let spans = sentences(line);
     let texts: Vec<&str> = spans.iter().map(|&(a, b)| &line[a..b]).collect();
     let mut out = String::new();
@@ -95,9 +145,10 @@ fn list_line(line: &str) -> String {
     while k < texts.len() {
         // The longest run of items from here.
         let mut items = Vec::new();
+        let counting = item(texts[k], 1, true).is_some();
         while k + items.len() < texts.len() {
             let number = items.len() + 1;
-            match item(texts[k + items.len()], number, items.len() >= 2) {
+            match item(texts[k + items.len()], number, counting) {
                 Some((text, last)) => {
                     items.push(text);
                     if last {
@@ -107,7 +158,7 @@ fn list_line(line: &str) -> String {
                 None => break,
             }
         }
-        if items.len() < 2 {
+        if items.len() < if counting { 3 } else { 2 } {
             let (start, end) = spans[k];
             out.push_str(&line[previous_end..start]);
             out.push_str(&line[start..end]);
@@ -167,8 +218,28 @@ mod tests {
     }
 
     #[test]
+    fn three_consecutive_items_can_be_counted_or_spoken_inline() {
+        assert_eq!(
+            sentences_to_lists(
+                "Hay tres cosas, primero, el pan, segundo, la leche y, tercero, el café."
+            ),
+            "Hay tres cosas:\n1. El pan.\n2. La leche.\n3. El café."
+        );
+        assert_eq!(
+            sentences_to_lists("Three steps. One, migrate. Two, test. And three, deploy."),
+            "Three steps:\n1. Migrate.\n2. Test.\n3. Deploy."
+        );
+        assert_eq!(
+            sentences_to_lists("Primero, iPhone, segundo, macOS y, tercero, iPad."),
+            "1. iPhone.\n2. macOS.\n3. iPad."
+        );
+    }
+
+    #[test]
     fn ordinals_out_of_order_or_alone_are_prose() {
         for text in [
+            "One, two. Two, three.",
+            "Hay tres cosas, primero, el pan, tercero, el café, segundo, la leche.",
             "First, we went home. Then we slept.",
             "Primero, el informe. Tercero, la lista.",
             "Segundo, la lista. Tercero, la estimación.",

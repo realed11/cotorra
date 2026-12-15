@@ -1,7 +1,7 @@
 use crate::audio_feedback::{Cue, SoundType};
 use crate::audio_toolkit::VadPolicy;
 use crate::cleanup::ahead::WorkAhead;
-use crate::cleanup::{CapturedContext, CleanupManager, CleanupOutcome, Fallback};
+use crate::cleanup::{CapturedContext, CleanupManager};
 use crate::context::DictationContext;
 use crate::managers::audio::{recording_notice_code, AudioRecordingManager};
 use crate::managers::history::HistoryManager;
@@ -444,11 +444,7 @@ pub(crate) async fn clean_locally(
         report.elapsed.as_millis(),
         report.outcome.summary()
     );
-    let (cleaned, cleanup_error) = match report.outcome {
-        CleanupOutcome::Cleaned(text) => (Some(text), None),
-        CleanupOutcome::Fallback(Fallback::Server(error)) => (None, Some(error)),
-        CleanupOutcome::Fallback(_) | CleanupOutcome::Skipped(_) => (None, None),
-    };
+    let (cleaned, cleanup_error) = report.into_text_and_error();
     ProcessedTranscription {
         final_text: cleaned.clone().unwrap_or_else(|| transcription.to_string()),
         post_processed_text: cleaned,

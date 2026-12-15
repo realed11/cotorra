@@ -11,7 +11,7 @@
 //! It runs in a data folder of its own, so the app's settings are never
 //! touched.
 //!
-//!     cargo test --test dictate_file -- --ignored --nocapture
+//!     heavy cargo test --test dictate_file -- --ignored --nocapture --test-threads=1
 
 use serde_json::Value;
 use std::path::{Path, PathBuf};
@@ -81,12 +81,14 @@ fn data_dir(dir: &Path) -> PathBuf {
 }
 
 /// The dictation's result, from `--json`.
-fn dictate(wav: &Path, data: &Path, single_pass: bool) -> Value {
+fn dictate(wav: &Path, data: &Path, single_pass: bool, tail_ms: u32) -> Value {
     let mut command = Command::new(env!("CARGO_BIN_EXE_cotorra"));
     command
         .env("COTORRA_DATA_DIR", data)
         .arg("--dictate-file")
         .arg(wav)
+        .arg("--tail-ms")
+        .arg(tail_ms.to_string())
         .args(["--repeat", "2", "--json"]);
     if single_pass {
         command.arg("--single-pass");
@@ -133,8 +135,8 @@ fn a_dictation_worked_ahead_is_the_same_and_ready_sooner() {
     let wav = speak(SPEECH, &dir);
     let data = data_dir(&dir);
 
-    let single = dictate(&wav, &data, true);
-    let ahead = dictate(&wav, &data, false);
+    let single = dictate(&wav, &data, true, 0);
+    let ahead = dictate(&wav, &data, false, 0);
     for (name, result) in [("single pass", &single), ("worked ahead", &ahead)] {
         println!(
             "{name}: release to ready {} ms (transcription {} ms, cleanup {} ms)\n{}\n",
@@ -165,5 +167,42 @@ fn a_dictation_worked_ahead_is_the_same_and_ready_sooner() {
         "working ahead was not faster"
     );
 
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+#[ignore = "needs the speech and cleanup models, the sidecar and macOS say"]
+fn an_early_pause_can_end_the_dictation_or_be_followed_by_a_correction() {
+    let dir = std::env::temp_dir().join(format!("cotorra-pause-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("a temporary folder");
+    let data = data_dir(&dir);
+    let wav = speak("Me puedes enviar el correo el martes.", &dir);
+    let single = dictate(&wav, &data, true, 1200);
+    let ahead = dictate(&wav, &data, false, 1200);
+    assert!(ahead["recorded_secs"].as_f64().is_some_and(|s| s < 6.0));
+    assert_eq!(ahead["transcript"], single["transcript"]);
+    assert_eq!(ahead["pasted"], single["pasted"]);
+    assert!(ahead["pasted"]
+        .as_str()
+        .is_some_and(|s| s.contains("martes")));
+    println!(
+        "Short dictation: single {} ms, ahead {} ms",
+        single["release_to_ready_ms"], ahead["release_to_ready_ms"]
+    );
+    assert!(ahead["transcription_ms"].as_u64() < single["transcription_ms"].as_u64());
+
+    let resumed = dir.join("resumed");
+    std::fs::create_dir_all(&resumed).expect("a second clip");
+    let wav = speak("Me puedes enviar el correo el martes. [[slnc 1200]] Quería decir, el miércoles por la mañana.", &resumed);
+    let single = dictate(&wav, &data, true, 0);
+    let ahead = dictate(&wav, &data, false, 0);
+    assert_eq!(ahead["transcript"], single["transcript"]);
+    assert_eq!(ahead["pasted"], single["pasted"]);
+    let pasted = ahead["pasted"].as_str().expect("pasted text");
+    assert!(
+        pasted.contains("el correo el miércoles por la mañana"),
+        "{pasted}"
+    );
+    assert!(!pasted.contains("martes"), "{pasted}");
     let _ = std::fs::remove_dir_all(&dir);
 }

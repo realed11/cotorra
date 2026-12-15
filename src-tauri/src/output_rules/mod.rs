@@ -213,7 +213,7 @@ pub fn cleaned(reply: &str, language: Option<&str>) -> String {
     let text = fillers::strip_hesitations(&text, language);
     let text = fillers::strip_openers(&text, language);
     let text = lists::sentences_to_lists(&text);
-    punctuation::list_items_without_period(&text)
+    punctuation::close_question(punctuation::list_items_without_period(&text))
 }
 
 /// Whether `word` is a sound of hesitating ("eh", "um") in a dictation in

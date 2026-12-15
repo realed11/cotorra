@@ -318,7 +318,7 @@
     "text": "Eh, le he pasado el informe a aina hoa y se lo mando también a Marta mañana.",
     "expected": "Le he pasado el informe a Ainhoa y se lo mando también a Marta mañana.",
     "must_contain": ["Ainhoa", "Marta"],
-    "must_not_contain": ["aina hoa", "Martín"]
+    "must_not_contain": ["aina hoa", "Martín", "el informe pasado el informe"]
   },
   {
     "id": "en-screen-names",
@@ -612,6 +612,291 @@
     "text": "Revisamos las métricas de post hog el martes, no, perdón, el miércoles.",
     "expected": "Revisamos las métricas de PostHog el miércoles.",
     "must_contain": ["PostHog", "miércoles"],
-    "must_not_contain": ["martes", "perdón"]
+    "must_not_contain": ["martes", "perdón", "jueves"]
+  },
+  {
+    "id": "es-retract-weekday",
+    "lang": "es",
+    "text": "El equipo de diseño ya ha enviado la propuesta con los últimos cambios en la página de inicio y tenemos que revisar los detalles de la presentación el martes, no, perdón, el miércoles por la mañana.",
+    "expected": "El equipo de diseño ya ha enviado la propuesta con los últimos cambios en la página de inicio y tenemos que revisar los detalles de la presentación el miércoles por la mañana.",
+    "must_contain": ["los últimos cambios", "los detalles de la presentación el miércoles por la mañana"],
+    "must_not_contain": ["martes", "jueves", "perdón"]
+  },
+  {
+    "id": "es-retract-with-digo",
+    "lang": "es",
+    "text": "Revisaremos la propuesta el martes, digo, el miércoles por la mañana.",
+    "expected": "Revisaremos la propuesta el miércoles por la mañana.",
+    "must_contain": ["Revisaremos la propuesta el miércoles por la mañana."],
+    "must_not_contain": ["martes", "digo", "jueves"]
+  },
+  {
+    "id": "es-retract-after-pause",
+    "lang": "es",
+    "text": "El equipo de diseño ya ha enviado la propuesta con los últimos cambios de la presentación a todo el departamento para poder revisarlos juntos el martes. Quería decir, el miércoles por la mañana.",
+    "expected": "El equipo de diseño ya ha enviado la propuesta con los últimos cambios de la presentación a todo el departamento para poder revisarlos juntos el miércoles por la mañana.",
+    "must_contain": ["el equipo de diseño|El equipo de diseño", "revisarlos juntos el miércoles por la mañana"],
+    "must_not_contain": ["martes", "Quería decir", "jueves"]
+  },
+  {
+    "id": "es-retract-after-question",
+    "lang": "es",
+    "text": "¿Me puedes enviar el correo el martes? Quería decir, el miércoles por la mañana.",
+    "expected": "¿Me puedes enviar el correo el miércoles por la mañana?",
+    "must_contain": ["¿Me puedes enviar el correo el miércoles por la mañana?"],
+    "must_not_contain": ["martes", "Quería decir"]
+  },
+  {
+    "id": "es-retract-month",
+    "lang": "es",
+    "text": "Prefiero que me envíes el pedido en marzo, perdón, en mayo.",
+    "expected": "Prefiero que me envíes el pedido en mayo.",
+    "must_contain": ["el pedido en mayo"],
+    "must_not_contain": ["marzo", "perdón"]
+  },
+  {
+    "id": "es-two-retractions",
+    "lang": "es",
+    "text": "Tengo que enviar los papeles el martes. No, perdón, el viernes. La siguiente reunión es a las diez, no, a las once.",
+    "expected": "Tengo que enviar los papeles el viernes. La siguiente reunión es a las 11.",
+    "must_contain": ["enviar los papeles el viernes", "La siguiente reunión es a las 11"],
+    "must_not_contain": ["martes", "perdón", "diez", "10"]
+  },
+  {
+    "id": "es-keep-contrasting-weekdays",
+    "lang": "es",
+    "text": "El martes no, el miércoles sí.",
+    "expected": "El martes no, el miércoles sí.",
+    "must_contain": ["El martes no", "el miércoles sí"]
+  },
+  {
+    "id": "es-keep-negative-weekday",
+    "lang": "es",
+    "text": "El martes, no el miércoles, es cuando tenemos que ir.",
+    "expected": "El martes, no el miércoles, es cuando tenemos que ir.",
+    "must_contain": ["El martes", "no el miércoles", "tenemos que ir"]
+  },
+  {
+    "id": "es-retract-price",
+    "lang": "es",
+    "text": "Cuesta cuarenta, digo, cincuenta euros.",
+    "expected": "Cuesta cincuenta euros.",
+    "must_contain": ["Cuesta cincuenta euros|Cuesta 50 euros"],
+    "must_not_contain": ["cuarenta", "40", "digo"]
+  },
+  {
+    "id": "en-retract-weekday",
+    "lang": "en",
+    "text": "We will meet on Tuesday, no wait, actually Thursday, after the review.",
+    "expected": "We will meet on Thursday, after the review.",
+    "must_contain": ["We will meet on Thursday", "after the review"],
+    "must_not_contain": ["Tuesday", "actually", "wait"]
+  },
+  {
+    "id": "es-greeting-screen-name",
+    "lang": "es",
+    "names": ["Kristian", "Londres"],
+    "text": "Hola, Christian.",
+    "expected": "Hola, Kristian.",
+    "must_contain": ["Hola, Kristian."],
+    "must_not_contain": ["Christian", "Londres"]
+  },
+  {
+    "id": "es-screen-spellings",
+    "lang": "es",
+    "names": ["Helena", "Saez", "María", "Marta", "Pérez"],
+    "text": "He quedado con Elena Sáez y Maria Perez para hablar del proyecto.",
+    "expected": "He quedado con Helena Saez y María Pérez para hablar del proyecto.",
+    "must_contain": ["con Helena Saez y María Pérez", "hablar del proyecto"],
+    "must_not_contain": ["Marta", "Sáez"]
+  },
+  {
+    "id": "es-screen-different-person",
+    "lang": "es",
+    "names": ["Bruna", "Martín"],
+    "text": "Mañana voy a estar con Bruno en el taller.",
+    "expected": "Mañana voy a estar con Bruno en el taller.",
+    "must_contain": ["con Bruno en el taller"],
+    "must_not_contain": ["Bruna", "Martín"]
+  },
+  {
+    "id": "es-ambiguous-screen-spelling",
+    "lang": "es",
+    "names": ["Helena", "Elena"],
+    "text": "Mañana le enviaré el informe a Elena.",
+    "expected": "Mañana le enviaré el informe a Elena.",
+    "must_contain": ["el informe a Elena"],
+    "must_not_contain": ["Helena"]
+  },
+  {
+    "id": "es-manual-name-first",
+    "lang": "es",
+    "names": ["Kristian", "Raul"],
+    "vocabulary": ["Christian", "Raúl"],
+    "text": "Mañana hablaré con Christian y Raul.",
+    "expected": "Mañana hablaré con Christian y Raúl.",
+    "must_contain": ["con Christian y Raúl"],
+    "must_not_contain": ["Kristian", "Raul"]
+  },
+  {
+    "id": "es-keep-verb",
+    "lang": "es",
+    "names": ["Tomás"],
+    "text": "¿Tomas café o prefieres té?",
+    "expected": "¿Tomas café o prefieres té?",
+    "must_contain": ["Tomas café"],
+    "must_not_contain": ["Tomás"]
+  },
+  {
+    "id": "en-screen-common-noun",
+    "lang": "en",
+    "names": ["Customer"],
+    "text": "We agree with the customer and their team.",
+    "expected": "We agree with the customer and their team.",
+    "must_contain": ["with the customer and their team"],
+    "must_not_contain": ["Customer"]
+  },
+  {
+    "id": "es-short-unknown-language",
+    "spoken_languages": ["es", "en"],
+    "text": "He quedado con Ana en Madrid.",
+    "expected": "He quedado con Ana en Madrid.",
+    "must_contain": ["He quedado con Ana en Madrid."]
+  },
+  {
+    "id": "en-short-unknown-language",
+    "spoken_languages": ["es", "en"],
+    "text": "Can you send a link to the workshop?",
+    "expected": "Can you send a link to the workshop?",
+    "must_contain": ["Can you send a link to the workshop?"]
+  },
+  {
+    "id": "es-two-days-two-statements",
+    "lang": "es",
+    "text": "Te lo envío el lunes. Perdón, el viernes se me pasó.",
+    "expected": "Te lo envío el lunes. Perdón, el viernes se me pasó.",
+    "must_contain": ["Te lo envío el lunes", "viernes se me pasó"]
+  },
+  {
+    "id": "es-two-times-two-statements",
+    "lang": "es",
+    "text": "Llego a las cuatro. Perdona, a las cinco tengo otra reunión.",
+    "expected": "Llego a las 4. Perdona, a las 5 tengo otra reunión.",
+    "must_contain": ["Llego a las 4", "a las 5 tengo otra reunión"]
+  },
+  {
+    "id": "en-two-days-two-statements",
+    "lang": "en",
+    "text": "We planned it for Tuesday. Actually, Thursday works better.",
+    "expected": "We planned it for Tuesday. Actually, Thursday works better.",
+    "must_contain": ["planned it for Tuesday", "Thursday works better"]
+  },
+  {
+    "id": "en-second-fact",
+    "lang": "en",
+    "text": "I sent the report to Maria on Friday. Actually, I sent the invoice to Maria on Friday too.",
+    "expected": "I sent the report to Maria on Friday. I sent the invoice to Maria on Friday too.",
+    "must_contain": ["the report", "the invoice"]
+  },
+  {
+    "id": "es-dictionary-plural",
+    "lang": "es",
+    "vocabulary": ["API"],
+    "text": "Las APIs están caídas.",
+    "expected": "Las APIs están caídas.",
+    "must_contain": ["Las APIs están caídas."]
+  },
+  {
+    "id": "es-email-literal",
+    "lang": "es",
+    "names": ["José"],
+    "text": "Escribe a Jose@example.com para el alta.",
+    "expected": "Escribe a Jose@example.com para el alta.",
+    "must_contain": ["Jose@example.com"],
+    "must_not_contain": ["José@"]
+  },
+  {
+    "id": "es-negated-digo",
+    "lang": "es",
+    "text": "No digo el jueves, digo el martes.",
+    "expected": "No digo el jueves, digo el martes.",
+    "must_contain": ["No digo el jueves", "digo el martes"],
+    "must_not_contain": ["No digo el martes"]
+  },
+  {
+    "id": "es-screen-longer-name",
+    "lang": "es",
+    "names": ["Gabriela", "Georgina"],
+    "text": "Mándaselo a Gabriel y a Jorge.",
+    "expected": "Mándaselo a Gabriel y a Jorge.",
+    "must_contain": ["a Gabriel y a Jorge"],
+    "must_not_contain": ["Gabriela", "Georgina"]
+  },
+  {
+    "id": "en-screen-shorter-name",
+    "lang": "en",
+    "names": ["Stanly"],
+    "text": "Please invite Stanley to the meeting.",
+    "expected": "Please invite Stanley to the meeting.",
+    "must_contain": ["invite Stanley"],
+    "must_not_contain": ["Stanly"]
+  },
+  {
+    "id": "es-confirm-after-correction",
+    "lang": "es",
+    "text": "Mejor lo dejamos para el jueves, digo, el viernes, ¿te parece?",
+    "expected": "Mejor lo dejamos para el viernes, ¿te parece?",
+    "must_contain": ["para el viernes, ¿te parece?"],
+    "must_not_contain": ["jueves", "digo"]
+  },
+  {
+    "id": "es-keep-contrasting-reservation",
+    "lang": "es",
+    "text": "El martes, no, el viernes sí quiero reservar.",
+    "expected": "El martes, no, el viernes sí quiero reservar.",
+    "must_contain": ["martes", "no", "viernes sí quiero reservar"]
+  },
+  {
+    "id": "es-short-time-correction",
+    "lang": "es",
+    "text": "A las cuatro, perdón, a las cinco.",
+    "expected": "A las 5.",
+    "must_contain": ["A las 5."],
+    "must_not_contain": ["cuatro", "perdón"]
+  },
+  {
+    "id": "es-list-product-casing",
+    "lang": "es",
+    "text": "Primero, iPhone, segundo, macOS y, tercero, iPad.",
+    "expected": "1. iPhone\n2. macOS\n3. iPad",
+    "must_contain": ["1. iPhone", "2. macOS", "3. iPad"],
+    "lines": 3,
+    "list_item_period": false
+  },
+  {
+    "id": "es-initial-dictionary-name",
+    "lang": "es",
+    "names": ["Helena"],
+    "vocabulary": ["Elena"],
+    "text": "Elena viene mañana a casa.",
+    "expected": "Elena viene mañana a casa.",
+    "must_contain": ["Elena viene mañana a casa."],
+    "must_not_contain": ["Helena"]
+  },
+  {
+    "id": "en-capitalised-adjective",
+    "lang": "en",
+    "names": ["Kristian"],
+    "text": "A Christian church stands near the station.",
+    "expected": "A Christian church stands near the station.",
+    "must_contain": ["A Christian church"],
+    "must_not_contain": ["Kristian"]
+  },
+  {
+    "id": "es-keep-both-negatives",
+    "lang": "es",
+    "text": "El lunes, no, el martes tampoco.",
+    "expected": "El lunes, no, el martes tampoco.",
+    "must_contain": ["lunes", "martes tampoco"]
   }
 ]

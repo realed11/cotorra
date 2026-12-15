@@ -22,6 +22,7 @@ pub mod apps;
 pub mod cli;
 pub mod guard;
 pub mod models;
+mod names;
 pub mod plain;
 pub mod prompt;
 pub mod server;
@@ -41,6 +42,7 @@ use serde::{Deserialize, Serialize};
 use server::{Completion, Launch, LlamaServer};
 use specta::Type;
 use split::Piece;
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -125,12 +127,59 @@ impl CleanupOutcome {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CleanupReport {
     pub outcome: CleanupOutcome,
+    /// Corrections already made before the model. A skipped, late or
+    /// rejected reply must not undo those, or conceal a server error.
+    prepared: Option<String>,
     /// How long the Accessibility reads took when the recording started;
     /// `None` when the context was off or not read in time.
     pub context_read: Option<Duration>,
     /// From the transcript arriving to the outcome, the wait for a loading
     /// model included.
     pub elapsed: Duration,
+}
+
+impl CleanupReport {
+    /// What to paste instead of the original text, and any server error
+    /// the caller should surface even when the rules made a correction.
+    pub fn into_text_and_error(self) -> (Option<String>, Option<String>) {
+        match self.outcome {
+            CleanupOutcome::Cleaned(text) => (Some(text), None),
+            CleanupOutcome::Fallback(Fallback::Server(error)) => (self.prepared, Some(error)),
+            CleanupOutcome::Fallback(_) | CleanupOutcome::Skipped(_) => (self.prepared, None),
+        }
+    }
+}
+
+/// Run only on the local path, before splitting, so the preview, the
+/// final pass and its fallback all start from the same words.
+fn prepare<'a>(
+    text: &'a str,
+    settings: &AppSettings,
+    screen: &[String],
+    language: Option<&str>,
+) -> Cow<'a, str> {
+    if text.chars().count() > MAX_DICTATION_CHARS {
+        return Cow::Borrowed(text);
+    }
+    let mut said = takeback::without_restated(text);
+    if matches!(said, Cow::Owned(_)) {
+        debug!("Cleanup: a spoken correction was applied before splitting");
+        // A retraction can leave only "A las cinco." and make the
+        // entire piece too short for the usual formatting pass.
+        if guard::skip_reason(&said) == Some(guard::SkipReason::TooShort) {
+            said = Cow::Owned(crate::output_rules::numbers::in_figures(&said, language));
+        }
+    }
+    match names::restore(&said, settings, screen, language) {
+        Cow::Owned(spelled) => Cow::Owned(spelled),
+        Cow::Borrowed(_) => said,
+    }
+}
+
+fn context_names(context: Option<&DictationContext>) -> &[String] {
+    context
+        .filter(|c| !c.secure_field && !c.excluded)
+        .map_or(&[], |c| c.names.as_slice())
 }
 
 async fn request(
@@ -203,8 +252,8 @@ pub async fn warm(server: &Arc<LlamaServer>, launch: Launch, format: PromptForma
     Ok(())
 }
 
-/// Cleans one transcript with one request, or says why the raw one should
-/// be pasted. A long dictation goes through [`clean_text`] instead.
+/// Cleans one piece after [`prepare`]. A long dictation goes through
+/// [`clean_text`] instead.
 pub async fn clean(
     server: &Arc<LlamaServer>,
     launch: Launch,
@@ -215,16 +264,6 @@ pub async fn clean(
     if let Some(reason) = guard::skip_reason(input.text) {
         return CleanupOutcome::Skipped(Skip::Transcript(reason));
     }
-    // What the speaker took back by saying it again is gone before the
-    // model, or anyone, reads the piece.
-    let said = takeback::without_restated(input.text);
-    if said.len() != input.text.len() {
-        debug!("Cleanup: a clause said again after a take-back was dropped");
-    }
-    let input = &PromptInput {
-        text: &said,
-        ..input.clone()
-    };
     // Nothing for the model to mend: the rules alone, and no wait.
     match plain::judged(input) {
         Ok(text) => {
@@ -327,7 +366,7 @@ fn piece_vocabularies(pieces: &[Piece<'_>], input: &PromptInput<'_>) -> Vec<Vec<
                     if terms.len() == prompt::MAX_VOCABULARY_TERMS {
                         break;
                     }
-                    if !terms.iter().any(|term| term.eq_ignore_ascii_case(&name)) {
+                    if !names::already_offered(&name, &terms) {
                         terms.push(name);
                     }
                 }
@@ -688,7 +727,7 @@ pub fn names_for(transcript: &str, names: &[String]) -> Vec<String> {
         prompt::MAX_VOCABULARY_TERMS,
     )
     .into_iter()
-    .filter(|name| !said.contains(&name.as_str()))
+    .filter(|name| names::useful_hint(&said, name))
     .collect()
 }
 
@@ -717,7 +756,7 @@ pub fn prompt_input<'a>(
         before: context
             .and_then(|context| context.text_before_cursor.as_deref())
             .and_then(context::continuation),
-        names: context.map_or(&[], |context| context.names.as_slice()),
+        names: context_names(context),
     }
 }
 
@@ -1008,20 +1047,41 @@ impl CleanupManager {
         ahead: Option<&ahead::WorkAhead>,
     ) -> CleanupReport {
         let started = Instant::now();
-        let outcome = self
-            .clean_with_context(
-                settings,
-                transcript,
-                language,
-                context.context.as_ref(),
-                ahead,
-            )
-            .await;
+        let mut prepared = None;
+        let outcome = match self.usable_model(settings) {
+            Err(skip) => CleanupOutcome::Skipped(skip),
+            Ok(model) => {
+                let context = context
+                    .context
+                    .as_ref()
+                    .filter(|_| settings.cleanup_use_context);
+                let language = dictation_language(settings, transcript, language);
+                let spoken = prepare(
+                    transcript,
+                    settings,
+                    context_names(context),
+                    language.as_deref(),
+                );
+                let input = prompt_input(
+                    &spoken,
+                    language.as_deref(),
+                    context,
+                    &settings.custom_words,
+                    &settings.spoken_languages,
+                );
+                let result = self.clean_with_context(model, &input, ahead).await;
+                if let Cow::Owned(text) = spoken {
+                    prepared = Some(text);
+                }
+                result
+            }
+        };
         if let Some(ahead) = ahead {
             ahead.close();
         }
         CleanupReport {
             outcome,
+            prepared,
             context_read: context.read_in,
             elapsed: started.elapsed(),
         }
@@ -1029,34 +1089,16 @@ impl CleanupManager {
 
     async fn clean_with_context(
         &self,
-        settings: &AppSettings,
-        transcript: &str,
-        language: Option<&str>,
-        context: Option<&DictationContext>,
+        model: &CleanupModel,
+        input: &PromptInput<'_>,
         ahead: Option<&ahead::WorkAhead>,
     ) -> CleanupOutcome {
-        let model = match self.usable_model(settings) {
-            Ok(model) => model,
-            Err(skip) => return CleanupOutcome::Skipped(skip),
-        };
         let launch = match self.launch(model) {
             Ok(launch) => launch,
             Err(e) => return CleanupOutcome::Fallback(Fallback::Server(format!("{e:#}"))),
         };
-        // A speech model that detects the language itself does not say which
-        // one it heard, so read it off the text.
-        let language = dictation_language(settings, transcript, language);
-        // Each piece is told the dictionary terms it may hold.
-        let input = prompt_input(
-            transcript,
-            language.as_deref(),
-            context,
-            &settings.custom_words,
-            &settings.spoken_languages,
-        );
-
         let started = Instant::now();
-        let outcome = clean_text(&self.server, launch, model.format, &input, ahead).await;
+        let outcome = clean_text(&self.server, launch, model.format, input, ahead).await;
         match &outcome {
             CleanupOutcome::Cleaned(_) => {
                 info!("Cleanup with {} took {:?}", model.name, started.elapsed())
@@ -1252,6 +1294,40 @@ mod tests {
         let names = vec!["Londres".to_string(), "Ainhoa".to_string()];
         assert!(names_for("Vamos a abrir una oficina en Londres.", &names).is_empty());
         assert!(names_for("Nos vemos mañana a las diez.", &names).is_empty());
+        assert_eq!(
+            names_for("Elena viene mañana.", &["Helena".into()]),
+            ["Helena"]
+        );
+        let names = ["Customer".into(), "Bruna".into(), "Maialen".into()];
+        assert!(names_for("The customer spoke to Bruno.", &names).is_empty());
+        assert!(names_for("Invita a Gabriel.", &["Gabriela".into()]).is_empty());
+        assert!(names_for("Please invite Stanley.", &["Stanly".into()]).is_empty());
+        assert_eq!(
+            names_for("El informe era para maialene.", &names),
+            ["Maialen"]
+        );
+    }
+
+    #[test]
+    fn a_screen_hint_never_displaces_a_dictionary_name_at_the_start() {
+        let input = PromptInput {
+            text: "Elena viene mañana.",
+            vocabulary: &["Elena".into()],
+            names: &["Helena".into()],
+            ..PromptInput::default()
+        };
+        let terms = piece_vocabularies(&[Piece::Text(input.text)], &input);
+        assert_eq!(terms[0], ["Elena"]);
+    }
+
+    #[test]
+    fn a_private_field_cannot_supply_a_spelling() {
+        let mut context = slack();
+        context.secure_field = true;
+        assert!(context_names(Some(&context)).is_empty());
+        context.secure_field = false;
+        context.excluded = true;
+        assert!(context_names(Some(&context)).is_empty());
     }
 
     #[test]
@@ -1404,6 +1480,52 @@ mod tests {
                 vec![cleaned("Hola, Marta."), cleaned("Te escribo.")]
             ),
             cleaned("Hola, Marta.\nTe escribo.")
+        );
+    }
+
+    #[test]
+    fn a_retracted_time_still_gets_figures_when_only_three_words_remain() {
+        let settings = crate::settings::get_default_settings();
+        let text = prepare(
+            "A las cuatro, perdón, a las cinco.",
+            &settings,
+            &[],
+            Some("es"),
+        );
+        assert_eq!(text, "A las 5.");
+        assert!(!needs_model(&text));
+    }
+
+    #[test]
+    fn a_late_or_rejected_reply_does_not_undo_the_speakers_correction() {
+        let settings = crate::settings::get_default_settings();
+        let text = prepare(
+            "He quedado con Jose el lunes, digo, el viernes.",
+            &settings,
+            &["José".to_string()],
+            Some("es"),
+        );
+        let report = |outcome| CleanupReport {
+            outcome,
+            prepared: Some(text.to_string()),
+            context_read: None,
+            elapsed: Duration::ZERO,
+        };
+        let corrected = Some("He quedado con José el viernes.".to_string());
+        for reason in [
+            Fallback::Deadline,
+            Fallback::Loading,
+            Fallback::Rejected(guard::Rejection::Invented),
+        ] {
+            assert_eq!(
+                report(CleanupOutcome::Fallback(reason)).into_text_and_error(),
+                (corrected.clone(), None)
+            );
+        }
+        let down = CleanupOutcome::Fallback(Fallback::Server("offline".to_string()));
+        assert_eq!(
+            report(down).into_text_and_error(),
+            (corrected, Some("offline".to_string()))
         );
     }
 
@@ -1808,8 +1930,9 @@ mod tests {
             let rules = Rules::new(&settings, None, language);
             let spoken =
                 output_rules::dictated(sample["text"].as_str().expect("text"), true, &rules).text;
+            let prepared = prepare(&spoken, &settings, &[], language);
             let input = PromptInput {
-                text: &spoken,
+                text: &prepared,
                 language,
                 ..PromptInput::default()
             };

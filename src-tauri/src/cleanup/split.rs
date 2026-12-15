@@ -241,20 +241,9 @@ fn ends_in_abbreviation(text: &str) -> bool {
 /// How a sentence opens when it corrects the one before it, or carries on a
 /// spoken list. Folded words, matched at the start.
 const GLUE_OPENINGS: &[&str] = &[
-    // Corrections.
+    // Other openings that keep the preceding sentence, besides CORRECTIONS.
     "no",
-    "perdon",
-    "mejor dicho",
-    "quiero decir",
-    "digo",
-    "espera",
-    "rectifico",
     "o sea no",
-    "i mean",
-    "sorry",
-    "scratch that",
-    "wait",
-    "actually",
     "rather",
     // Spoken lists.
     "primero",
@@ -284,10 +273,13 @@ const GLUE_OPENINGS: &[&str] = &[
 
 fn glued_to_previous(sentence: &str) -> bool {
     let opening: Vec<String> = words(sentence).into_iter().take(3).collect();
-    GLUE_OPENINGS.iter().any(|phrase| {
-        let phrase: Vec<&str> = phrase.split(' ').collect();
-        opening.len() >= phrase.len() && opening.iter().zip(&phrase).all(|(a, b)| a == b)
-    })
+    super::plain::CORRECTIONS
+        .iter()
+        .chain(GLUE_OPENINGS)
+        .any(|phrase| {
+            let phrase: Vec<&str> = phrase.split(' ').collect();
+            opening.len() >= phrase.len() && opening.iter().zip(&phrase).all(|(a, b)| a == b)
+        })
 }
 
 /// Whether the last line of `text` is an item of a numbered or bulleted
@@ -305,6 +297,16 @@ pub fn ends_in_list_item(text: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn no_correction_is_cut_away_from_a_sentence_already_cleaned() {
+        for marker in super::super::plain::CORRECTIONS {
+            let before = "Enviamos la propuesta el martes.";
+            let correction = crate::output_rules::join::Casing::default().capitalise_start(marker);
+            let whole = format!("{before} {correction}, el miércoles.");
+            assert!(cut_after(&whole, before.len()).is_none(), "{whole}");
+        }
+    }
 
     fn joined(pieces: &[Piece]) -> String {
         pieces

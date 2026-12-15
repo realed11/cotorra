@@ -3,34 +3,72 @@
 //! "El martes fui a comer. Digo, el lunes fui a comer y no tenían platos."
 //! Whoever says a clause again after a word that takes it back wants the
 //! second one, and the first goes. That has one right answer, so it is code:
-//! the model kept both in three of four ways to write that sentence, and
-//! naming "digo" in its prompt broke the short take-backs it does get right
-//! ("el martes, digo, el miércoles"), which stay its call.
+//! the model kept both in three of four ways to write that sentence. Short
+//! corrections need stronger evidence: two values of the same kind around
+//! an explicit correction ("el martes, digo, el miércoles").
 
 use std::borrow::Cow;
 
-use super::plain::{ends_sentence, is_comma, phrase_at, words, Word};
+use super::plain::{ends_sentence, is_comma, phrase_at, words, Word, CORRECTIONS};
+use crate::output_rules::numbers;
 
-/// What takes back the words before it, set off from them by a comma or a
-/// stop and from what follows by a comma. Folded, as [`words`] gives them.
-const TAKE_BACKS: &[&str] = &[
-    "digo",
-    "perdon",
-    "mejor dicho",
-    "quiero decir",
-    "queria decir",
-    "rectifico",
-    "espera",
-    "i mean",
-    "sorry",
-    "wait",
-    "no wait",
-    "scratch that",
-    "or rather",
+const ES_DAYS: &[&str] = &[
+    "lunes",
+    "martes",
+    "miercoles",
+    "jueves",
+    "viernes",
+    "sabado",
+    "domingo",
+];
+const EN_DAYS: &[&str] = &[
+    "monday",
+    "tuesday",
+    "wednesday",
+    "thursday",
+    "friday",
+    "saturday",
+    "sunday",
 ];
 
-/// The fewest words said again that make a clause: two are a phrase the
-/// model weighs ("el martes, digo, el miércoles").
+pub(super) fn is_weekday(word: &str) -> bool {
+    ES_DAYS.contains(&word) || EN_DAYS.contains(&word)
+}
+
+pub(super) fn contrasts(word: &str) -> bool {
+    matches!(word, "si" | "yes" | "tampoco" | "either" | "no")
+}
+
+const ES_MONTHS: &[&str] = &[
+    "enero",
+    "febrero",
+    "marzo",
+    "abril",
+    "mayo",
+    "junio",
+    "julio",
+    "agosto",
+    "septiembre",
+    "octubre",
+    "noviembre",
+    "diciembre",
+];
+const EN_MONTHS: &[&str] = &[
+    "january",
+    "february",
+    "march",
+    "april",
+    "may",
+    "june",
+    "july",
+    "august",
+    "september",
+    "october",
+    "november",
+    "december",
+];
+
+/// The fewest words said again that make a clause.
 const MIN_RESTATED: usize = 3;
 
 /// The most words compared. A longer clause said twice was read aloud.
@@ -60,31 +98,254 @@ pub fn without_restated(text: &str) -> Cow<'_, str> {
     said
 }
 
+/// Don't splice a new clause onto an existing one ("Te lo envío el
+/// lunes. Perdón, el viernes se me pasó"). At a sentence opening the
+/// speaker may still be about to give the verb. Elsewhere require the
+/// replacement to end there or lead into a date or time qualifier.
+fn fits_sentence(text: &str, words: &[Word], first: usize, last: usize) -> bool {
+    let Some(next) = words.get(last + 1) else {
+        return true;
+    };
+    let between = &text[words[last].end..next.start];
+    if between.contains(['.', '!', '?', ';', '\n']) {
+        return true;
+    }
+    let after = next.folded.as_str();
+    if contrasts(after) && !(after == "no" && is_comma(between)) {
+        return false;
+    }
+    if is_comma(between.trim_end_matches(['¿', '¡']))
+        || first == 0
+        || ends_sentence(&text[words[first - 1].end..words[first].start])
+    {
+        return true;
+    }
+    match after {
+        "por" | "a" | "en" | "de" | "para" | "menos" | "at" | "in" | "after" | "before"
+        | "morning" | "afternoon" | "evening" => true,
+        "y" => words.get(last + 2).is_some_and(|w| {
+            matches!(w.folded.as_str(), "media" | "cuarto") || numbers::es_word(&w.folded).is_some()
+        }),
+        _ => false,
+    }
+}
+
+/// A date or time said twice. Keep the original article or preposition:
+/// "on Tuesday, no wait, Thursday" and "on Tuesday, sorry, on Thursday"
+/// both keep "on". A month needs its preposition ("I may" isn't a date).
+fn value_pair(text: &str, words: &[Word], at: usize, again: usize) -> Option<(usize, usize)> {
+    let word = |i: usize| words.get(i).map(|w| w.folded.as_str());
+    let old = word(at.checked_sub(1)?)?;
+    let repeats = |prefix: &[&str]| {
+        let Some(first) = at.checked_sub(prefix.len() + 1) else {
+            return false;
+        };
+        [first, again].into_iter().all(|start| {
+            prefix.iter().enumerate().all(|(offset, &part)| {
+                let i = start + offset;
+                word(i) == Some(part)
+                    && words.get(i + 1).is_some_and(|next| {
+                        text[words[i].end..next.start].chars().all(|c| c == ' ')
+                    })
+            })
+        })
+    };
+    let (new, valid) = if is_weekday(old) {
+        let repeated = ["el", "al", "on", "by", "for"]
+            .iter()
+            .any(|prefix| repeats(&[prefix]));
+        let days = if ES_DAYS.contains(&old) {
+            ES_DAYS
+        } else {
+            EN_DAYS
+        };
+        let new = again + usize::from(repeated);
+        (new, days.contains(&word(new)?))
+    } else if repeats(&["en"]) || repeats(&["in"]) {
+        let months = if word(again) == Some("en") {
+            ES_MONTHS
+        } else {
+            EN_MONTHS
+        };
+        (
+            again + 1,
+            months.contains(&old) && months.contains(&word(again + 1)?),
+        )
+    } else if repeats(&["a", "las"]) || repeats(&["a", "la"]) {
+        let hour = |s: &str| numbers::es_word(s).is_some_and(|h| (1..=23).contains(&h));
+        (again + 2, hour(old) && hour(word(again + 2)?))
+    } else if repeats(&["at"]) {
+        let hour = |s: &str| numbers::en_word(s).is_some_and(|h| (1..=12).contains(&h));
+        (again + 1, hour(old) && hour(word(again + 1)?))
+    } else {
+        return None;
+    };
+    let first = at.checked_sub(1 + new - again)?;
+    (valid && word(new)? != old).then_some((first, new))
+}
+
+/// In "No digo el jueves, digo el martes" both uses are the verb.
+/// Removing the first date reverses the negation.
+fn paired_digo(text: &str, words: &[Word], at: usize) -> bool {
+    words[at].folded == "digo"
+        && words[..at].windows(2).rev().any(|pair| {
+            pair[0].folded == "no"
+                && pair[1].folded == "digo"
+                && !ends_sentence(&text[pair[0].end..words[at].start])
+        })
+}
+
+/// A model can turn "El lunes, no, el martes tampoco" into just "El
+/// martes tampoco". The same sentence check that stops us from merging
+/// two facts also stops this marker alone from calling the model.
+pub(super) fn separate_facts(text: &str, words: &[Word], at: usize, again: usize) -> bool {
+    if paired_digo(text, words, at) {
+        return true;
+    }
+    if let Some((first, new)) = value_pair(text, words, at, again) {
+        // Explicit retractions followed by an unfamiliar qualifier
+        // ("digo, el viernes temprano") are still the model's call.
+        let contrast = words.get(new + 1).is_some_and(|w| contrasts(&w.folded));
+        let apology = matches!(
+            words[at].folded.as_str(),
+            "perdon" | "perdona" | "disculpa" | "sorry" | "actually" | "i"
+        );
+        return (contrast || apology) && !fits_sentence(text, words, first, new);
+    }
+    // "Actually, I sent the invoice too" adds something to the report
+    // already sent, even if the two sentences start with the same words.
+    at > 0
+        && words[at].folded == "actually"
+        && ends_sentence(&text[words[at - 1].end..words[at].start])
+        && words[again..]
+            .iter()
+            .any(|w| matches!(w.folded.as_str(), "too" | "also"))
+}
+
+/// A price ("cuesta cuarenta, digo, cincuenta euros") or a repeated unit
+/// ("3 kilos, perdón, 4 kilos"). Never replace just the tail of a number.
+fn quantity(text: &str, words: &[Word], at: usize, again: usize) -> Option<usize> {
+    let word = |i: usize| words.get(i).map(|w| w.folded.as_str());
+    let joined = |i: usize| {
+        text[words[i].end..words[i + 1].start]
+            .trim_matches(' ')
+            .is_empty()
+    };
+    let unit = word(again + 1)?;
+    let currency = matches!(unit, "euros" | "dolares" | "dollars" | "pounds");
+    if !joined(again) || !(currency || matches!(unit, "kilos" | "unidades" | "units")) {
+        return None;
+    }
+    let old = if word(at - 1) == Some(unit) {
+        let i = at.checked_sub(2)?;
+        if !joined(i) {
+            return None;
+        }
+        i
+    } else if currency
+        && at >= 2
+        && matches!(word(at - 2), Some("cuesta" | "cuestan" | "costs" | "cost"))
+    {
+        at - 1
+    } else {
+        return None;
+    };
+    let number = |s: &str| numbers::es_word(s).or_else(|| numbers::en_word(s));
+    if old > 0 {
+        let prev = word(old - 1)?;
+        if !joined(old - 1)
+            || prev.ends_with("cientos")
+            || number(prev).is_some()
+            || matches!(
+                prev,
+                "y" | "and" | "ciento" | "mil" | "thousand" | "hundred" | "coma" | "point"
+            )
+        {
+            return None;
+        }
+    }
+    (number(word(old)?)? != number(word(again)?)? && fits_sentence(text, words, old, again + 1))
+        .then_some(old)
+}
+
+/// Indices of the words at which to start removing and resume copying.
+fn replacement(text: &str, words: &[Word], at: usize) -> Option<(usize, usize)> {
+    let gap = |i: usize| &text[words[i - 1].end..words[i].start];
+    let no = words[at].folded == "no";
+    let marker = at + usize::from(no);
+    // "Actually" can add a second, similar fact. Only a preceding "no"
+    // makes it decisive enough to delete the first one without the model.
+    if !no && (words[at].folded == "actually" || paired_digo(text, words, at)) {
+        return None;
+    }
+    let len = phrase_at(words, marker, CORRECTIONS).unwrap_or(0);
+    if len == 0 && !no {
+        return None;
+    }
+    let again = marker + len;
+    if again >= words.len()
+        || (at + 1..again).any(|i| !gap(i).chars().all(|c| matches!(c, ',' | ' ')))
+    {
+        return None;
+    }
+    let comma = is_comma(gap(at));
+    let stop = gap(at).trim_matches(' ') == ".";
+    let after_comma = is_comma(gap(again));
+    if len > 0 && (comma || stop) && after_comma {
+        if let Some(size) = restated(text, words, at, again) {
+            return Some((at - size, again));
+        }
+    }
+    // A lower-case next chunk may have lost the stop just before "digo,".
+    // A bare "no" needs both commas: "el martes, no el miércoles" stays.
+    let joined = gap(at).trim_matches(' ').is_empty();
+    // An explicit repair to a Spanish question can follow its closing
+    // mark. Only move the mark across the final, unbroken replacement.
+    let question = gap(at).trim() == "?"
+        && len > 0
+        && matches!(
+            words[at].folded.as_str(),
+            "queria" | "quiero" | "rectifico" | "digo"
+        )
+        && text[..words[at - 1].end]
+            .rsplit_once('¿')
+            .is_some_and(|(_, s)| !ends_sentence(s))
+        && text[words[again].start..]
+            .strip_suffix(['.', '?'])
+            .is_some_and(|s| !ends_sentence(s));
+    if !(comma || stop || question || (joined && len > 0)) {
+        return None;
+    }
+    if !no && matches!(words[at].folded.as_str(), "espera" | "wait") {
+        return None;
+    }
+    let extra = no && matches!(words[again].folded.as_str(), "mejor" | "actually");
+    if !(after_comma || (no && (extra || len > 0) && gap(again).trim_matches(' ').is_empty())) {
+        return None;
+    }
+    if extra
+        && (again + 1 >= words.len() || !gap(again + 1).chars().all(|c| matches!(c, ',' | ' ')))
+    {
+        return None;
+    }
+    let again = again + usize::from(extra);
+    if let Some((first, new)) = value_pair(text, words, at, again) {
+        return fits_sentence(text, words, first, new).then_some((at - 1, new));
+    }
+    if len > 0 && (comma || stop) && after_comma {
+        return quantity(text, words, at, again).map(|from| (from, again));
+    }
+    None
+}
+
 /// `text` without its first clause said again, when it has one.
 fn without_one(text: &str) -> Option<String> {
     let words = words(text);
-    let gap = |i: usize| &text[words[i - 1].end..words[i].start];
     for at in 1..words.len() {
-        let Some(len) = phrase_at(&words, at, TAKE_BACKS) else {
+        let Some((from, again)) = replacement(text, &words, at) else {
             continue;
         };
-        let again = at + len;
-        let set_off = (is_comma(gap(at)) || ends_sentence(gap(at)))
-            && again < words.len()
-            && is_comma(gap(again));
-        if !set_off {
-            continue;
-        }
-        // "..., no, perdón, ...": the "no" is part of the take-back.
-        let no_before = at >= 2
-            && words[at - 1].folded == "no"
-            && is_comma(gap(at))
-            && (is_comma(gap(at - 1)) || ends_sentence(gap(at - 1)));
-        let taken_back = if no_before { at - 1 } else { at };
-        let Some(restated) = restated(text, &words, taken_back, again) else {
-            continue;
-        };
-        let from = words[taken_back - restated].start;
+        let from = words[from].start;
         let kept = &text[words[again].start..];
         let mut shorter = String::with_capacity(text.len());
         shorter.push_str(&text[..from]);
@@ -97,6 +358,10 @@ fn without_one(text: &str) -> Option<String> {
                 shorter.push_str(letters.as_str());
             }
             _ => shorter.push_str(kept),
+        }
+        if text[words[at - 1].end..words[at].start].contains('?') && shorter.ends_with('.') {
+            shorter.pop();
+            shorter.push('?');
         }
         return Some(shorter);
     }
@@ -115,6 +380,12 @@ fn restated(text: &str, words: &[Word], taken_back: usize, again: usize) -> Opti
     (MIN_RESTATED..=longest).rev().find(|&len| {
         let first = &words[taken_back - len..taken_back];
         let second = &words[again..again + len];
+        // "a las cuatro" is three words but still just one value. A
+        // repeated preposition and article alone don't make a clause.
+        // Leave that case to value_pair and its check of what comes next.
+        if len == 3 && first[0].folded == "a" && matches!(first[1].folded.as_str(), "la" | "las") {
+            return false;
+        }
         let differ = first
             .iter()
             .zip(second)
@@ -127,6 +398,130 @@ fn restated(text: &str, words: &[Word], taken_back: usize, again: usize) -> Opti
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_retracted_weekday_or_month_keeps_the_last_value_and_the_rest() {
+        for (said, meant) in [
+            (
+                "Quedamos el martes, no, perdón, el miércoles por la mañana.",
+                "Quedamos el miércoles por la mañana.",
+            ),
+            (
+                "Nos vemos el sábado. Perdón, el jueves en la oficina.",
+                "Nos vemos el jueves en la oficina.",
+            ),
+            (
+                "El martes, digo, el miércoles nos reunimos.",
+                "El miércoles nos reunimos.",
+            ),
+            (
+                "Sale el lunes, mejor dicho, el viernes a las siete.",
+                "Sale el viernes a las siete.",
+            ),
+            (
+                "En mayo, rectifico, en junio viajamos.",
+                "En junio viajamos.",
+            ),
+            (
+                "La entrega es el lunes, no, el martes, digo, el viernes.",
+                "La entrega es el viernes.",
+            ),
+            ("Sale el lunes, no perdón, el martes.", "Sale el martes."),
+            ("Sale el lunes no, perdón, el martes.", "Sale el martes."),
+            ("Sale el lunes, no, perdón el martes.", "Sale el martes."),
+            ("Sale el lunes digo, el martes.", "Sale el martes."),
+            (
+                "Mejor lo dejamos para el jueves, digo, el viernes, ¿te parece?",
+                "Mejor lo dejamos para el viernes, ¿te parece?",
+            ),
+            (
+                "¿Me puedes enviar el correo el martes? Quería decir, el miércoles por la mañana.",
+                "¿Me puedes enviar el correo el miércoles por la mañana?",
+            ),
+            (
+                "Nos vemos el miércoles, no, perdona, el sábado.",
+                "Nos vemos el sábado.",
+            ),
+            (
+                "Ship on Tuesday, no wait, actually Thursday, after the review.",
+                "Ship on Thursday, after the review.",
+            ),
+            (
+                "See you Monday, I mean, Tuesday at noon.",
+                "See you Tuesday at noon.",
+            ),
+            (
+                "It starts in January. Sorry, in March after all.",
+                "It starts in March after all.",
+            ),
+        ] {
+            assert_eq!(without_restated(said), meant, "{said}");
+        }
+    }
+
+    #[test]
+    fn a_retracted_quantity_has_a_unit_and_two_simple_values() {
+        for (said, written) in [
+            (
+                "Cuesta cuarenta, digo, cincuenta euros.",
+                "Cuesta cincuenta euros.",
+            ),
+            ("Pesaba 3 kilos, perdón, 4 kilos.", "Pesaba 4 kilos."),
+            (
+                "We need ten units, I mean, twenty units.",
+                "We need twenty units.",
+            ),
+            (
+                "It costs five, sorry, six dollars.",
+                "It costs six dollars.",
+            ),
+        ] {
+            assert_eq!(without_restated(said), written);
+        }
+    }
+
+    #[test]
+    fn keeps_an_opposition_an_apology_and_a_different_kind_of_value() {
+        for said in [
+            "We planned it for Tuesday. Actually, Thursday works better.",
+            "We could do Thursday. I mean, Friday is fine too.",
+            "Te lo envío el lunes. Perdón, el viernes se me pasó.",
+            "Voy a viajar en mayo. Perdón, en junio estaré fuera.",
+            "Llego a las cuatro. Perdona, a las cinco tengo otra reunión.",
+            "I sent the report to Maria on Friday. Actually, I sent the invoice to Maria on Friday too.",
+            "Cuesta doscientos veinte euros, perdón, treinta euros.",
+            "El martes no, el miércoles sí.",
+            "El martes, no el miércoles, es cuando abre.",
+            "El martes, no, el miércoles sí.",
+            "El martes no puedo, perdón, el miércoles sí.",
+            "La del lunes, digo, el miércoles.",
+            "¿El martes? Perdón, el viernes no puedo.",
+            "El lunes, espera, el martes viene Marta.",
+            "El lunes, no, el martes tampoco.",
+            "El lunes, no, el martes no puedo.",
+            "No digo el jueves, digo, el martes.",
+            "El lunes no, el miércoles tampoco.",
+            "A la una, no, a las ocho.",
+            "Espera cinco, perdón, seis personas distintas.",
+            "Pesa 3 kilos, perdón, 4 libras.",
+            "Cuesta ciento cuarenta, digo, cincuenta euros.",
+            "Cuesta 12,40, perdón, 50 euros.",
+            "Compra diez, no quince kilos de arroz.",
+            "Faltan dos, digo, tres minutos para llegar.",
+            "El jueves, no, el martes sí que iré.",
+            "La reunión es en marzo, perdón, el jueves.",
+            "El martes, perdón, no puedo ir.",
+            "El martes, digo el miércoles y el jueves.",
+            "No lo digo el viernes. Lo digo el sábado.",
+            "La semana que viene el lunes,\nperdón, el jueves.",
+            "I said Tuesday, not Wednesday.",
+            "On Friday, sorry, we may need more time.",
+            "I may, sorry, I might not be there.",
+            "I said Tuesday, I mean, Tuesday.",
+        ] {
+            assert!(matches!(without_restated(said), Cow::Borrowed(_)), "{said}");
+        }
+    }
 
     #[test]
     fn a_clause_said_again_after_a_take_back_replaces_the_first() {
@@ -172,8 +567,8 @@ mod tests {
     #[test]
     fn what_was_not_said_again_is_left_as_it_was() {
         for text in [
-            // Two words are the model's call.
-            "Quedamos el martes, digo, el miércoles por la tarde.",
+            // Two arbitrary words are still the model's call.
+            "Voy con Laura, digo, con Marta por la tarde.",
             // The verb, not a take-back.
             "Eso es lo que digo, eso es lo que pienso.",
             "Yo digo que lo dejemos para mañana y ya está.",

@@ -88,8 +88,8 @@ struct Scored {
     missing: Vec<String>,
     forbidden: Vec<String>,
     lines: Option<usize>,
-    /// What in the whole text sent it to the model (`plain::Sign`); `null`
-    /// when the rules alone cleaned it.
+    /// What sent the first eligible piece to the model (`plain::Sign`).
+    /// Absent if every piece was skipped or handled by the rules.
     asked: Option<String>,
     pasted: String,
 }
@@ -207,8 +207,10 @@ async fn clean_sample(
         .in_tone(sample.tone.as_deref().map_or(CleanupTone::None, tone))
         .for_sample(category, sample.spoken_punctuation);
     let spoken = output_rules::dictated(&sample.text, settings.voice_press_enter, &rules).text;
+    let started = Instant::now();
+    let prepared = super::prepare(&spoken, &settings, &sample.names, sample.lang.as_deref());
     let input = PromptInput {
-        text: &spoken,
+        text: &prepared,
         language: sample.lang.as_deref(),
         spoken_languages: &sample.spoken_languages,
         app: sample.app.as_deref(),
@@ -218,27 +220,33 @@ async fn clean_sample(
         before: sample.before.as_deref(),
         names: &sample.names,
     };
-    // Judged with the terms a piece is told about, as the app does.
-    let mut terms = super::vocabulary_for(&spoken, &sample.vocabulary);
-    terms.extend(super::names_for(&spoken, &sample.names));
-    let asked = super::plain::judged(&PromptInput {
-        vocabulary: &terms,
-        names: &[],
-        ..input.clone()
-    })
-    .err()
-    .map(|sign| format!("{sign:?}"));
-    let started = Instant::now();
-    let outcome = if pieces {
-        let cut = split::pieces(&spoken);
+    let outcome = if pieces && prepared.chars().count() <= super::MAX_DICTATION_CHARS {
+        let cut = split::pieces(&prepared);
         clean_pieces(server, launch.clone(), model.format, &input, cut, None).await
     } else {
         clean_text(server, launch.clone(), model.format, &input, None).await
     };
     let took = started.elapsed();
+    // Keep diagnostics out of the measured path. A sign on the whole
+    // text might not exist on any piece actually sent to the server.
+    let asked = if matches!(outcome, CleanupOutcome::Skipped(_)) {
+        None
+    } else {
+        let cut = if pieces {
+            split::pieces(&prepared)
+        } else {
+            super::release_pieces(&input, None)
+        };
+        let terms = super::piece_vocabularies(&cut, &input);
+        super::piece_inputs(&input, &cut, &terms)
+            .iter()
+            .filter(|piece| super::guard::skip_reason(piece.text).is_none())
+            .find_map(|piece| super::plain::judged(piece).err())
+            .map(|sign| format!("{sign:?}"))
+    };
     let cleaned = match &outcome {
         CleanupOutcome::Cleaned(text) => text.as_str(),
-        _ => spoken.as_str(),
+        _ => prepared.as_ref(),
     };
     (
         output_rules::rewrite(cleaned, &spoken, &rules),
@@ -361,8 +369,9 @@ fn one(
         crate::audio_toolkit::detect_output_language(transcript, &settings.spoken_languages);
     let rules = Rules::new(&settings, None, language.as_deref());
     let spoken = output_rules::dictated(transcript, settings.voice_press_enter, &rules).text;
+    let prepared = super::prepare(&spoken, &settings, &[], language.as_deref());
     let input = PromptInput {
-        text: &spoken,
+        text: &prepared,
         language: language.as_deref(),
         spoken_languages: &settings.spoken_languages,
         ..PromptInput::default()
@@ -391,7 +400,7 @@ fn one(
         for run in 1..=runs {
             let started = Instant::now();
             let outcome = if args.pieces {
-                let cut = split::pieces(&spoken);
+                let cut = split::pieces(&prepared);
                 clean_pieces(server, launch.clone(), model.format, &input, cut, None).await
             } else {
                 clean_text(server, launch.clone(), model.format, &input, None).await
@@ -399,7 +408,7 @@ fn one(
             let took = started.elapsed();
             let cleaned = match &outcome {
                 CleanupOutcome::Cleaned(text) => text.as_str(),
-                _ => spoken.as_str(),
+                _ => prepared.as_ref(),
             };
             let pasted = output_rules::rewrite(cleaned, &spoken, &rules);
             failed |= !matches!(outcome, CleanupOutcome::Cleaned(_));

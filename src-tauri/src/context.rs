@@ -297,32 +297,42 @@ fn is_private_copy(types: &[String]) -> bool {
 /// "Londres"), words with capitals inside ("GitHub", "iPhone", "API") and
 /// code identifiers ("auth_token", "Next.js", "index.ts").
 ///
-/// A capitalised word counts only inside a sentence, where its capital is
-/// its own; the first word of a sentence ("Gracias") counts only if it has
-/// capitals inside. Words of fewer than three letters never count.
+/// A capitalised word counts inside a sentence or on a line of its own
+/// (a chat sender). A sentence opener otherwise needs capitals inside.
+/// Words of fewer than three letters never count.
 pub fn names_in(text: &str) -> Vec<String> {
     let mut names = Vec::new();
-    let mut sentence_start = true;
-    for raw in text.split_whitespace() {
-        let word =
-            raw.trim_matches(|c: char| !(c.is_alphanumeric() || c == '_' || c == '.' || c == '-'));
-        let word = word
-            .trim_end_matches(['.', '-'])
-            .trim_start_matches(['.', '-']);
-        let letters = word.chars().filter(|c| c.is_alphabetic()).count();
-        let starts_upper = word.chars().next().is_some_and(char::is_uppercase);
-        let inner_upper = word.chars().skip(1).any(char::is_uppercase);
-        let identifier = word.contains(['_', '.'])
-            && word
-                .split(['_', '.'])
-                .all(|part| !part.is_empty() && part.chars().all(char::is_alphanumeric));
-        let name = letters >= 3 && (inner_upper || identifier || (starts_upper && !sentence_start));
-        if name && !word.chars().all(|c| c.is_ascii_digit()) {
-            names.push(word.to_string());
+    let multiline = text.contains(['\n', '\r']);
+    for line in text.split(['\n', '\r']) {
+        let tokens = line.split_whitespace();
+        let sender = multiline
+            && tokens.clone().take(4).count() <= 3
+            && tokens.clone().all(|word| {
+                word.starts_with(char::is_uppercase) && word.chars().all(char::is_alphabetic)
+            });
+        let mut sentence_start = !sender;
+        for raw in tokens {
+            let word = raw
+                .trim_matches(|c: char| !(c.is_alphanumeric() || c == '_' || c == '.' || c == '-'));
+            let word = word
+                .trim_end_matches(['.', '-'])
+                .trim_start_matches(['.', '-']);
+            let letters = word.chars().filter(|c| c.is_alphabetic()).count();
+            let starts_upper = word.chars().next().is_some_and(char::is_uppercase);
+            let inner_upper = word.chars().skip(1).any(char::is_uppercase);
+            let identifier = word.contains(['_', '.'])
+                && word
+                    .split(['_', '.'])
+                    .all(|part| !part.is_empty() && part.chars().all(char::is_alphanumeric));
+            let name =
+                letters >= 3 && (inner_upper || identifier || (starts_upper && !sentence_start));
+            if name && !word.chars().all(|c| c.is_ascii_digit()) {
+                names.push(word.to_string());
+            }
+            sentence_start = raw
+                .trim_end_matches(['"', '\'', '”', '»', ')'])
+                .ends_with(['.', '?', '!', '…', ':']);
         }
-        sentence_start = raw
-            .trim_end_matches(['"', '\'', '”', '»', ')'])
-            .ends_with(['.', '?', '!', '…', ':']);
     }
     names
 }
@@ -1129,6 +1139,11 @@ mod tests {
         assert!(names_in("").is_empty());
         // A colon ends a heading: "Asunto: Presupuesto".
         assert!(names_in("Asunto: Presupuesto").is_empty());
+        assert_eq!(
+            names_in("Ainhoa García\nGracias por avisar\n  Te escribe Ana \r\nRevisa GitHub."),
+            ["Ainhoa", "García", "Ana", "GitHub"]
+        );
+        assert_eq!(names_in("Hola.\nAinhoa\nRevisa el informe."), ["Ainhoa"]);
     }
 
     #[test]
