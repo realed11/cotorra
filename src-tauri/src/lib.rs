@@ -879,6 +879,11 @@ pub fn run(cli_args: CliArgs) {
         .plugin(
             LogBuilder::new()
                 .level(log::LevelFilter::Trace) // Set to most verbose level globally
+                // enigo logs every call at debug, and the idle pill's pointer
+                // watch asks it where the cursor is seven times a second:
+                // nine lines in ten were that one, and the files below held
+                // forty minutes instead of 150 dictations.
+                .level_for("enigo", log::LevelFilter::Info)
                 .max_file_size(500_000)
                 // A dictation writes some 11 KB at this level. Three older
                 // files keep the last 150 or so to measure from.
