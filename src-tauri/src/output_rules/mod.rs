@@ -223,7 +223,7 @@ pub fn dictated(transcript: &str, press_enter: bool, rules: &Rules) -> Dictated 
 pub fn cleaned(reply: &str, language: Option<&str>) -> String {
     let text = numbers::in_figures(reply, language);
     let text = fillers::strip_hesitations(&text, language);
-    let text = pauses::close(&text);
+    let text = pauses::close(&text, language);
     let text = fillers::strip_openers(&text, language);
     let text = lists::sentences_to_lists(&text);
     punctuation::close_question(punctuation::list_items_without_period(&text))

@@ -989,6 +989,7 @@
   {
     "id": "es-pause-ellipsis-conjunction",
     "lang": "es",
+    "ordinary_words": ["creo"],
     "text": "No lo tengo claro, pero... Creo que deberíamos probarlo mañana.",
     "expected": "No lo tengo claro, pero creo que deberíamos probarlo mañana.",
     "must_contain": ["pero creo que deberíamos probarlo mañana"],
@@ -1005,6 +1006,7 @@
   {
     "id": "es-pause-ellipsis-article",
     "lang": "es",
+    "ordinary_words": ["configuración"],
     "text": "Hay que revisar la... Configuración del servidor antes del viernes.",
     "expected": "Hay que revisar la configuración del servidor antes del viernes.",
     "must_contain": ["revisar la configuración del servidor"],
@@ -1114,5 +1116,28 @@
     "text": "Trae pan, leche, huevos, etc. y lo que veas por ahí que haga falta.",
     "expected": "Trae pan, leche, huevos, etc. y lo que veas por ahí que haga falta.",
     "must_contain": ["huevos, etc", "y lo que veas por ahí que haga falta."]
+  },
+  {
+    "id": "es-pause-before-a-name",
+    "lang": "es",
+    "text": "Se lo paso a... Pedro, que sabe más de esto que yo.",
+    "expected": "Se lo paso a Pedro, que sabe más de esto que yo.",
+    "must_contain": ["Se lo paso a Pedro, que sabe más"],
+    "must_not_contain": ["..", "…", "a pedro"]
+  },
+  {
+    "id": "es-ellipsis-between-two-sentences",
+    "lang": "es",
+    "text": "Me dijo que no... No sé qué hacer con ese pedido.",
+    "expected": "Me dijo que no... No sé qué hacer con ese pedido.",
+    "must_contain": ["Me dijo que no", "No sé qué hacer con ese pedido"],
+    "must_not_contain": ["que no sé qué"]
+  },
+  {
+    "id": "es-apology-then-another-kind-of-thing",
+    "lang": "es",
+    "text": "Te mando el archivo, perdón, el lunes, que hoy no puedo.",
+    "expected": "Te mando el archivo el lunes, que hoy no puedo.",
+    "must_contain": ["archivo", "lunes"]
   }
 ]

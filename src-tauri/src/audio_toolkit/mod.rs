@@ -14,7 +14,7 @@ pub use audio::{
 pub use lang_id::detect_output_language;
 pub use text::{
     apply_custom_words, apply_custom_words_near_misses, custom_words_in, may_be_written_otherwise,
-    normalize_transcription_output, remove_filler_words, set_ordinary_word_check,
+    normalize_transcription_output, ordinary_word, remove_filler_words, set_ordinary_word_check,
     OutputLanguageEvidence,
 };
 pub use utils::get_cpal_host;

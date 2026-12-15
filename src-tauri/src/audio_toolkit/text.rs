@@ -126,7 +126,7 @@ fn supports_soundex(key: &str) -> bool {
 
 /// The words a language is held together with. The speech model writes
 /// them reliably, so they are never the evidence that a run of words is a
-/// term misheard: see [`small_words_make_the_match`].
+/// term misheard: see [`said_as_written`].
 const SMALL_WORDS: &[&str] = &[
     // Spanish
     "a", "al", "con", "de", "del", "e", "el", "en", "es", "la", "las", "le", "les", "lo", "los",
@@ -137,12 +137,12 @@ const SMALL_WORDS: &[&str] = &[
     "to", "us", "was", "we", "you", "your",
 ];
 
-fn is_small_word(word: &str) -> bool {
+pub(crate) fn is_small_word(word: &str) -> bool {
     let word = build_match_key(word);
     SMALL_WORDS.contains(&word.as_str())
 }
 
-type WordCheck = Box<dyn Fn(&str) -> bool + Send + Sync>;
+type WordCheck = Box<dyn Fn(&str) -> Option<bool> + Send + Sync>;
 
 /// Says whether a word is an ordinary one of the user's languages; see
 /// [`set_ordinary_word_check`].
@@ -155,19 +155,38 @@ thread_local! {
         const { std::cell::RefCell::new(None) };
 }
 
+/// Runs `check` with `ordinary` as the only ordinary words there are.
+#[cfg(test)]
+pub(crate) fn with_ordinary_words<T>(
+    ordinary: &'static [&'static str],
+    check: impl FnOnce() -> T,
+) -> T {
+    ORDINARY_WORDS_HERE.with(|here| *here.borrow_mut() = Some(ordinary));
+    let result = check();
+    ORDINARY_WORDS_HERE.with(|here| *here.borrow_mut() = None);
+    result
+}
+
 /// Gives the matching a way to ask whether a word is an ordinary one (the
-/// app asks the system's spell checker). Without it no word is, and every
-/// near miss of a term counts as before. The first call wins.
-pub fn set_ordinary_word_check(check: impl Fn(&str) -> bool + Send + Sync + 'static) {
+/// app asks the system's spell checker), which answers `None` when it
+/// cannot tell. Without it no word is, and every near miss of a term counts
+/// as before. The first call wins.
+pub fn set_ordinary_word_check(check: impl Fn(&str) -> Option<bool> + Send + Sync + 'static) {
     let _ = ORDINARY_WORD.set(Box::new(check));
 }
 
-fn is_ordinary_word(word: &str) -> bool {
+/// Whether `word`, in lower case, is an ordinary word of the user's
+/// languages and not a name; `None` when nothing can say.
+pub fn ordinary_word(word: &str) -> Option<bool> {
     #[cfg(test)]
     if let Some(words) = ORDINARY_WORDS_HERE.with(|here| *here.borrow()) {
-        return words.contains(&word);
+        return Some(words.contains(&word));
     }
-    ORDINARY_WORD.get().is_some_and(|check| check(word))
+    ORDINARY_WORD.get().and_then(|check| check(word))
+}
+
+fn is_ordinary_word(word: &str) -> bool {
+    ordinary_word(word) == Some(true)
 }
 
 /// Whether `heard` and `term` are two ordinary words: "recargo" beside a
@@ -885,10 +904,7 @@ mod tests {
 
     /// Runs `check` with a spell checker that knows only `ordinary`.
     fn knowing<T>(ordinary: &'static [&'static str], check: impl FnOnce() -> T) -> T {
-        ORDINARY_WORDS_HERE.with(|here| *here.borrow_mut() = Some(ordinary));
-        let result = check();
-        ORDINARY_WORDS_HERE.with(|here| *here.borrow_mut() = None);
-        result
+        with_ordinary_words(ordinary, check)
     }
 
     #[test]

@@ -172,7 +172,7 @@ fn prepare<'a>(
     }
     // A pause the speech model wrote as an ellipsis and a capital would
     // otherwise be where the dictation is cut ("pues... Vamos con eso").
-    let closed = crate::output_rules::pauses::close(&said);
+    let closed = crate::output_rules::pauses::close(&said, language);
     if closed != *said {
         said = Cow::Owned(closed);
     }

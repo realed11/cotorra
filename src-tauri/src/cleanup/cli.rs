@@ -187,7 +187,13 @@ pub fn run(file: &Path, args: &CliArgs) -> i32 {
                     .iter()
                     .flat_map(|sample| sample.ordinary_words.iter().cloned())
                     .collect();
-                crate::audio_toolkit::set_ordinary_word_check(move |word| ordinary.contains(word));
+                // No sample names any: nothing can say, as in a build with
+                // no spell checker to ask.
+                if !ordinary.is_empty() {
+                    crate::audio_toolkit::set_ordinary_word_check(move |word| {
+                        Some(ordinary.contains(word))
+                    });
+                }
                 bench(&server, &launch, model, &samples, args)
             }
             Err(e) => {

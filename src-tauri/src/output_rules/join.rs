@@ -342,7 +342,9 @@ pub fn meet(text: &str, before: CursorBefore, after: &str) -> String {
     }
     let unspaced =
         is_unspaced_script(next) || joined.chars().next_back().is_some_and(is_unspaced_script);
-    if adjacent && !unspaced && (next.is_alphanumeric() || OPENERS.contains(&next)) {
+    // A straight quote right after the cursor closes what is before it.
+    let opens = OPENERS.contains(&next) && !matches!(next, '"' | '\'');
+    if adjacent && !unspaced && (next.is_alphanumeric() || opens) {
         joined.push(' ');
     }
     joined
@@ -364,10 +366,8 @@ fn ends_with_its_only_stop(text: &str) -> bool {
         .next_back()
         .is_some_and(char::is_alphanumeric)
         && !last_word.contains('.')
-        && !matches!(
-            last_word.to_lowercase().as_str(),
-            "etc" | "ej" | "aprox" | "approx"
-        )
+        && !crate::audio_toolkit::chunking::ABBREVIATIONS
+            .contains(&last_word.to_lowercase().as_str())
         && !sentence.contains(['\n', '\r', '!', '?', '…'])
         && !sentence.contains(". ")
 }
@@ -447,6 +447,11 @@ mod tests {
             "huevos, etc. "
         );
         assert_eq!(met("今日は", "いい天気です。", "明日も"), "いい天気です。");
+        assert_eq!(
+            met("Trabajo en ", "La sede de Acme Inc.", "desde 2020"),
+            "la sede de Acme Inc. "
+        );
+        assert_eq!(met("Dijo \"", "Hola.", "\" y se fue"), "Hola.");
     }
 
     fn joined(before: &str, text: &str) -> String {

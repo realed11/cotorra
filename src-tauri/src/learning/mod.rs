@@ -475,10 +475,10 @@ fn is_common_word(app: &AppHandle, word: &str, languages: &[String]) -> bool {
 
 /// Whether `word` is an ordinary word of one of the user's languages, for
 /// the vocabulary matching (`audio_toolkit::set_ordinary_word_check`), which
-/// runs on the dictation's own threads. Each word is asked once; when the
-/// spell checker can't be reached in time no word is ordinary, which leaves
-/// the matching as it was without it.
-pub fn is_ordinary_word(app: &AppHandle, word: &str) -> bool {
+/// runs on the dictation's own threads. Each word is asked once; `None`
+/// when the spell checker can't be reached in time, which leaves the
+/// matching as it was without it.
+pub fn is_ordinary_word(app: &AppHandle, word: &str) -> Option<bool> {
     static ASKED: std::sync::Mutex<Option<std::collections::HashMap<String, bool>>> =
         std::sync::Mutex::new(None);
     let cached = |word: &str| {
@@ -488,7 +488,7 @@ pub fn is_ordinary_word(app: &AppHandle, word: &str) -> bool {
             .and_then(|asked| asked.as_ref()?.get(word).copied())
     };
     if let Some(known) = cached(word) {
-        return known;
+        return Some(known);
     }
     let languages = get_settings(app).spoken_languages;
     let (sender, receiver) = std::sync::mpsc::channel();
@@ -499,13 +499,11 @@ pub fn is_ordinary_word(app: &AppHandle, word: &str) -> bool {
         })
         .is_err()
     {
-        return false;
+        return None;
     }
     // Short: a dictation is waiting, and the answer only spares it a
     // needless question to the cleanup model.
-    let Ok(known) = receiver.recv_timeout(Duration::from_millis(150)) else {
-        return false;
-    };
+    let known = receiver.recv_timeout(Duration::from_millis(150)).ok()?;
     if let Ok(mut asked) = ASKED.lock() {
         let asked = asked.get_or_insert_with(Default::default);
         if asked.len() >= 2_000 {
@@ -513,7 +511,7 @@ pub fn is_ordinary_word(app: &AppHandle, word: &str) -> bool {
         }
         asked.insert(word.to_string(), known);
     }
-    known
+    Some(known)
 }
 
 mod spelling {

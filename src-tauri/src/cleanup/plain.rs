@@ -462,8 +462,11 @@ fn sign_in(text: &str) -> Option<Sign> {
             let abbreviated = gap_before(i).contains(".,")
                 || (i > 0
                     && gap_before(i) == ". "
-                    && crate::audio_toolkit::chunking::ABBREVIATIONS
-                        .contains(&words[i - 1].folded.as_str()));
+                    && crate::audio_toolkit::chunking::ABBREVIATIONS.contains(
+                        &trimmed[words[i - 1].start..words[i - 1].end]
+                            .to_lowercase()
+                            .as_str(),
+                    ));
             if lowered && i > 0 && !follows_a_mark(gap_before(i)) && !abbreviated {
                 return Some(Sign::LowerCaseAfterAStop);
             }
@@ -698,8 +701,22 @@ fn judged_in_language(input: &PromptInput<'_>) -> Result<String, Sign> {
 /// list has no final stop, and both stay as they are for [`sign_in`].
 fn with_final_stop(mut text: String) -> String {
     let said = text.trim_end();
-    let open = said.chars().next_back().is_some_and(char::is_alphanumeric);
-    let punctuated = said.contains(". ") || said.contains("? ") || said.contains("! ");
+    // An address or a file name ends the text as it is written.
+    let last_word = said.rsplit(char::is_whitespace).next().unwrap_or_default();
+    let open = said.chars().next_back().is_some_and(char::is_alphanumeric)
+        && !last_word.contains(['@', '/', '.', '_', '\\']);
+    // "El Sr. García llega mañana" has no sentence end inside.
+    let closes_a_sentence = |(at, mark): (usize, &str)| {
+        let before = said[..at]
+            .rsplit(|c: char| !c.is_alphanumeric())
+            .next()
+            .unwrap_or_default()
+            .to_lowercase();
+        mark != ". " || !crate::audio_toolkit::chunking::ABBREVIATIONS.contains(&before.as_str())
+    };
+    let punctuated = [". ", "? ", "! "]
+        .iter()
+        .any(|mark| said.match_indices(mark).any(closes_a_sentence));
     let list = said.lines().next_back().is_some_and(|line| {
         line.starts_with("- ")
             || line
@@ -1012,6 +1029,17 @@ mod tests {
         // One sentence with no stop may not be punctuated at all, and a
         // list keeps its items open.
         assert_eq!(plain("Mañana reviso lo que falta del login"), None);
+        assert_eq!(plain("El Sr. García llega mañana a la oficina"), None);
+        for text in [
+            "Escríbeme cuando puedas. Mi correo es ana@example.com",
+            "Ya está subido. El archivo es src/main.rs",
+        ] {
+            assert_eq!(with_final_stop(text.to_string()), text);
+        }
+        assert_eq!(
+            plain("Mira la pág. siguiente del informe.").as_deref(),
+            Some("Mira la pág. siguiente del informe.")
+        );
         let list = "La compra:\n- Pan\n- Leche";
         assert_eq!(with_final_stop(list.to_string()), list);
         let numbered = "Hay dos pasos. Son estos:\n1. Migrar\n2. Probar";
@@ -1026,7 +1054,7 @@ mod tests {
             "Oye, me puedes explicar cómo funciona el índice de la base de datos.",
             "Hola, qué tal, cómo va todo.",
             "Y luego lo quiera borrar. le va a ser difícil.",
-            "No sé qué hacer... Igual mañana lo vemos.",
+            "No sé... igual mañana lo vemos.",
             "esto es una frase larga que el modelo de voz no ha puntuado en ningún sitio y que sigue y sigue sin parar hasta que ya no se entiende nada de lo que el que habla quería decir cuando empezó a hablar.",
             // A question that opens after a word or two, or by asking.
             "Y eso cómo se hace.",

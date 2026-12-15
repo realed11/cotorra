@@ -496,6 +496,7 @@ const MAX_REWORDED: usize = 4;
 /// What follows "perdón," when the speaker asks for time and corrects
 /// nothing: "un libro, perdón, un momento, que me llaman".
 const ASKS_FOR_TIME: &[&str] = &[
+    "instante",
     "momento",
     "momentito",
     "segundo",
@@ -594,13 +595,18 @@ fn reworded(text: &str, words: &[Word], at: usize, again: usize, sure: bool) -> 
                 .take_while(|(a, b)| a.folded == b.folded)
                 .count();
             let (old, new) = (len - shared - ending, size - shared - ending);
-            (shared >= 1
-                && shared < size
-                && old <= 2
-                && new <= 2
-                && (old + new <= 3 || shared >= 2)
-                && spaced(end - len..end))
-            .then_some(end - len)
+            // One shared word is thin evidence: an article or a preposition
+            // opens phrases of every kind ("el archivo, perdón, el lunes",
+            // "la idea, digo, la verdad"), so it counts only with the same
+            // word closing both, and any other word only one for one.
+            let framed = match shared {
+                0 => false,
+                1 if crate::audio_toolkit::text::is_small_word(&first[0].folded) => ending >= 1,
+                1 => old == 1 && new == 1,
+                _ => true,
+            };
+            (framed && shared < size && old <= 2 && new <= 2 && spaced(end - len..end))
+                .then_some(end - len)
         })
     };
     let open = || {
@@ -713,7 +719,6 @@ mod tests {
                 "Súbelo a la rama principal, digo, a la rama de pruebas.",
                 "Súbelo a la rama de pruebas.",
             ),
-            ("Es para mañana, digo, para hoy.", "Es para hoy."),
             (
                 "Te cuento una cosa, digo, una cosa importante.",
                 "Te cuento una cosa importante.",
@@ -742,6 +747,13 @@ mod tests {
             "He hablado con el equipo, perdón, con mucho retraso, y ya está.",
             "Mira la otra cuenta. Perdón, otra carpeta, quería decir.",
             "Lo vi en Slack, perdón, en Teams, esta mañana.",
+            "Es para mañana, digo, para hoy.",
+            "He hablado con el equipo, perdón, con retraso, y ya está.",
+            "Te mando el archivo, perdón, el lunes, que hoy no puedo.",
+            "Me gusta la idea, digo, la verdad, me encanta.",
+            "I like the design, I mean, the truth is, it's great.",
+            "Te paso un archivo, perdón, un instante, que me llaman.",
+            "Voy a casa, perdón, a trabajar, que llego tarde.",
             "He hablado con ese equipo, perdón, con ese no he podido hablar todavía.",
             "Voy a casa, mejor dicho, a ver qué me encuentro allí.",
             "Hablo con el equipo, perdón, odio el retraso.",
