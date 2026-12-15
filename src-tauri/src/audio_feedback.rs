@@ -281,8 +281,11 @@ mod tests {
             assert!((7_900..=13_000).contains(&samples.len()));
             assert_eq!(samples.first(), Some(&0.0));
             assert_eq!(samples.last(), Some(&0.0));
+            // A knock on wood is over in a few hundredths of a second, so it
+            // peaks higher than the tones it replaced (-11 dB) to be as loud
+            // to the ear. Never above -6 dB.
             let peak = samples.into_iter().map(f32::abs).fold(0.0, f32::max);
-            assert!((0.22..0.29).contains(&peak));
+            assert!((0.28..0.51).contains(&peak));
         }
     }
 }
