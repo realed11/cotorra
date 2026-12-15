@@ -180,8 +180,8 @@ impl Timings {
 
 /// Keeps `timing` in the data folder's file, dated now, and waits for the
 /// disk: for the replay of `--dictate-file`, whose profile keeps the waits
-/// it measured so `--timings` can sum them up.
-#[cfg(debug_assertions)]
+/// it measured so `--timings` can sum them up. Not left out of a release
+/// build: the replay is compiled into one and only refuses to run there.
 pub fn keep_in(data_dir: &Path, timing: Timing) -> Result<()> {
     keep(&data_dir.join(FILE_NAME), timing).map(|_| ())
 }
