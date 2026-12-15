@@ -895,6 +895,7 @@ impl ShortcutAction for TranscribeAction {
                         Ok(Transcription {
                             text: transcription,
                             language,
+                            decode: _,
                         }) => {
                             let transcription_took = transcription_time.elapsed();
                             debug!("Transcription completed in {:?}", transcription_took);

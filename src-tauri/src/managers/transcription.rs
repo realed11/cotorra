@@ -20,6 +20,7 @@ use crate::settings::{
     get_settings, AppSettings, ChineseScript, ModelUnloadTimeout, TranscribeAcceleratorSetting,
 };
 use anyhow::Result;
+pub use chunked::LiveDecodeStats;
 use chunked::{ChunkSetup, ChunkedDecode};
 use live::LiveSession;
 use log::{debug, error, info, warn};
@@ -104,7 +105,9 @@ pub struct StreamPhaseEvent {
 /// request travel the same channel so FIFO ordering guarantees every fed frame
 /// is processed before finalize runs.
 enum StreamCmd {
-    Feed(Vec<f32>),
+    /// A frame of audio and when it arrived: the worker may read it late,
+    /// while it decodes, and still has to tell a pause from its own delay.
+    Feed(Vec<f32>, Instant),
     /// Flush the live decode and reply with what it decoded, or `None` if
     /// there is no usable live result (caller should fall back to batch
     /// transcription). `Err(Cancelled)` if the finalize itself was cancelled.
@@ -212,7 +215,9 @@ impl StreamRouter {
             return;
         }
         if let Some(route) = self.route.lock().unwrap().as_ref() {
-            let _ = route.tx.send(StreamCmd::Feed(frame.to_vec()));
+            let _ = route
+                .tx
+                .send(StreamCmd::Feed(frame.to_vec(), Instant::now()));
         }
     }
 
@@ -944,17 +949,44 @@ impl TranscriptionManager {
         };
         self.touch_activity();
 
-        // When the pause the session was told of began.
+        // When the last audio arrived (the worker's start, before any), and
+        // when the pause the session was told of began. A pause is timed
+        // between the audio's arrivals, not from when this thread was free
+        // to wait: it may have been decoding since, and where a recording
+        // is cut must not depend on how long a decode took.
+        let mut last_audio = Instant::now();
         let mut idle_since: Option<Instant> = None;
+        // Whether the session was told that the audio stopped, since the
+        // last of it came.
+        let mut stopped = false;
         loop {
-            let cmd = if let Some(wait) = session.idle_timeout().filter(|_| idle_since.is_none()) {
-                let since = Instant::now();
-                match rx.recv_timeout(wait) {
+            // What the silence sets off next: first what is pending is read,
+            // then, if it lasts, it is a pause.
+            let next = if idle_since.is_some() {
+                None
+            } else {
+                session
+                    .read_timeout()
+                    .filter(|_| !stopped)
+                    .map(|wait| (wait, false))
+                    .or_else(|| session.idle_timeout().map(|wait| (wait, true)))
+            };
+            let cmd = if let Some((wait, pause)) = next {
+                let since = last_audio;
+                match rx.recv_timeout((since + wait).saturating_duration_since(Instant::now())) {
                     Ok(cmd) => cmd,
                     Err(mpsc::RecvTimeoutError::Timeout) => {
-                        idle_since = Some(since);
+                        if pause {
+                            idle_since = Some(since);
+                        } else {
+                            stopped = true;
+                        }
                         if !cancelled.load(Ordering::Acquire) {
-                            session.idle();
+                            if pause {
+                                session.idle();
+                            } else {
+                                session.audio_stopped();
+                            }
                         }
                         continue;
                     }
@@ -967,17 +999,29 @@ impl TranscriptionManager {
                 }
             };
             match cmd {
-                StreamCmd::Feed(pcm) => {
+                StreamCmd::Feed(pcm, arrived) => {
                     // Audio queued ahead of a cancel is dropped, not decoded.
                     if cancelled.load(Ordering::Acquire) {
                         continue;
                     }
+                    // A pause that went by while this thread was decoding:
+                    // the audio after it was already waiting.
+                    if idle_since.is_none()
+                        && session
+                            .idle_timeout()
+                            .is_some_and(|wait| arrived.duration_since(last_audio) >= wait)
+                    {
+                        idle_since = Some(last_audio);
+                        session.idle();
+                    }
                     if idle_since
                         .take()
-                        .is_some_and(|since| since.elapsed() >= LONG_PAUSE)
+                        .is_some_and(|since| arrived.duration_since(since) >= LONG_PAUSE)
                     {
                         session.long_pause();
                     }
+                    last_audio = arrived;
+                    stopped = false;
                     self.touch_activity();
                     session.feed(pcm);
                 }
@@ -1104,6 +1148,7 @@ impl TranscriptionManager {
             return Ok(Transcription {
                 text: String::new(),
                 language: None,
+                decode: None,
             });
         }
 
@@ -1115,6 +1160,7 @@ impl TranscriptionManager {
         let language = outcome
             .setup
             .spoken_language(outcome.model_detected_language.as_deref());
+        let decode = outcome.decode;
         let final_result = finish_text(outcome, &settings);
 
         let translation_note = if settings.translate_to_english {
@@ -1142,6 +1188,7 @@ impl TranscriptionManager {
         Ok(Transcription {
             text: final_result,
             language: Some(language),
+            decode,
         })
     }
 
@@ -1288,6 +1335,7 @@ impl TranscriptionManager {
             setup,
             text,
             model_detected_language,
+            decode: None,
         })
     }
 
@@ -1333,6 +1381,9 @@ pub struct Transcription {
     /// The language it ran in and how that was chosen; `None` when there was
     /// no audio to run.
     pub language: Option<LanguageDecision>,
+    /// How much of a recording was decoded while it was made; `None` when
+    /// it was decoded in one run once it stopped.
+    pub decode: Option<LiveDecodeStats>,
 }
 
 /// What one transcription decoded (live or in batch), with how its runs were
@@ -1342,6 +1393,8 @@ struct RunOutcome {
     text: String,
     /// The language the model itself detected, if it reported one.
     model_detected_language: Option<String>,
+    /// How a recording's live chunks were decoded, when it had them.
+    decode: Option<LiveDecodeStats>,
 }
 
 /// One transcription's final text: its output language resolved, then
@@ -1351,6 +1404,7 @@ fn finish_text(outcome: RunOutcome, settings: &AppSettings) -> String {
         setup,
         text,
         model_detected_language,
+        decode: _,
     } = outcome;
     finish_text_with(&setup, text, model_detected_language, settings)
 }
@@ -1955,7 +2009,7 @@ fn cpp_translation_task(
 fn drain_until_finalize(rx: mpsc::Receiver<StreamCmd>) {
     while let Ok(cmd) = rx.recv() {
         match cmd {
-            StreamCmd::Feed(_) => {}
+            StreamCmd::Feed(..) => {}
             StreamCmd::Finalize { reply, .. } => {
                 let _ = reply.send(Ok(None));
                 break;
