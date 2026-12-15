@@ -44,6 +44,8 @@ pub struct PromptInput<'a> {
     pub text: &'a str,
     /// ISO 639-1 code of the dictation's language, when known.
     pub language: Option<&'a str>,
+    /// Allowed languages for local rules only. Never sent to the model.
+    pub spoken_languages: &'a [String],
     /// Name of the app being dictated into.
     pub app: Option<&'a str>,
     pub category: Option<AppCategory>,
@@ -239,6 +241,7 @@ pub fn chat_prefix() -> Vec<ChatMessage> {
             vocabulary: &vocabulary,
             before: example.before,
             names: &[],
+            spoken_languages: &[],
         };
         messages.push(ChatMessage {
             role: "user",
@@ -323,6 +326,7 @@ mod tests {
             vocabulary: &vocabulary,
             before: Some("Creo que"),
             names: &[],
+            spoken_languages: &[],
         });
         assert_eq!(
             turn,
@@ -475,6 +479,7 @@ mod tests {
             vocabulary: &vocabulary,
             before: Some("Vale.\nCreo que"),
             names: &[],
+            spoken_languages: &[],
         });
         assert_eq!(
             prompt,

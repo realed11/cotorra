@@ -12,7 +12,8 @@
 //!    commands are carried out on the transcript ([`voice_commands`]). A
 //!    "press enter" and a "paste clipboard" come off its end, and line and
 //!    bullet commands become line breaks, so the model never sees a
-//!    command. Shown one, it tends to obey it or to drop it as noise.
+//!    command. An unambiguous learned spelling can already be restored
+//!    here to avoid asking the model for it.
 //! 2. [`cleaned`], on each reply of the cleanup model that was kept: the
 //!    conventions the model does not hold to on its own, the same however
 //!    the dictation was cut ([`numbers`], [`fillers`], [`lists`], list
@@ -189,6 +190,11 @@ pub fn dictated(transcript: &str, press_enter: bool, rules: &Rules) -> Dictated 
     let rest = without_enter.unwrap_or(transcript);
     let without_paste = voice_commands::split_paste_clipboard(rest);
     let text = voice_commands::apply_line_breaks(without_paste.unwrap_or(rest), &rules.casing);
+    // If the user already taught us the exact spelling, it need not be
+    // the only reason to call the cleanup model. Never let joining a name
+    // push a correction below the model's word limit. Apply the rule again
+    // in rewrite, after the model and the app's tone have had their say.
+    let text = learned::before_cleanup(text, rules);
     Dictated {
         // An item a bullet command opened keeps its stop until [`rewrite`]:
         // without one, the cleanup would ask the model to finish it.
@@ -300,6 +306,40 @@ mod tests {
             at_field_start: before.is_none(),
             ..DictationContext::default()
         }
+    }
+
+    #[test]
+    fn only_a_learned_spelling_can_settle_the_name_before_cleanup() {
+        let mut settings = AppSettings {
+            custom_words: vec!["macOS".into(), "PostHog".into()],
+            ..Default::default()
+        };
+        let say = |s: &AppSettings, text: &str| {
+            let rules = Rules::new(s, None, Some("en"));
+            dictated(text, true, &rules).text
+        };
+        let text = "Check Mac OS and post hog this morning.";
+        assert_eq!(say(&settings, text), text);
+        settings.learned_words = settings.custom_words.clone();
+        assert_eq!(
+            say(&settings, text),
+            "Check macOS and PostHog this morning."
+        );
+        for unchanged in [
+            "Open open post hog.",
+            "Open open post hog.\nSend it to me.",
+            "I checked post hoc this morning.",
+        ] {
+            assert_eq!(say(&settings, unchanged), unchanged);
+        }
+        settings.text_shortcuts.push(TextShortcut {
+            trigger: "post hog".into(),
+            replacement: "analytics".into(),
+        });
+        assert_eq!(
+            say(&settings, text),
+            "Check macOS and post hog this morning."
+        );
     }
 
     #[test]

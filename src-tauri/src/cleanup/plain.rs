@@ -332,13 +332,14 @@ pub(super) fn phrase_at(words: &[Word], i: usize, phrases: &[&str]) -> Option<us
     phrases
         .iter()
         .filter_map(|phrase| {
-            let parts: Vec<&str> = phrase.split(' ').collect();
-            let matches = words.len() >= i + parts.len()
-                && parts
-                    .iter()
-                    .zip(&words[i..])
-                    .all(|(part, word)| word.folded == *part);
-            matches.then_some(parts.len())
+            let mut count = 0;
+            for part in phrase.split(' ') {
+                if words.get(i + count)?.folded != part {
+                    return None;
+                }
+                count += 1;
+            }
+            Some(count)
         })
         .max()
 }
@@ -607,14 +608,39 @@ fn capitalised(text: String) -> String {
 /// calls for one: the text with the rules every reply gets. Otherwise, what
 /// calls for the model.
 pub fn judged(input: &PromptInput<'_>) -> Result<String, Sign> {
-    let known = input.language.is_some_and(|language| {
-        ["es", "en"]
-            .iter()
-            .any(|known| language == *known || language.starts_with(&format!("{known}-")))
-    });
-    if !known {
+    let supported = |code: &str| matches!(code.split('-').next(), Some("en" | "es"));
+    if let Some(code) = input.language {
+        return if supported(code) {
+            judged_in_language(input)
+        } else {
+            Err(Sign::Language)
+        };
+    }
+
+    // A short identifier often gives the detector too little evidence.
+    // Never pick a language: both sets of rules must independently find
+    // nothing to fix and return the input byte for byte.
+    if input.spoken_languages.is_empty()
+        || !input.spoken_languages.iter().all(|code| supported(code))
+        || input.text.split_whitespace().count() > 10
+        || input.text.contains('\n')
+        || input.text.bytes().filter(u8::is_ascii_digit).count() < 4
+    {
         return Err(Sign::Language);
     }
+    for language in ["es", "en"] {
+        let checked = judged_in_language(&PromptInput {
+            language: Some(language),
+            ..input.clone()
+        });
+        if checked.as_deref() != Ok(input.text) {
+            return Err(Sign::Language);
+        }
+    }
+    Ok(input.text.to_owned())
+}
+
+fn judged_in_language(input: &PromptInput<'_>) -> Result<String, Sign> {
     // Carrying on a sentence already in the field, the first word's case
     // depends on what the word is, which the model judges.
     let continues = input
@@ -653,14 +679,13 @@ pub fn term_spelt_otherwise<'a>(input: &PromptInput<'a>) -> Option<&'a String> {
     spelt_otherwise(&super::takeback::without_restated(input.text), input)
 }
 
-/// [`judged`], for a caller that only wants the text.
-pub fn without_model(input: &PromptInput<'_>) -> Option<String> {
-    judged(input).ok()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn without_model(input: &PromptInput<'_>) -> Option<String> {
+        judged(input).ok()
+    }
 
     fn plain(text: &str) -> Option<String> {
         without_model(&PromptInput {
@@ -676,6 +701,74 @@ mod tests {
             language: Some("en"),
             ..PromptInput::default()
         })
+    }
+
+    #[test]
+    fn only_unchanged_short_numbers_can_pass_without_a_language() {
+        let languages = ["es-ES".into(), "en".into()];
+        let input = PromptInput {
+            text: "Mi NIF es 12.345.678 Z.",
+            spoken_languages: &languages,
+            ..Default::default()
+        };
+        for text in [
+            input.text,
+            "Mi NIF es 12345678 Z.",
+            "Your order number is 4371.",
+        ] {
+            assert_eq!(
+                judged(&PromptInput {
+                    text,
+                    ..input.clone()
+                })
+                .as_deref(),
+                Ok(text)
+            );
+        }
+        let mixed = ["es".into(), "pt".into()];
+        let names = ["PostHog".into()];
+        for uncertain in [
+            PromptInput {
+                spoken_languages: &[],
+                ..input.clone()
+            },
+            PromptInput {
+                spoken_languages: &mixed,
+                ..input.clone()
+            },
+            PromptInput {
+                language: Some("pt"),
+                ..input.clone()
+            },
+            PromptInput {
+                before: Some("Creo que"),
+                ..input.clone()
+            },
+            PromptInput {
+                text: "El número de post hog es 1234.",
+                names: &names,
+                ..input.clone()
+            },
+        ] {
+            assert_eq!(judged(&uncertain), Err(Sign::Language));
+        }
+        for text in [
+            "Quiero pedir una cosa.",
+            "La cifra es 123.",
+            "Mi NIF es 12345678 Z",
+            "El código es 1234, perdón, 4321.",
+            "Um, the code is 1234.",
+            "Ayer hablamos con el equipo y nos dijeron que llevaban 1245 pedidos.",
+        ] {
+            assert_eq!(
+                judged(&PromptInput {
+                    text,
+                    ..input.clone()
+                }),
+                Err(Sign::Language),
+                "{text}"
+            );
+        }
     }
 
     #[test]

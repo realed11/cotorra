@@ -47,6 +47,7 @@ use tokio::sync::watch;
 struct OwnedInput {
     text: String,
     language: Option<String>,
+    spoken_languages: Vec<String>,
     app: Option<String>,
     category: Option<AppCategory>,
     tone: Option<CleanupTone>,
@@ -60,6 +61,7 @@ impl OwnedInput {
         Self {
             text: input.text.to_string(),
             language: input.language.map(str::to_string),
+            spoken_languages: input.spoken_languages.to_vec(),
             app: input.app.map(str::to_string),
             category: input.category,
             tone: input.tone,
@@ -73,6 +75,7 @@ impl OwnedInput {
         PromptInput {
             text: &self.text,
             language: self.language.as_deref(),
+            spoken_languages: &self.spoken_languages,
             app: self.app.as_deref(),
             category: self.category,
             tone: self.tone,
@@ -186,6 +189,7 @@ impl WorkAhead {
             language.as_deref(),
             context.as_ref(),
             &settings.custom_words,
+            &settings.spoken_languages,
         );
         let pieces = split::pieces(&spoken);
         let vocabularies = piece_vocabularies(&pieces, &input);
@@ -276,6 +280,10 @@ impl WorkAhead {
     pub(super) fn keep_only(&self, inputs: &[PromptInput<'_>]) {
         let wanted: Vec<String> = inputs.iter().map(key).collect();
         self.state().keep_only(&wanted);
+    }
+
+    pub(super) fn has_requests(&self) -> bool {
+        !self.state().requests.is_empty()
     }
 
     /// Whether this piece was sent ahead, with this very prompt.

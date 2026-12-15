@@ -586,5 +586,32 @@
     "expected": "La segunda revisión es el siguiente paso.",
     "must_contain": ["La segunda revisión es el siguiente paso."],
     "must_not_contain": ["SignedAs", "SignedUp"]
+  },
+  {
+    "id": "es-short-id-unknown-language",
+    "spoken_languages": ["es", "en"],
+    "text": "Mi NIF es 12.345.678 Z.",
+    "expected": "Mi NIF es 12.345.678 Z.",
+    "must_contain": ["Mi NIF es 12.345.678 Z."]
+  },
+  {
+    "id": "en-learned-acronym",
+    "lang": "en",
+    "vocabulary": ["macOS"],
+    "learned_words": ["macOS"],
+    "text": "I checked the latest version of Mac OS on my computer this morning.",
+    "expected": "I checked the latest version of macOS on my computer this morning.",
+    "must_contain": ["the latest version of macOS on my computer"],
+    "must_not_contain": ["Mac OS"]
+  },
+  {
+    "id": "es-learned-name-and-correction",
+    "lang": "es",
+    "vocabulary": ["PostHog"],
+    "learned_words": ["PostHog"],
+    "text": "Revisamos las métricas de post hog el martes, no, perdón, el miércoles.",
+    "expected": "Revisamos las métricas de PostHog el miércoles.",
+    "must_contain": ["PostHog", "miércoles"],
+    "must_not_contain": ["martes", "perdón"]
   }
 ]

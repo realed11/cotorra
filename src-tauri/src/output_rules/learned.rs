@@ -26,10 +26,11 @@ fn spellings<'a>(terms: &'a [String], reserved: &HashSet<String>) -> HashMap<Str
             }
             names.insert(term.to_lowercase(), term.as_str());
             let (left, right) = term.split_at(index);
-            // Do not swallow short words like "up" in "I signed up", or
-            // the pronoun in "I phone". Both parts must stand on their own.
+            // "I phone" and "signed up" are plain words. A short suffix
+            // is only distinctive as an acronym ("Mac OS", not "Mac os").
+            let acronym = right.len() == 2 && right.bytes().all(|c| c.is_ascii_uppercase());
             if left.chars().count() >= 3
-                && right.chars().count() >= 3
+                && (right.chars().count() >= 3 || acronym)
                 && !reserved.contains(&left.to_lowercase())
                 && !reserved.contains(&right.to_lowercase())
             {
@@ -77,7 +78,11 @@ pub fn restore<'a>(text: &'a str, rules: &super::Rules) -> Cow<'a, str> {
         if rest.ends_with(' ') && first == core {
             if let Some(next) = words.peek() {
                 let second = next.trim_end().trim_end_matches(CLOSE);
-                if let Some(name) = names.get(&format!("{first} {second}").to_lowercase()) {
+                let joined = format!("{first} {second}").to_lowercase();
+                if let Some(name) = names
+                    .get(&joined)
+                    .filter(|name| second.chars().count() >= 3 || name.ends_with(second))
+                {
                     out.push_str(prefix);
                     out.push_str(name);
                     out.push_str(&next[second.len()..]);
@@ -88,7 +93,28 @@ pub fn restore<'a>(text: &'a str, rules: &super::Rules) -> Cow<'a, str> {
         }
         out.push_str(token);
     }
-    Cow::Owned(out)
+    if out == text {
+        Cow::Borrowed(text)
+    } else {
+        Cow::Owned(out)
+    }
+}
+
+pub(super) fn before_cleanup(text: String, rules: &super::Rules) -> String {
+    use crate::cleanup::guard::skip_reason;
+    if rules.learned_words.is_empty() || skip_reason(&text).is_some() {
+        return text;
+    }
+    if let Cow::Owned(restored) = restore(&text, rules) {
+        // Voice commands may have made several lines, cleaned separately.
+        let crosses_limit = text.lines().zip(restored.lines()).any(|(before, after)| {
+            before != after && skip_reason(before).is_none() && skip_reason(after).is_some()
+        });
+        if !crosses_limit {
+            return restored;
+        }
+    }
+    text
 }
 
 #[cfg(test)]
@@ -108,7 +134,9 @@ mod tests {
             restore("¿«POST HOG»?\nMi Iphone y MACOS.  (posthog)", &rules),
             "¿«PostHog»?\nMi iPhone y macOS.  (PostHog)"
         );
+        assert_eq!(restore("Check Mac OS.", &rules), "Check macOS.");
         for text in [
+            "El Mac os va a gustar.",
             "I signed up. It is handy for us when I phone home.",
             "post. Hog, post\nhog, post, hog, post hóg, pos thog",
             "posthogger @posthog posthog.com /posthog a@posthog.com",

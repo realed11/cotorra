@@ -51,6 +51,8 @@ fn models_dir() -> Option<PathBuf> {
 struct Sample {
     id: String,
     lang: Option<String>,
+    #[serde(default)]
+    spoken_languages: Vec<String>,
     text: String,
     app: Option<String>,
     category: Option<String>,
@@ -208,6 +210,7 @@ async fn clean_sample(
     let input = PromptInput {
         text: &spoken,
         language: sample.lang.as_deref(),
+        spoken_languages: &sample.spoken_languages,
         app: sample.app.as_deref(),
         category,
         tone: None,
@@ -361,6 +364,7 @@ fn one(
     let input = PromptInput {
         text: &spoken,
         language: language.as_deref(),
+        spoken_languages: &settings.spoken_languages,
         ..PromptInput::default()
     };
     println!(

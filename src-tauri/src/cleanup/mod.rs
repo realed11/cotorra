@@ -425,14 +425,11 @@ pub(crate) async fn clean_pieces(
     pieces: Vec<Piece<'_>>,
     ahead: Option<&ahead::WorkAhead>,
 ) -> CleanupOutcome {
-    let asked: Vec<&str> = pieces
+    let asked = pieces
         .iter()
-        .filter_map(|piece| match piece {
-            Piece::Text(text) if guard::skip_reason(text).is_none() => Some(*text),
-            _ => None,
-        })
-        .collect();
-    if asked.is_empty() {
+        .filter(|piece| matches!(piece, Piece::Text(text) if guard::skip_reason(text).is_none()))
+        .count();
+    if asked == 0 {
         // Nothing for the model; say why, as one request would.
         let reason = guard::skip_reason(input.text).unwrap_or(guard::SkipReason::TooShort);
         return CleanupOutcome::Skipped(Skip::Transcript(reason));
@@ -441,9 +438,11 @@ pub(crate) async fn clean_pieces(
     let vocabularies = piece_vocabularies(&pieces, input);
     let piece_inputs = piece_inputs(input, &pieces, &vocabularies);
     // A dictation with nothing for the model never waits for it to load.
-    let for_the_model = piece_inputs.iter().any(|piece| {
-        guard::skip_reason(piece.text).is_none() && plain::without_model(piece).is_none()
-    });
+    let judgments: Vec<_> = piece_inputs.iter().map(plain::judged).collect();
+    let for_the_model = piece_inputs
+        .iter()
+        .zip(&judgments)
+        .any(|(piece, result)| result.is_err() && guard::skip_reason(piece.text).is_none());
     if for_the_model {
         let waited = Instant::now();
         match tokio::time::timeout(LOAD_WAIT, server.ensure_ready(launch.clone())).await {
@@ -459,36 +458,39 @@ pub(crate) async fn clean_pieces(
 
     let deadline = deadline_for(input.text);
     if pieces.len() > 1 {
-        debug!("Cleanup in {} pieces, deadline {deadline:?}", asked.len());
+        debug!("Cleanup in {} pieces, deadline {deadline:?}", asked);
     }
     if let Some(ahead) = ahead {
         ahead.keep_only(&piece_inputs);
     }
     let ahead_hits = std::sync::atomic::AtomicUsize::new(0);
-    let requests = piece_inputs.into_iter().map(|piece_input| {
-        let launch = launch.clone();
-        let ahead_hits = &ahead_hits;
-        async move {
-            match plain::judged(&piece_input) {
-                Ok(text) => return CleanupOutcome::Cleaned(text),
-                Err(plain::Sign::TermSpeltOtherwise) => log_term_source(input, &piece_input),
-                Err(_) => {}
-            }
-            if let Some(ahead) = ahead {
-                if let Some(outcome) = ahead.take(&piece_input, deadline).await {
-                    ahead_hits.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                    return outcome;
+    let requests = piece_inputs
+        .into_iter()
+        .zip(judgments)
+        .map(|(piece_input, judgment)| {
+            let launch = launch.clone();
+            let ahead_hits = &ahead_hits;
+            async move {
+                match judgment {
+                    Ok(text) => return CleanupOutcome::Cleaned(text),
+                    Err(plain::Sign::TermSpeltOtherwise) => log_term_source(input, &piece_input),
+                    Err(_) => {}
                 }
+                if let Some(ahead) = ahead {
+                    if let Some(outcome) = ahead.take(&piece_input, deadline).await {
+                        ahead_hits.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                        return outcome;
+                    }
+                }
+                clean(server, launch, format, &piece_input, deadline).await
             }
-            clean(server, launch, format, &piece_input, deadline).await
-        }
-    });
+        });
     let outcomes = join_all(requests).await;
     if ahead.is_some() {
         debug!(
             "Cleanup: {} of {} pieces were cleaned while the speaker talked",
             ahead_hits.into_inner(),
-            asked.len()
+            asked
         );
     }
     assemble(&pieces, outcomes)
@@ -500,7 +502,9 @@ pub(crate) async fn clean_pieces(
 /// server's slots. Without `ahead`, every line is cut as [`split::balanced`]
 /// cuts it.
 fn release_pieces<'a>(input: &PromptInput<'a>, ahead: Option<&ahead::WorkAhead>) -> Vec<Piece<'a>> {
-    match ahead {
+    // With no earlier request there is no split to preserve. In particular
+    // don't match the whole dictionary twice for a short dictation.
+    match ahead.filter(|ahead| ahead.has_requests()) {
         Some(ahead) => around_cleaned(
             input,
             |piece| ahead.cleaned_head(piece),
@@ -696,12 +700,14 @@ pub fn prompt_input<'a>(
     language: Option<&'a str>,
     context: Option<&'a DictationContext>,
     vocabulary: &'a [String],
+    spoken_languages: &'a [String],
 ) -> PromptInput<'a> {
     let category = context
         .map(|context| apps::category_for(&context.bundle_id, context.window_title.as_deref()));
     PromptInput {
         text: transcript,
         language,
+        spoken_languages,
         app: context.map(|context| context.app_name.as_str()),
         category,
         // The tone is written in code on the text to paste
@@ -1046,6 +1052,7 @@ impl CleanupManager {
             language.as_deref(),
             context,
             &settings.custom_words,
+            &settings.spoken_languages,
         );
 
         let started = Instant::now();
@@ -1199,7 +1206,7 @@ mod tests {
     fn the_context_gives_the_app_its_category_and_its_tone() {
         let vocabulary = vec!["Rumbo".to_string()];
         let context = slack();
-        let input = prompt_input("hola a todos", Some("es"), Some(&context), &vocabulary);
+        let input = prompt_input("hola a todos", Some("es"), Some(&context), &vocabulary, &[]);
         assert_eq!(input.app, Some("Slack"));
         assert_eq!(input.category, Some(AppCategory::Work));
         assert_eq!(input.tone, None, "the tone is not the model's to write");
@@ -1250,15 +1257,15 @@ mod tests {
     #[test]
     fn the_context_names_reach_the_prompt_input() {
         let context = slack();
-        let input = prompt_input("hola a todos", None, Some(&context), &[]);
+        let input = prompt_input("hola a todos", None, Some(&context), &[], &[]);
         assert_eq!(input.names, ["Ainhoa".to_string()]);
-        assert!(prompt_input("hola", None, None, &[]).names.is_empty());
+        assert!(prompt_input("hola", None, None, &[], &[]).names.is_empty());
     }
 
     #[test]
     fn without_context_only_the_vocabulary_is_passed() {
         let vocabulary = vec!["Rumbo".to_string()];
-        let input = prompt_input("hola a todos", None, None, &vocabulary);
+        let input = prompt_input("hola a todos", None, None, &vocabulary, &[]);
         assert_eq!(input.app, None);
         assert_eq!(input.category, None);
         assert_eq!(input.tone, None);
@@ -1270,7 +1277,7 @@ mod tests {
     fn text_before_a_finished_sentence_is_not_passed() {
         let mut context = slack();
         context.text_before_cursor = Some("Nos vemos mañana.".to_string());
-        let input = prompt_input("hola a todos", None, Some(&context), &[]);
+        let input = prompt_input("hola a todos", None, Some(&context), &[], &[]);
         assert_eq!(input.before, None);
     }
 
@@ -1490,6 +1497,50 @@ mod tests {
         assert!(!needs_model(
             &"palabra ".repeat(MAX_DICTATION_CHARS / 8 + 1)
         ));
+    }
+
+    #[test]
+    fn short_ids_and_exact_learned_names_need_no_running_model() {
+        let server = LlamaServer::new().expect("a server handle");
+        let settings = AppSettings {
+            custom_words: vec!["macOS".into()],
+            learned_words: vec!["macOS".into()],
+            spoken_languages: vec!["es".into(), "en".into()],
+            ..Default::default()
+        };
+        for (text, language, expected) in [
+            ("Mi NIF es 12.345.678 Z.", None, "Mi NIF es 12.345.678 Z."),
+            (
+                "I updated Mac OS this morning.",
+                Some("en"),
+                "I updated macOS this morning.",
+            ),
+        ] {
+            let rules = crate::output_rules::Rules::new(&settings, None, language);
+            let spoken = crate::output_rules::dictated(text, false, &rules);
+            let input = prompt_input(
+                &spoken.text,
+                language,
+                None,
+                &settings.custom_words,
+                &settings.spoken_languages,
+            );
+            let launch = Launch {
+                binary: PathBuf::from("/nonexistent/llama-server"),
+                model: PathBuf::from("/nonexistent/model.gguf"),
+            };
+            assert_eq!(
+                tauri::async_runtime::block_on(clean_text(
+                    &server,
+                    launch,
+                    PromptFormat::Chat,
+                    &input,
+                    None,
+                )),
+                CleanupOutcome::Cleaned(expected.into())
+            );
+        }
+        assert!(!server.is_running());
     }
 
     #[test]
@@ -1941,6 +1992,7 @@ mod tests {
                     vocabulary: &vocabulary,
                     before: sample["before"].as_str(),
                     names: &[],
+                    spoken_languages: &[],
                 };
 
                 let started = Instant::now();
