@@ -1764,12 +1764,12 @@ mod tests {
             (
                 "es",
                 "Hola Marta. Nueva línea. Te escribo para confirmar la reunión de mañana a las diez.",
-                "Hola Marta.\nTe escribo para confirmar la reunión de mañana a las diez.",
+                "Hola Marta.\nTe escribo para confirmar la reunión de mañana a las 10.",
             ),
             (
                 "es",
                 "Hola Marta, nueva línea, te escribo para confirmar la reunión de mañana a las diez.",
-                "Hola Marta\nTe escribo para confirmar la reunión de mañana a las diez.",
+                "Hola Marta\nTe escribo para confirmar la reunión de mañana a las 10.",
             ),
             (
                 "es",
@@ -1789,7 +1789,7 @@ mod tests {
             (
                 "es",
                 "Te veo mañana a las diez en la oficina. Pulsa enter.",
-                "Te veo mañana a las diez en la oficina.",
+                "Te veo mañana a las 10 en la oficina.",
             ),
         ];
 
@@ -1827,8 +1827,10 @@ mod tests {
             // As the dictation does: the commands are carried out before
             // the model is asked.
             let rules = Rules::new(&settings, None, Some(language));
-            let spoken = output_rules::dictated(transcript, true, &rules).text;
-            let spoken = spoken.as_str();
+            let dictated = output_rules::dictated(transcript, true, &rules);
+            assert_eq!(dictated.press_enter, transcript.ends_with("Pulsa enter."));
+            let prepared = prepare(&dictated.text, &settings, &[], Some(language));
+            let spoken = prepared.as_ref();
             let input = PromptInput {
                 text: spoken,
                 language: Some(language),
@@ -1846,7 +1848,7 @@ mod tests {
                 CleanupOutcome::Cleaned(cleaned) => cleaned.as_str(),
                 _ => spoken,
             };
-            let pasted = output_rules::rewrite(cleaned, spoken, &rules);
+            let pasted = output_rules::rewrite(cleaned, &dictated.text, &rules);
             println!(
                 "{}\n  said    {transcript:?}\n  cleaned {cleaned:?} ({})\n  pasted  {pasted:?}",
                 if pasted == *expected { "ok  " } else { "FAIL" },

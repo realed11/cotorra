@@ -268,8 +268,55 @@ fn quantity(text: &str, words: &[Word], at: usize, again: usize) -> Option<usize
         .then_some(old)
 }
 
-/// Indices of the words at which to start removing and resume copying.
-fn replacement(text: &str, words: &[Word], at: usize) -> Option<(usize, usize)> {
+/// A recipient said twice, with the same preposition and an explicit
+/// correction. Only a single, capitalised name at the end of the phrase.
+/// A second person with "también", a surname or a new clause stays intact.
+fn recipient(text: &str, words: &[Word], at: usize, again: usize) -> Option<String> {
+    let prep = words.get(at.checked_sub(2)?)?;
+    let old = &words[at - 1];
+    let new = words.get(again + 1)?;
+    let name = |w: &Word| {
+        let mut chars = text[w.start..w.end].chars();
+        chars.next().is_some_and(char::is_uppercase)
+            && chars.as_str().chars().count() >= 2
+            && chars.all(char::is_lowercase)
+    };
+    if !matches!(prep.folded.as_str(), "a" | "para" | "to")
+        || words[again].folded != prep.folded
+        || &text[prep.end..old.start] != " "
+        || &text[words[again].end..new.start] != " "
+        || !name(old)
+        || !name(new)
+        || old.folded == new.folded
+    {
+        return None;
+    }
+
+    let tail = &text[new.end..];
+    // Drop the comma before a coordinated action. An infinitive suffix
+    // alone could also be another name ("Óscar") or adverb ("ayer").
+    // "enviar a Laura, perdón, a Marta, y poner …" → "enviar a Marta y poner …".
+    let rest = if matches!(tail.trim_end(), "" | "." | "!" | "?") {
+        tail
+    } else {
+        let action = tail.strip_prefix(", y ")?.split_whitespace().next()?;
+        if !matches!(
+            action,
+            "pon" | "poner" | "copiar" | "enviar" | "mandar" | "avisar" | "añadir" | "adjuntar"
+        ) {
+            return None;
+        }
+        &tail[1..]
+    };
+    Some(format!(
+        "{}{}{rest}",
+        &text[..old.start],
+        &text[new.start..new.end]
+    ))
+}
+
+/// Try the correction that starts at `at`.
+fn without_at(text: &str, words: &[Word], at: usize) -> Option<String> {
     let gap = |i: usize| &text[words[i - 1].end..words[i].start];
     let no = words[at].folded == "no";
     let marker = at + usize::from(no);
@@ -293,7 +340,7 @@ fn replacement(text: &str, words: &[Word], at: usize) -> Option<(usize, usize)> 
     let after_comma = is_comma(gap(again));
     if len > 0 && (comma || stop) && after_comma {
         if let Some(size) = restated(text, words, at, again) {
-            return Some((at - size, again));
+            return Some(splice(text, words, at, at - size, again));
         }
     }
     // A lower-case next chunk may have lost the stop just before "digo,".
@@ -330,10 +377,21 @@ fn replacement(text: &str, words: &[Word], at: usize) -> Option<(usize, usize)> 
     }
     let again = again + usize::from(extra);
     if let Some((first, new)) = value_pair(text, words, at, again) {
-        return fits_sentence(text, words, first, new).then_some((at - 1, new));
+        return fits_sentence(text, words, first, new)
+            .then(|| splice(text, words, at, at - 1, new));
     }
     if len > 0 && (comma || stop) && after_comma {
-        return quantity(text, words, at, again).map(|from| (from, again));
+        if comma
+            && matches!(
+                words[marker].folded.as_str(),
+                "perdon" | "digo" | "rectifico" | "queria" | "quiero" | "i" | "sorry"
+            )
+        {
+            if let Some(changed) = recipient(text, words, at, again) {
+                return Some(changed);
+            }
+        }
+        return quantity(text, words, at, again).map(|from| splice(text, words, at, from, again));
     }
     None
 }
@@ -341,31 +399,30 @@ fn replacement(text: &str, words: &[Word], at: usize) -> Option<(usize, usize)> 
 /// `text` without its first clause said again, when it has one.
 fn without_one(text: &str) -> Option<String> {
     let words = words(text);
-    for at in 1..words.len() {
-        let Some((from, again)) = replacement(text, &words, at) else {
-            continue;
-        };
-        let from = words[from].start;
-        let kept = &text[words[again].start..];
-        let mut shorter = String::with_capacity(text.len());
-        shorter.push_str(&text[..from]);
-        // The clause said again takes the place, and the capital, of the
-        // first.
-        let mut letters = kept.chars();
-        match letters.next() {
-            Some(first) if text[from..].starts_with(char::is_uppercase) => {
-                shorter.extend(first.to_uppercase());
-                shorter.push_str(letters.as_str());
-            }
-            _ => shorter.push_str(kept),
+    (1..words.len()).find_map(|at| without_at(text, &words, at))
+}
+
+/// Replace the retracted span with the correction, preserving its opening case.
+fn splice(text: &str, words: &[Word], at: usize, from: usize, again: usize) -> String {
+    let from = words[from].start;
+    let kept = &text[words[again].start..];
+    let mut shorter = String::with_capacity(text.len());
+    shorter.push_str(&text[..from]);
+    // The clause said again takes the place, and the capital, of the
+    // first.
+    let mut letters = kept.chars();
+    match letters.next() {
+        Some(first) if text[from..].starts_with(char::is_uppercase) => {
+            shorter.extend(first.to_uppercase());
+            shorter.push_str(letters.as_str());
         }
-        if text[words[at - 1].end..words[at].start].contains('?') && shorter.ends_with('.') {
-            shorter.pop();
-            shorter.push('?');
-        }
-        return Some(shorter);
+        _ => shorter.push_str(kept),
     }
-    None
+    if text[words[at - 1].end..words[at].start].contains('?') && shorter.ends_with('.') {
+        shorter.pop();
+        shorter.push('?');
+    }
+    shorter
 }
 
 /// How many of the words that end at `taken_back` are said again from
@@ -456,6 +513,49 @@ mod tests {
             ),
         ] {
             assert_eq!(without_restated(said), meant, "{said}");
+        }
+    }
+
+    #[test]
+    fn a_recipient_replaces_a_recipient_only_in_the_same_position() {
+        for (said, written) in [
+            (
+                "Envía los documentos a Laura, perdón, a Marta.",
+                "Envía los documentos a Marta.",
+            ),
+            (
+                "Envía la factura a Laura, perdón, a Marta, y pon al equipo en copia.",
+                "Envía la factura a Marta y pon al equipo en copia.",
+            ),
+            (
+                "Era para José, no, quería decir, para Inés.",
+                "Era para Inés.",
+            ),
+            (
+                "Send the report to Paula, I mean, to Maria.",
+                "Send the report to Maria.",
+            ),
+        ] {
+            assert_eq!(without_restated(said), written, "{said}");
+        }
+        for said in [
+            "Envía el mensaje a Laura, no a Marta.",
+            "Envía la propuesta a Laura, perdón, a Marta también.",
+            "Escribí a Ana. Perdón, a María le escribí ayer.",
+            "Envía la factura a Laura, perdón, a Marta no le toca.",
+            "Entrega a Laura, perdón, de parte de Clara.",
+            "Es para mañana, digo, para hoy.",
+            "Escribe a Jose@example.com, perdón, a Marta.",
+            "Envía la carta a Ana, perdón, a María José.",
+            "Envía la carta a Ana, perdón, a María-José.",
+            "Mándalo a Ana, perdón, a Ana.",
+            "Díselo a Laura, perdón, a @Marta.",
+            "Send it to Jack, actually, to Mike too.",
+            "Fue para Laura, perdón, para Marta, y para Clara.",
+            "Fue para Laura, perdón, para Marta, y Óscar también.",
+            "Fue para Laura, perdón, para Marta, y ayer te lo dije.",
+        ] {
+            assert!(matches!(without_restated(said), Cow::Borrowed(_)), "{said}");
         }
     }
 

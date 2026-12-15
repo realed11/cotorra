@@ -807,6 +807,44 @@
     "must_contain": ["Las APIs están caídas."]
   },
   {
+    "id": "es-correct-recipient",
+    "lang": "es",
+    "text": "He revisado los detalles del pedido y tenemos que enviar la factura a Laura, perdón, a Marta, y poner al departamento de ventas en copia.",
+    "expected": "He revisado los detalles del pedido y tenemos que enviar la factura a Marta y poner al departamento de ventas en copia.",
+    "must_contain": ["enviar la factura a Marta y poner al departamento de ventas en copia."],
+    "must_not_contain": ["Laura", "perdón"]
+  },
+  {
+    "id": "en-correct-recipient",
+    "lang": "en",
+    "text": "Send the report to Paula, I mean, to Maria.",
+    "expected": "Send the report to Maria.",
+    "must_contain": ["Send the report to Maria."],
+    "must_not_contain": ["Paula", "I mean"]
+  },
+  {
+    "id": "es-recipients-in-contrast",
+    "lang": "es",
+    "text": "Envíale los datos a Laura, no a Marta.",
+    "expected": "Envíale los datos a Laura, no a Marta.",
+    "must_contain": ["a Laura, no a Marta."]
+  },
+  {
+    "id": "es-new-line-and-clock",
+    "lang": "es",
+    "text": "Hola Marta. Nueva línea. Te escribo para confirmar la reunión de mañana a las diez.",
+    "expected": "Hola Marta.\nTe escribo para confirmar la reunión de mañana a las 10.",
+    "must_contain": ["Hola Marta.\nTe escribo para confirmar la reunión de mañana a las 10."],
+    "lines": 2
+  },
+  {
+    "id": "es-disabled-enter-and-clock",
+    "lang": "es",
+    "text": "Te veo mañana a las diez en la oficina. Pulsa enter.",
+    "expected": "Te veo mañana a las 10 en la oficina. Pulsa enter.",
+    "must_contain": ["Te veo mañana a las 10 en la oficina. Pulsa enter."]
+  },
+  {
     "id": "es-email-literal",
     "lang": "es",
     "names": ["José"],
