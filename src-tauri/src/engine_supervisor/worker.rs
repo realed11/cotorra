@@ -306,7 +306,9 @@ fn load(
         }
     };
 
-    inject_fault("load", backend != Backend::Cpu);
+    if inject_fault("load", backend != Backend::Cpu) {
+        return Err("injected load error".to_string());
+    }
     let model = Model::load_with(
         path,
         &ModelOptions {
@@ -344,10 +346,11 @@ fn load(
 }
 
 /// Debug-build fault injection for exercising crash/hang recovery:
-/// `HANDY_WORKER_FAULT=<abort|segv|hang|backend>@<init|list|load|run|feed|finalize>`
+/// `HANDY_WORKER_FAULT=<abort|segv|hang|backend|error>@<init|list|load|run|feed|finalize>`
 /// (`abort` is what `GGML_ASSERT` ends in, `segv` a real invalid memory write,
 /// `backend` a backend error such as a lost device, which returns true so the
-/// caller answers with it; only at `run`, `feed` and `finalize`)
+/// caller answers with it; only at `run`, `feed` and `finalize`; `error` the
+/// same with a plain error; only at `load`)
 /// (`init` is backend registration, before the hello). With `HANDY_WORKER_FAULT_ONCE=<marker
 /// path>` it fires only in the first worker to reach that stage (the marker
 /// file records that it fired). With `HANDY_WORKER_FAULT_GPU_ONLY=1` it fires
@@ -393,7 +396,7 @@ fn inject_fault(stage: &str, on_gpu: bool) -> bool {
         "hang" => loop {
             std::thread::sleep(std::time::Duration::from_secs(3600));
         },
-        "backend" => true,
+        "backend" | "error" => true,
         _ => false,
     }
 }

@@ -8,8 +8,8 @@
 //! Only [`EngineSupervisor::cancel`] and device probes bypass the queue: a
 //! probe runs its own short-lived, model-less worker on the caller's thread,
 //! so a hung GPU driver can't hold up dictation behind it. So does the trial
-//! of a GPU that failed ([`EngineSupervisor::try_gpu_again`]), which loads
-//! the model a second time for as long as it lasts.
+//! of a GPU that failed ([`EngineSupervisor::try_gpu_again`]): for as long as
+//! it lasts there is a second model worker, which takes the slot if it works.
 //!
 //! A worker that will only use the CPU is started CPU-only, so it never
 //! registers a GPU backend. One rule decides: the spec it loads asks for
@@ -130,7 +130,7 @@ fn ms_to_samples(ms: i64) -> usize {
 
 /// What to load. The supervisor keeps it so a dead worker can be replaced
 /// transparently.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct LoadSpec {
     pub path: PathBuf,
     pub backend: Backend,
@@ -206,7 +206,8 @@ struct GpuFailures {
     count: u32,
     /// When the last one was.
     last: Option<Instant>,
-    /// The model whose worker failed; `None` if it was only listing devices.
+    /// The model to try it with: the one whose worker failed, or the last
+    /// loaded on the CPU instead. `None` if it was only listing devices.
     spec: Option<LoadSpec>,
 }
 
@@ -231,6 +232,8 @@ type OnProgress = Box<dyn FnMut(StreamProgress) + Send>;
 enum Command {
     Load(LoadSpec, Reply<Result<LoadedInfo, EngineError>>),
     Unload(Reply<()>),
+    /// The worker a GPU trial left with the model loaded on the GPU.
+    Adopt(Worker, LoadSpec),
     Transcribe {
         pcm: Vec<f32>,
         run: RunOptions,
@@ -367,11 +370,11 @@ impl Shared {
     }
 
     /// Load the model that failed on the GPU in a worker of its own and
-    /// decode a moment of silence there.
-    fn gpu_trial(&self, spec: Option<&LoadSpec>) -> Result<(), Failure> {
+    /// decode a moment of silence there. Returns that worker, ready for use.
+    fn gpu_trial(&self, spec: Option<&LoadSpec>) -> Result<Worker, Failure> {
         let mut worker = self.hello(false, true)?;
         let Some(spec) = spec else {
-            return Ok(());
+            return Ok(worker);
         };
         let info = worker.load(spec)?;
         let silence = vec![0.0; GPU_TRIAL_SAMPLES];
@@ -380,7 +383,10 @@ impl Shared {
         };
         let deadline = Deadlines::for_model(info.on_gpu, &info.arch, false).run(silence.len());
         match worker.call(&run, Some(&silence), deadline)? {
-            Response::Transcript(_) => Ok(()),
+            Response::Transcript(_) => {
+                worker.warm = true;
+                Ok(worker)
+            }
             other => Err(unexpected(&other)),
         }
     }
@@ -488,11 +494,11 @@ impl EngineSupervisor {
         self.shared.gpu_unavailable() && lock(&self.shared.gpu_failures).retry_due(Instant::now())
     }
 
-    /// Try the GPU that failed, in a short-lived worker on this thread: it
-    /// runs beside the model worker, so a GPU that hangs again holds up no
-    /// dictation, but it needs the memory of a second model for a moment. If
-    /// it works, the next use of the model loads it there (see
-    /// [`Owner::ensure_worker`]); if not, the next trial is further away.
+    /// Try the GPU that failed, in a worker of its own on this thread: the
+    /// model worker stays in use meanwhile, so a GPU that hangs again or
+    /// refuses the model costs no dictation, only the memory of a second
+    /// model for a moment. If it works, that worker takes over; if not, the
+    /// next trial is further away.
     pub fn try_gpu_again(&self) {
         let (count, spec) = {
             let failures = lock(&self.shared.gpu_failures);
@@ -506,11 +512,12 @@ impl EngineSupervisor {
             return;
         }
         match result {
-            // An error the worker reports (the model's file is gone) is not
-            // the GPU crashing or hanging.
-            Ok(()) | Err(Failure::Remote(_)) => {
+            Ok(worker) => {
                 self.shared.gpu_unavailable.store(false, Ordering::Release);
                 info!("The transcription GPU works again");
+                if let Some(spec) = spec {
+                    let _ = self.commands.send(Command::Adopt(worker, spec));
+                }
             }
             Err(failure) => {
                 failures.count = failures.count.saturating_add(1);
@@ -790,6 +797,7 @@ impl Owner {
                     self.unloads_done += 1;
                     let _ = reply.send(());
                 }
+                Command::Adopt(worker, spec) => self.adopt(worker, &spec),
                 Command::Transcribe {
                     pcm,
                     run,
@@ -860,6 +868,7 @@ impl Owner {
             return spec.clone();
         }
         info!("Loading the transcription model on CPU: the GPU failed earlier");
+        lock(&self.shared.gpu_failures).spec = Some(spec.clone());
         spec.cpu()
     }
 
@@ -923,26 +932,26 @@ impl Owner {
         }
     }
 
-    /// Whether the model was loaded on the CPU because the GPU had failed,
-    /// and the GPU works again.
-    fn can_return_to_gpu(&self) -> bool {
-        self.worker.as_ref().is_some_and(|worker| worker.cpu_only)
-            && !self.shared.gpu_unavailable()
-            && self
-                .spec
-                .as_ref()
-                .is_some_and(|spec| !self.cpu_only_worker(spec))
+    /// Replace a worker that fell back to the CPU with the one a GPU trial
+    /// left running. Dropped instead if the model was unloaded or changed
+    /// meanwhile, or a stream is using the old one: the next load goes to the
+    /// GPU then.
+    fn adopt(&mut self, worker: Worker, spec: &LoadSpec) {
+        let on_cpu = self.worker.as_ref().is_some_and(|worker| worker.cpu_only);
+        if !on_cpu || self.stream.is_some() || self.spec.as_ref() != Some(spec) {
+            return;
+        }
+        let Some(info) = worker.info.clone() else {
+            return;
+        };
+        info!("The transcription model is back on '{}'", info.device);
+        self.worker = Some(worker);
+        self.publish_loaded(&info);
     }
 
     /// Make sure the slot holds a worker with the model loaded, starting a
-    /// fresh one if the last one died or was cancelled, or if it fell back to
-    /// the CPU and the GPU is back. That is at the latest when the next
-    /// recording starts, whose first run is a warm-up the speaker talks over.
+    /// fresh one if the last one died or was cancelled.
     fn ensure_worker(&mut self) -> Result<(), EngineError> {
-        if self.can_return_to_gpu() {
-            info!("Moving the transcription model back to the GPU");
-            self.worker = None;
-        }
         if self.worker.is_some() {
             return Ok(());
         }
@@ -2089,12 +2098,23 @@ mod tests {
         assert_eq!(worker_count(), 1);
         assert_eq!(lock(&engine.shared.gpu_failures).count, 2);
 
-        // Working again: the next run moves back by itself.
+        // An error instead of a crash (no memory for the model) is no pass
+        // either, and the model stays usable where it was.
+        set_fault(Some("error@load"), true);
+        skip_gpu_retry_wait(&engine);
+        engine.try_gpu_again();
+        assert!(engine.shared.gpu_unavailable());
+        assert_eq!(lock(&engine.shared.gpu_failures).count, 3);
+        engine
+            .transcribe(pcm.clone(), RunOptions::default())
+            .unwrap();
+        assert!(!engine.loaded().unwrap().on_gpu);
+
+        // Working again: the trial's worker takes over.
         set_fault(None, false);
         skip_gpu_retry_wait(&engine);
         engine.try_gpu_again();
         assert!(!engine.shared.gpu_unavailable());
-        assert_eq!(worker_count(), 1);
         let t = Instant::now();
         let back = engine.transcribe(pcm, RunOptions::default()).unwrap();
         println!("first run back on the GPU took {:?}", t.elapsed());
@@ -2102,6 +2122,58 @@ mod tests {
         assert_eq!(worker_count(), 1);
         assert_eq!(back.text, on_gpu.text);
         assert!(!on_cpu.text.is_empty());
+    }
+
+    /// The GPU is tried with the model in use, not with the one that failed:
+    /// that one may be gone. A model unloaded or replaced while the trial
+    /// runs is left alone by it.
+    #[test]
+    #[ignore]
+    fn gpu_trial_follows_the_model_in_use() {
+        let pcm = test_pcm();
+        let link = std::env::temp_dir().join("cotorra-trial-model.gguf");
+        let _ = std::fs::remove_file(&link);
+        std::os::unix::fs::symlink(spec().path, &link).unwrap();
+        let linked = LoadSpec {
+            path: link.clone(),
+            ..spec()
+        };
+        set_fault(Some("abort@run"), true);
+        let engine = EngineSupervisor::new(true);
+        engine.load(linked).unwrap();
+        engine
+            .transcribe(pcm.clone(), RunOptions::default())
+            .unwrap();
+        assert!(!engine.loaded().unwrap().on_gpu);
+
+        // Its file goes: the trial fails, the model in memory still works.
+        set_fault(None, false);
+        std::fs::remove_file(&link).unwrap();
+        skip_gpu_retry_wait(&engine);
+        engine.try_gpu_again();
+        assert!(engine.shared.gpu_unavailable());
+        engine
+            .transcribe(pcm.clone(), RunOptions::default())
+            .unwrap();
+        assert!(!engine.loaded().unwrap().on_gpu);
+
+        // Another model in its place is what the next trial loads.
+        assert!(!engine.load(spec()).unwrap().on_gpu);
+        skip_gpu_retry_wait(&engine);
+        engine.try_gpu_again();
+        engine.transcribe(pcm, RunOptions::default()).unwrap();
+        assert!(engine.loaded().unwrap().on_gpu);
+        assert_eq!(worker_count(), 1);
+
+        // Nothing loaded: the trial's worker is not kept.
+        engine.shared.mark_gpu_unavailable(Some(&spec()), "a test");
+        engine.unload().wait();
+        skip_gpu_retry_wait(&engine);
+        engine.try_gpu_again();
+        engine.unload().wait();
+        assert!(!engine.shared.gpu_unavailable());
+        assert!(engine.loaded().is_none());
+        assert_eq!(worker_count(), 0);
     }
 
     /// A one-off backend error on the GPU (a lost device the driver then
