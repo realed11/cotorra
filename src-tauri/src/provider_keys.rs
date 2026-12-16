@@ -5,6 +5,12 @@
 //! back from the Keychain, and not before: a key the Keychain refuses stays
 //! where it was, still works, and is tried again on the next launch.
 //!
+//! The settings are written whole from many places, so a key taken out of
+//! them can come back: from a copy read before, or from a file that could not
+//! be saved. What the Keychain says therefore always goes first, and a key
+//! the user removed leaves a mark there ([`removed`]): the settings' copy
+//! counts only where the Keychain has neither.
+//!
 //! The window is never told a key, only which providers have one
 //! ([`saved`]): it is typed there, goes to [`change`], and is read here when
 //! a request needs it.
@@ -143,15 +149,56 @@ fn changes() -> MutexGuard<'static, BTreeMap<String, u64>> {
     CHANGES.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// Puts the key `settings` hold for `provider_id` in `keys` and takes it out
-/// of them. Whether it did; a key that could not be moved stays. One already
-/// in `keys` is replaced: the settings only hold a key that has not been
-/// moved, or that an older version saved after the move.
+/// Where the Keychain keeps that the user removed the key of `provider_id`.
+/// It stays when they add another, which goes first anyway.
+fn removed(provider_id: &str) -> String {
+    format!("{provider_id} removed")
+}
+
+/// Whether the Keychain already settles what the key of `provider_id` is.
+fn settled(keys: &dyn KeyStore, provider_id: &str) -> Result<bool, String> {
+    Ok(keys.has(provider_id)? || keys.has(&removed(provider_id))?)
+}
+
+/// Deletes the key of `provider_id`. The mark goes first: without it a copy
+/// left in the settings would be a key again.
+fn delete_marked(keys: &dyn KeyStore, provider_id: &str) -> Result<(), String> {
+    keys.write(&removed(provider_id), "1")?;
+    keys.delete(provider_id)
+}
+
+/// The key of `provider_id`, if it has one.
+fn current(
+    keys: &dyn KeyStore,
+    settings: &AppSettings,
+    provider_id: &str,
+) -> Result<Option<String>, String> {
+    let unmoved = unmoved(settings, provider_id);
+    let asked = match keys.read(provider_id) {
+        Ok(None) if unmoved.is_some() => {
+            keys.has(&removed(provider_id))
+                .map(|removed| if removed { None } else { unmoved.clone() })
+        }
+        asked => asked,
+    };
+    // A Keychain that does not answer is why a key is still in the settings.
+    asked.or_else(|e| unmoved.map(Some).ok_or(e))
+}
+
+/// Takes the key `settings` hold for `provider_id` out of them, once the
+/// Keychain has it or something newer. Whether it did.
 fn move_key(settings: &mut AppSettings, provider_id: &str, keys: &dyn KeyStore) -> bool {
     let Some(key) = unmoved(settings, provider_id) else {
         return false;
     };
-    match write_checked(keys, provider_id, &key) {
+    let moved = settled(keys, provider_id).and_then(|settled| {
+        if settled {
+            Ok(())
+        } else {
+            write_checked(keys, provider_id, &key)
+        }
+    });
+    match moved {
         Ok(()) => settings.post_process_api_keys.remove(provider_id).is_some(),
         Err(e) => {
             warn!("The key of '{provider_id}' stays in the settings: {e}");
@@ -230,12 +277,10 @@ pub async fn read(
     settings: &AppSettings,
     provider_id: &str,
 ) -> Result<String, String> {
-    if let Some(key) = unmoved(settings, provider_id) {
-        return Ok(key);
-    }
     let keys = Keychain::of(app);
+    let settings = settings.clone();
     let provider_id = provider_id.to_string();
-    blocking(move || Ok(keys.read(&provider_id)?.unwrap_or_default())).await
+    blocking(move || Ok(current(&keys, &settings, &provider_id)?.unwrap_or_default())).await
 }
 
 /// Keeps `key` for `provider_id`, or deletes the one there is when it is
@@ -247,7 +292,7 @@ pub async fn change(app: &AppHandle, provider_id: String, key: String) -> Result
         in_turn(&mut changes(), &provider_id, turn, || {
             let keys = Keychain::of(&app);
             match key.trim() {
-                "" => keys.delete(&provider_id)?,
+                "" => delete_marked(&keys, &provider_id)?,
                 key => write_checked(&keys, &provider_id, key)?,
             }
             let mut settings = settings::get_settings(&app);
@@ -256,12 +301,24 @@ pub async fn change(app: &AppHandle, provider_id: String, key: String) -> Result
                 .remove(&provider_id)
                 .is_some()
             {
-                write_now(&app, settings)?;
+                // The edit is made: a copy that stays on disk does not count.
+                if let Err(e) = write_now(&app, settings) {
+                    warn!("The old key of '{provider_id}' may still be on disk: {e}");
+                }
             }
             Ok(())
         })
     })
     .await
+}
+
+/// Whether [`current`] has a key to give, without reading it.
+fn has_key(keys: &dyn KeyStore, settings: &AppSettings, provider_id: &str) -> Result<bool, String> {
+    let unmoved = unmoved(settings, provider_id).is_some();
+    let asked = keys
+        .has(provider_id)
+        .and_then(|has| Ok(has || (unmoved && !keys.has(&removed(provider_id))?)));
+    asked.or_else(|e| if unmoved { Ok(true) } else { Err(e) })
 }
 
 /// The providers with a key, for the window.
@@ -274,9 +331,10 @@ pub async fn saved(app: &AppHandle) -> Result<Vec<String>, String> {
             .post_process_providers
             .iter()
             .map(|provider| provider.id.clone())
-            .filter_map(|id| match unmoved(&settings, &id) {
-                Some(_) => Some(Ok(id)),
-                None => keys.has(&id).map(|has| has.then_some(id)).transpose(),
+            .filter_map(|id| {
+                has_key(&keys, &settings, &id)
+                    .map(|has| has.then_some(id))
+                    .transpose()
             })
             .collect()
     })
@@ -361,18 +419,57 @@ mod tests {
         assert!(!stored.contains("ficticia-1"));
     }
 
+    /// The old key can come back to the settings after an edit: from a copy
+    /// of them read before, or because the file could not be saved.
     #[test]
-    fn a_key_edited_before_its_move_is_not_written_back() {
-        // An edit takes the old key out of the settings, so the move, which
-        // reads them again, has nothing to write over the new one.
+    fn an_old_key_that_comes_back_to_the_settings_does_not_count() {
+        for edit in [Some("ficticia-nueva"), None] {
+            let keys = Fake::default();
+            let mut settings = settings_with(&[("openai", "ficticia-1")]);
+            assert!(move_key(&mut settings, "openai", &keys));
+            match edit {
+                Some(key) => write_checked(&keys, "openai", key).unwrap(),
+                None => delete_marked(&keys, "openai").unwrap(),
+            }
+            let mut settings = settings_with(&[("openai", "ficticia-1")]);
+            for _launch in 0..2 {
+                assert_eq!(
+                    current(&keys, &settings, "openai").unwrap().as_deref(),
+                    edit
+                );
+                assert_eq!(has_key(&keys, &settings, "openai"), Ok(edit.is_some()));
+                move_key(&mut settings, "openai", &keys);
+                assert_eq!(unmoved(&settings, "openai"), None);
+            }
+        }
+    }
+
+    #[test]
+    fn a_removed_key_can_be_added_again() {
         let keys = Fake::default();
-        keys.write("openai", "ficticia-nueva").unwrap();
-        let mut settings = settings_with(&[]);
-        assert!(!move_key(&mut settings, "openai", &keys));
+        let settings = settings_with(&[]);
+        delete_marked(&keys, "openai").unwrap();
+        assert_eq!(current(&keys, &settings, "openai"), Ok(None));
+        write_checked(&keys, "openai", "ficticia-2").unwrap();
         assert_eq!(
-            keys.read("openai").unwrap().as_deref(),
-            Some("ficticia-nueva")
+            current(&keys, &settings, "openai").unwrap().as_deref(),
+            Some("ficticia-2")
         );
+    }
+
+    #[test]
+    fn a_key_the_keychain_refused_works_from_the_settings() {
+        let keys = Fake {
+            broken: Some("groq"),
+            ..Fake::default()
+        };
+        let mut settings = settings_with(&[("groq", "ficticia-2")]);
+        assert!(!move_key(&mut settings, "groq", &keys));
+        assert_eq!(
+            current(&keys, &settings, "groq").unwrap().as_deref(),
+            Some("ficticia-2")
+        );
+        assert_eq!(has_key(&keys, &settings, "groq"), Ok(true));
     }
 
     #[test]

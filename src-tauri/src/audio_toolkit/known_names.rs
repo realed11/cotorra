@@ -174,15 +174,19 @@ pub fn restore_known_names<'a>(
     let mut copied = 0;
     let mut i = 0;
     while i < words.len() {
-        // The longest first, so that a name inside another is not touched.
+        // The longest first, so that a name inside another is not touched,
+        // also when the user's words keep that other as it is.
         let found = (1..=LONGEST.min(words.len() - i))
             .rev()
-            .filter(|n| !taken[i..i + n].contains(&true))
             .find_map(|n| form_at(&words[i..i + n], spanish).map(|found| (n, found)));
         let Some((n, (from, to, name))) = found else {
             i += 1;
             continue;
         };
+        if taken[i..i + n].contains(&true) {
+            i += n;
+            continue;
+        }
         let name = spellings.get(&letters(name)).copied().unwrap_or(name);
         out.push_str(&text[copied..from]);
         out.push_str(name);
@@ -303,6 +307,9 @@ mod tests {
             "You can use the I combinator, or the Y combinator.",
             "My son yelled, “Go Daddy!”",
             "My friend Oyama is here.",
+            "Load the next JS file.",
+            "Click Up to go to the parent folder.",
+            "Los premios ESLAND son en Andorra.",
             "It was easy peasy lemon squeezy, with a hugging face and a pie charm.",
             "I do this next. JS comes later, and then we raycast from the camera.",
             "Lo hacemos con Google Cloud Code y no con otro.",
@@ -338,6 +345,10 @@ mod tests {
         assert_eq!(
             restore_known_names("git hub link", &["hub link"], None),
             "git hub link"
+        );
+        assert_eq!(
+            restore_known_names("We use Google Cloud Code.", &["Google"], None),
+            "We use Google Cloud Code."
         );
         let apart = "Clavi\u{301}o";
         for said in ["Clavío", apart] {

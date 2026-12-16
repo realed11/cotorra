@@ -57,7 +57,7 @@ Drizzle	drizle
 GraphQL	grabql, graph ql, graphql
 TypeScript	tiempo script, es:type script, typescript
 JavaScript	es:java script, javascript
-Next.js	nextjs, next js, nextgs, next.js
+Next.js	nextjs, Next JS, es:next js, nextgs, next.js
 Nuxt	naxt, nuxte, nuxt
 Svelte	sveld, spelte, sverte, svelt
 SvelteKit	es:svelte kit, svelkkid, svelkit, sveltequit, speltekit, smerkit, smeltkit, sveltekit
@@ -75,13 +75,13 @@ Xcode	xcode
 Playwright	playuricht
 Vitest	vitust, viteste, bytest, bitest, vitest
 Storybook	storybok
-ESLint	esland, eslink, eslings, eslint
+ESLint	eslink, eslings, eslint
 tRPC	trpc
 Zustand	sustang, sustand, zustend, zustand
 Redux	redus
 Laravel	larabel, lariville, larivel, larival, laravel
 Django	django
-FastAPI	fastappi, fastappy, fastapi, Fast API
+FastAPI	fastappi, fastappy, fastapi, es:Fast API
 Turborepo	es:turbo repo, turbo ripo, turboripo, turborripo, turboreco, tribaripo, tubaripo, turborepo
 Homebrew	omebreu, hombru, obrew
 Puppeteer	pupeter, pupeteer, papetir
@@ -123,11 +123,11 @@ Pinecone	penacone, pinecong, pinecome
 DeepL	deeple, deepel, deep l, deepl
 Stable Diffusion	stable diffuson
 NotebookLM	notebook lm, notebook lem, notebooklm
-OpenRouter	Open Router, openrouter, es:open rotter
+OpenRouter	es:Open Router, openrouter, es:open rotter
 Weaviate	beaviate, webviat, weaviate
 
 # Work and automation
-ClickUp	Click Up, clickapp, clickup
+ClickUp	es:Click Up, clickapp, clickup
 Airtable	irtable, airtable
 Zapier	sapier, sappiar, zappiar, zapier
 n8n	natn, enaten
@@ -157,7 +157,7 @@ Strapi	strapi
 Prismic	prismac, prismic
 Storyblok	Story Block, storyblock, storyblok
 Cloudinary	claudinary, cloudinery, claudinario, cloudinario, cloudinary
-Mapbox	matbox, mapbox, Map Box
+Mapbox	mapbox, Map Box
 Algolia	algonia, algolia
 
 # Marketing, sales and analytics

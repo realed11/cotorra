@@ -5,8 +5,10 @@ use rusqlite::{params, Connection, OptionalExtension};
 use rusqlite_migration::{MigrationDefinitionError, Migrations, M};
 use serde::{Deserialize, Serialize};
 use specta::Type;
+use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 use tauri::{AppHandle, Manager};
 use tauri_specta::Event;
 use tempfile::TempPath;
@@ -201,6 +203,36 @@ pub struct HistoryManager {
     app_handle: AppHandle,
     recordings_dir: PathBuf,
     db_path: PathBuf,
+    transcriptions: Transcriptions,
+}
+
+/// How many times each entry was transcribed again since the app started, so
+/// that a text written for one transcript is not kept on the next, which may
+/// well say the same.
+#[derive(Default)]
+struct Transcriptions(Mutex<HashMap<i64, u64>>);
+
+impl Transcriptions {
+    fn counts(&self) -> MutexGuard<'_, HashMap<i64, u64>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn of(&self, id: i64) -> u64 {
+        self.counts().get(&id).copied().unwrap_or(0)
+    }
+
+    /// Runs `write`, which replaces the transcript of `id`.
+    fn replace<T>(&self, id: i64, write: impl FnOnce() -> T) -> T {
+        let mut counts = self.counts();
+        *counts.entry(id).or_default() += 1;
+        write()
+    }
+
+    /// Runs `write` if `id` still has its transcription number `count`.
+    fn while_still<T>(&self, id: i64, count: u64, write: impl FnOnce() -> T) -> Option<T> {
+        let counts = self.counts();
+        (counts.get(&id).copied().unwrap_or(0) == count).then(write)
+    }
 }
 
 /// A transcription's language as its two columns.
@@ -275,6 +307,7 @@ impl HistoryManager {
             app_handle: app_handle.clone(),
             recordings_dir,
             db_path,
+            transcriptions: Transcriptions::default(),
         };
 
         // Initialize database and run migrations synchronously
@@ -708,8 +741,9 @@ impl HistoryManager {
     ) -> Result<HistoryEntry> {
         let (language, language_source) = split_language(language);
         let conn = self.get_connection()?;
-        let updated = conn.execute(
-            "UPDATE transcription_history
+        let updated = self.transcriptions.replace(id, || {
+            conn.execute(
+                "UPDATE transcription_history
              SET transcription_text = ?1,
                  post_processed_text = ?2,
                  post_process_prompt = ?3,
@@ -718,15 +752,16 @@ impl HistoryManager {
                  pasted_text = NULL,
                  status = NULL
              WHERE id = ?6",
-            params![
-                transcription_text,
-                post_processed_text,
-                post_process_prompt,
-                language,
-                language_source.map(LanguageSource::as_str),
-                id
-            ],
-        )?;
+                params![
+                    transcription_text,
+                    post_processed_text,
+                    post_process_prompt,
+                    language,
+                    language_source.map(LanguageSource::as_str),
+                    id
+                ],
+            )
+        })?;
 
         if updated == 0 {
             return Err(anyhow!("History entry {} not found", id));
@@ -753,34 +788,34 @@ impl HistoryManager {
         Ok(entry)
     }
 
-    /// Keeps the text of `entry` as it was written to be pasted. An entry that
-    /// is gone by now (the retention limit can be zero) is not an error, nor
-    /// one transcribed again meanwhile, which says something else.
-    pub fn set_pasted_text(&self, entry: &HistoryEntry, text: &str) -> Result<()> {
+    /// Which transcription of entry `id` is the one it has, for
+    /// [`Self::set_pasted_text`]. Ask as soon as it is saved.
+    pub fn transcription_of(&self, id: i64) -> u64 {
+        self.transcriptions.of(id)
+    }
+
+    /// Keeps the text of entry `id` as it was written to be pasted, from its
+    /// transcription number `count`. An entry that is gone by now (the
+    /// retention limit can be zero) is not an error, nor one transcribed
+    /// again meanwhile: it is left alone.
+    pub fn set_pasted_text(&self, id: i64, count: u64, text: &str) -> Result<()> {
         let conn = self.get_connection()?;
-        if Self::set_pasted_text_with_conn(&conn, entry, text)? {
-            self.announce_update(&conn, entry.id)?;
+        let kept = self.transcriptions.while_still(id, count, || {
+            Self::set_pasted_text_with_conn(&conn, id, text)
+        });
+        if kept.transpose()?.unwrap_or(false) {
+            self.announce_update(&conn, id)?;
         }
         Ok(())
     }
 
-    fn set_pasted_text_with_conn(
-        conn: &Connection,
-        entry: &HistoryEntry,
-        text: &str,
-    ) -> Result<bool> {
+    fn set_pasted_text_with_conn(conn: &Connection, id: i64, text: &str) -> Result<bool> {
         if text.trim().is_empty() {
             return Ok(false);
         }
         Ok(conn.execute(
-            "UPDATE transcription_history SET pasted_text = ?1
-             WHERE id = ?2 AND transcription_text = ?3 AND post_processed_text IS ?4",
-            params![
-                text,
-                entry.id,
-                entry.transcription_text,
-                entry.post_processed_text
-            ],
+            "UPDATE transcription_history SET pasted_text = ?1 WHERE id = ?2",
+            params![text, id],
         )? > 0)
     }
 
@@ -1076,6 +1111,25 @@ mod tests {
     use tauri::Manager;
 
     #[test]
+    fn a_text_written_for_an_earlier_transcription_is_not_kept() {
+        let transcriptions = Transcriptions::default();
+        let first = transcriptions.of(7);
+        assert_eq!(
+            transcriptions.while_still(7, first, || "kept"),
+            Some("kept")
+        );
+        // Transcribed again, with whatever text.
+        transcriptions.replace(7, || ());
+        assert_eq!(transcriptions.while_still(7, first, || "late"), None);
+        let second = transcriptions.of(7);
+        assert_eq!(
+            transcriptions.while_still(7, second, || "kept"),
+            Some("kept")
+        );
+        assert_eq!(transcriptions.while_still(8, 0, || "other"), Some("other"));
+    }
+
+    #[test]
     fn the_window_can_load_a_recording_and_no_other_file() {
         let app = tauri::test::mock_app();
         let data = tempfile::tempdir().expect("temp dir");
@@ -1267,37 +1321,19 @@ mod tests {
         insert_entry(&conn, 10, " oí esto ", Some(" Oí esto. "));
         assert_eq!(only_entry(&conn).shown_text(), "Oí esto.");
         // Nothing to paste (the dictation was a command) leaves it as it is.
-        assert!(
-            !HistoryManager::set_pasted_text_with_conn(&conn, &only_entry(&conn), " \n")
-                .expect("no update")
-        );
+        assert!(!HistoryManager::set_pasted_text_with_conn(&conn, 1, " \n").expect("no update"));
         assert_eq!(only_entry(&conn).pasted_text, None);
 
         // With its line break and the space that joined it to the field.
         let pasted = " Oí esto.\nUn saludo, Ana.";
-        assert!(
-            HistoryManager::set_pasted_text_with_conn(&conn, &only_entry(&conn), pasted)
-                .expect("update")
-        );
+        assert!(HistoryManager::set_pasted_text_with_conn(&conn, 1, pasted).expect("update"));
         let entry = only_entry(&conn);
         assert_eq!(entry.pasted_text.as_deref(), Some(pasted));
         assert_eq!(entry.shown_text(), "Oí esto.\nUn saludo, Ana.");
         assert_eq!(entry.post_processed_text.as_deref(), Some(" Oí esto. "));
 
-        // An entry transcribed again before its first text arrived.
-        let before = only_entry(&conn);
-        conn.execute(
-            "UPDATE transcription_history SET transcription_text = 'Otra cosa', pasted_text = NULL",
-            [],
-        )
-        .expect("retry");
-        assert!(!HistoryManager::set_pasted_text_with_conn(&conn, &before, pasted).expect("late"));
-        assert_eq!(only_entry(&conn).pasted_text, None);
-
         // An entry the retention limit already took.
-        conn.execute("DELETE FROM transcription_history", [])
-            .expect("delete");
-        assert!(!HistoryManager::set_pasted_text_with_conn(&conn, &before, "x").expect("no row"));
+        assert!(!HistoryManager::set_pasted_text_with_conn(&conn, 2, "x").expect("no row"));
     }
 
     #[test]
