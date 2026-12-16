@@ -1,6 +1,6 @@
 [package]
 name = "cotorra"
-version = "0.1.8"
+version = "0.1.9"
 description = "Cotorra"
 authors = ["cjpais", "Cotorra contributors"]
 edition = "2021"
