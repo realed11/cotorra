@@ -150,6 +150,10 @@ const LONG_PAUSE: Duration = Duration::from_millis(2500);
 /// Half a second of silence: the warm-up decode as a recording starts.
 const WARM_UP_SAMPLES: usize = 8_000;
 
+/// How long nothing must have been transcribed before a GPU that failed is
+/// tried again.
+const GPU_TRIAL_IDLE: Duration = Duration::from_secs(30);
+
 /// Routes real-time audio frames to the active streaming worker. Shared between
 /// the [`TranscriptionManager`] (opens/closes the route) and the audio recorder's
 /// per-frame callback (feeds frames). The recorder holds an `Arc<StreamRouter>`
@@ -349,6 +353,8 @@ impl TranscriptionManager {
                         break;
                     }
 
+                    manager_cloned.try_failed_gpu_again();
+
                     let settings = get_settings(&app_handle_cloned);
                     let timeout = settings.model_unload_timeout;
 
@@ -361,9 +367,7 @@ impl TranscriptionManager {
 
                     // While recording or transcribing a file, keep the idle
                     // timer fresh so the model is never unloaded mid-session.
-                    let is_recording = app_handle_cloned
-                        .try_state::<Arc<AudioRecordingManager>>()
-                        .is_some_and(|a| a.is_recording());
+                    let is_recording = manager_cloned.is_recording();
                     if is_recording || manager_cloned.job_active() {
                         manager_cloned.touch_activity();
                         continue;
@@ -428,6 +432,31 @@ impl TranscriptionManager {
     /// so the next load may use (and list) the GPU.
     pub fn retry_transcribe_gpu(&self, reason: &str) {
         self.engine.retry_gpu(reason);
+    }
+
+    fn is_recording(&self) -> bool {
+        self.app_handle
+            .try_state::<Arc<AudioRecordingManager>>()
+            .is_some_and(|audio| audio.is_recording())
+    }
+
+    /// After a GPU crash or hang the model runs on the CPU. See from time to
+    /// time whether the GPU works again, while nothing is being dictated and
+    /// there is memory for the trial's copy of the model: a Mac out of memory
+    /// is what hung it the one time it was seen.
+    fn try_failed_gpu_again(&self) {
+        if !self.engine.gpu_retry_due()
+            || self.is_recording()
+            || self.job_active()
+            || crate::memory::is_tight()
+        {
+            return;
+        }
+        let last = self.last_activity.load(Ordering::Relaxed);
+        if Self::now_ms().saturating_sub(last) < GPU_TRIAL_IDLE.as_millis() as u64 {
+            return;
+        }
+        self.engine.try_gpu_again();
     }
 
     /// The engine gives up on a model by itself when its worker can't be
