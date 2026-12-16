@@ -206,6 +206,9 @@ pub struct HistoryManager {
     transcriptions: Transcriptions,
 }
 
+/// The transcription an entry is saved with, by its number.
+pub const FIRST_TRANSCRIPTION: u64 = 0;
+
 /// How many times each entry was transcribed again since the app started, so
 /// that a text written for one transcript is not kept on the next, which may
 /// well say the same.
@@ -217,21 +220,26 @@ impl Transcriptions {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    fn of(&self, id: i64) -> u64 {
-        self.counts().get(&id).copied().unwrap_or(0)
-    }
-
-    /// Runs `write`, which replaces the transcript of `id`.
-    fn replace<T>(&self, id: i64, write: impl FnOnce() -> T) -> T {
+    /// Runs `write`, which replaces the transcript of `id` and says whether
+    /// it did. The number of the one it wrote, if so.
+    fn replace<E>(
+        &self,
+        id: i64,
+        write: impl FnOnce() -> std::result::Result<bool, E>,
+    ) -> std::result::Result<Option<u64>, E> {
         let mut counts = self.counts();
-        *counts.entry(id).or_default() += 1;
-        write()
+        if !write()? {
+            return Ok(None);
+        }
+        let count = counts.entry(id).or_insert(FIRST_TRANSCRIPTION);
+        *count += 1;
+        Ok(Some(*count))
     }
 
     /// Runs `write` if `id` still has its transcription number `count`.
     fn while_still<T>(&self, id: i64, count: u64, write: impl FnOnce() -> T) -> Option<T> {
         let counts = self.counts();
-        (counts.get(&id).copied().unwrap_or(0) == count).then(write)
+        (counts.get(&id).copied().unwrap_or(FIRST_TRANSCRIPTION) == count).then(write)
     }
 }
 
@@ -730,7 +738,8 @@ impl HistoryManager {
     /// Update an existing history entry with new transcription results (used
     /// by retry and recovery). A recovered cancelled dictation becomes an
     /// ordinary one. What an earlier transcript pasted is forgotten: it is not
-    /// what this one says.
+    /// what this one says. Returns the number of this transcription, for
+    /// [`Self::set_pasted_text`].
     pub fn update_transcription(
         &self,
         id: i64,
@@ -738,10 +747,10 @@ impl HistoryManager {
         post_processed_text: Option<String>,
         post_process_prompt: Option<String>,
         language: Option<LanguageDecision>,
-    ) -> Result<HistoryEntry> {
+    ) -> Result<u64> {
         let (language, language_source) = split_language(language);
         let conn = self.get_connection()?;
-        let updated = self.transcriptions.replace(id, || {
+        let count = self.transcriptions.replace(id, || {
             conn.execute(
                 "UPDATE transcription_history
              SET transcription_text = ?1,
@@ -761,14 +770,16 @@ impl HistoryManager {
                     id
                 ],
             )
+            .map(|updated| updated > 0)
         })?;
 
-        if updated == 0 {
+        let Some(count) = count else {
             return Err(anyhow!("History entry {} not found", id));
-        }
+        };
 
         debug!("Updated transcription for history entry {}", id);
-        self.announce_update(&conn, id)
+        self.announce_update(&conn, id)?;
+        Ok(count)
     }
 
     /// Reads entry `id` again and tells the window it changed.
@@ -788,14 +799,9 @@ impl HistoryManager {
         Ok(entry)
     }
 
-    /// Which transcription of entry `id` is the one it has, for
-    /// [`Self::set_pasted_text`]. Ask as soon as it is saved.
-    pub fn transcription_of(&self, id: i64) -> u64 {
-        self.transcriptions.of(id)
-    }
-
     /// Keeps the text of entry `id` as it was written to be pasted, from its
-    /// transcription number `count`. An entry that is gone by now (the
+    /// transcription number `count` ([`FIRST_TRANSCRIPTION`], or the one
+    /// [`Self::update_transcription`] gave). An entry that is gone by now (the
     /// retention limit can be zero) is not an error, nor one transcribed
     /// again meanwhile: it is left alone.
     pub fn set_pasted_text(&self, id: i64, count: u64, text: &str) -> Result<()> {
@@ -1113,20 +1119,29 @@ mod tests {
     #[test]
     fn a_text_written_for_an_earlier_transcription_is_not_kept() {
         let transcriptions = Transcriptions::default();
-        let first = transcriptions.of(7);
-        assert_eq!(
-            transcriptions.while_still(7, first, || "kept"),
-            Some("kept")
-        );
-        // Transcribed again, with whatever text.
-        transcriptions.replace(7, || ());
-        assert_eq!(transcriptions.while_still(7, first, || "late"), None);
-        let second = transcriptions.of(7);
-        assert_eq!(
-            transcriptions.while_still(7, second, || "kept"),
-            Some("kept")
-        );
-        assert_eq!(transcriptions.while_still(8, 0, || "other"), Some("other"));
+        let write = |count| transcriptions.while_still(7, count, || ()).is_some();
+        assert!(write(FIRST_TRANSCRIPTION));
+        // A retry that writes nothing leaves the one there was.
+        assert_eq!(transcriptions.replace(7, || Err("failed")), Err("failed"));
+        assert_eq!(transcriptions.replace(7, || Ok::<_, ()>(false)), Ok(None));
+        assert!(write(FIRST_TRANSCRIPTION));
+        // Transcribed again, with whatever text, before the first one's
+        // writer gets to run; and once more.
+        let second = transcriptions
+            .replace(7, || Ok::<_, ()>(true))
+            .unwrap()
+            .unwrap();
+        assert!(!write(FIRST_TRANSCRIPTION));
+        assert!(write(second));
+        let third = transcriptions
+            .replace(7, || Ok::<_, ()>(true))
+            .unwrap()
+            .unwrap();
+        assert!(!write(second) && write(third));
+        // Another entry goes its own way.
+        assert!(transcriptions
+            .while_still(8, FIRST_TRANSCRIPTION, || ())
+            .is_some());
     }
 
     #[test]

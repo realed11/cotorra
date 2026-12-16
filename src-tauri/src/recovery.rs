@@ -114,14 +114,13 @@ pub fn recover(app: &AppHandle, entry_id: i64, paste: bool) -> Result<()> {
         }
     };
 
-    hm.update_transcription(
+    let count = hm.update_transcription(
         entry_id,
         recovered.transcript.clone(),
         recovered.cleaned.clone(),
         None,
         None,
     )?;
-    let count = hm.transcription_of(entry_id);
     if let Err(e) = hm.record_dictation(
         recovered.text().split_whitespace().count(),
         (sample_count / 16) as u64,

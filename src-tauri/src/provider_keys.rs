@@ -164,25 +164,30 @@ fn settled(keys: &dyn KeyStore, provider_id: &str) -> Result<bool, String> {
 /// left in the settings would be a key again.
 fn delete_marked(keys: &dyn KeyStore, provider_id: &str) -> Result<(), String> {
     keys.write(&removed(provider_id), "1")?;
-    keys.delete(provider_id)
+    keys.delete(provider_id).or_else(|e| {
+        // With the mark there and no key, it is removed all the same.
+        match keys.has(provider_id) {
+            Ok(false) => Ok(()),
+            _ => Err(e),
+        }
+    })
 }
 
-/// The key of `provider_id`, if it has one.
+/// The key of `provider_id`, if it has one. A Keychain that does not answer
+/// is an error and not a reason to use the settings' copy, which may be one
+/// the user replaced or removed.
 fn current(
     keys: &dyn KeyStore,
     settings: &AppSettings,
     provider_id: &str,
 ) -> Result<Option<String>, String> {
-    let unmoved = unmoved(settings, provider_id);
-    let asked = match keys.read(provider_id) {
-        Ok(None) if unmoved.is_some() => {
-            keys.has(&removed(provider_id))
-                .map(|removed| if removed { None } else { unmoved.clone() })
-        }
-        asked => asked,
-    };
-    // A Keychain that does not answer is why a key is still in the settings.
-    asked.or_else(|e| unmoved.map(Some).ok_or(e))
+    if let Some(key) = keys.read(provider_id)? {
+        return Ok(Some(key));
+    }
+    match unmoved(settings, provider_id) {
+        Some(key) if !keys.has(&removed(provider_id))? => Ok(Some(key)),
+        _ => Ok(None),
+    }
 }
 
 /// Takes the key `settings` hold for `provider_id` out of them, once the
@@ -280,7 +285,12 @@ pub async fn read(
     let keys = Keychain::of(app);
     let settings = settings.clone();
     let provider_id = provider_id.to_string();
-    blocking(move || Ok(current(&keys, &settings, &provider_id)?.unwrap_or_default())).await
+    blocking(move || {
+        // Not while a key is being changed: it may yet be put back.
+        let _changes = changes();
+        Ok(current(&keys, &settings, &provider_id)?.unwrap_or_default())
+    })
+    .await
 }
 
 /// Keeps `key` for `provider_id`, or deletes the one there is when it is
@@ -314,17 +324,15 @@ pub async fn change(app: &AppHandle, provider_id: String, key: String) -> Result
 
 /// Whether [`current`] has a key to give, without reading it.
 fn has_key(keys: &dyn KeyStore, settings: &AppSettings, provider_id: &str) -> Result<bool, String> {
-    let unmoved = unmoved(settings, provider_id).is_some();
-    let asked = keys
-        .has(provider_id)
-        .and_then(|has| Ok(has || (unmoved && !keys.has(&removed(provider_id))?)));
-    asked.or_else(|e| if unmoved { Ok(true) } else { Err(e) })
+    Ok(keys.has(provider_id)?
+        || (unmoved(settings, provider_id).is_some() && !keys.has(&removed(provider_id))?))
 }
 
 /// The providers with a key, for the window.
 pub async fn saved(app: &AppHandle) -> Result<Vec<String>, String> {
     let app = app.clone();
     blocking(move || {
+        let _changes = changes();
         let keys = Keychain::of(&app);
         let settings = settings::get_settings(&app);
         settings
@@ -355,16 +363,31 @@ mod tests {
         broken: Option<&'static str>,
         garbles: Option<&'static str>,
         garbled: Cell<bool>,
+        /// Answers nothing but errors.
+        silent: Cell<bool>,
+        /// Does not delete.
+        keeps: bool,
+    }
+
+    impl Fake {
+        fn answer(&self) -> Result<(), String> {
+            if self.silent.get() {
+                return Err("no answer".into());
+            }
+            Ok(())
+        }
     }
 
     impl KeyStore for Fake {
         fn read(&self, id: &str) -> Result<Option<String>, String> {
+            self.answer()?;
             if self.garbled.take() {
                 return Ok(Some("otra".into()));
             }
             Ok(self.keys.borrow().get(id).cloned())
         }
         fn write(&self, id: &str, key: &str) -> Result<(), String> {
+            self.answer()?;
             if self.broken == Some(id) {
                 return Err("refused".into());
             }
@@ -373,10 +396,15 @@ mod tests {
             Ok(())
         }
         fn delete(&self, id: &str) -> Result<(), String> {
+            self.answer()?;
+            if self.keeps {
+                return Err("not deleted".into());
+            }
             self.keys.borrow_mut().remove(id);
             Ok(())
         }
         fn has(&self, id: &str) -> Result<bool, String> {
+            self.answer()?;
             Ok(self.keys.borrow().contains_key(id))
         }
     }
@@ -442,6 +470,39 @@ mod tests {
                 assert_eq!(unmoved(&settings, "openai"), None);
             }
         }
+    }
+
+    #[test]
+    fn a_keychain_that_does_not_answer_gives_no_old_key() {
+        let keys = Fake::default();
+        let mut settings = settings_with(&[("openai", "ficticia-1")]);
+        delete_marked(&keys, "openai").unwrap();
+        keys.silent.set(true);
+        assert!(current(&keys, &settings, "openai").is_err());
+        assert!(has_key(&keys, &settings, "openai").is_err());
+        // Nor is the copy thrown away before it is known to be old.
+        assert!(!move_key(&mut settings, "openai", &keys));
+        assert!(unmoved(&settings, "openai").is_some());
+        keys.silent.set(false);
+        assert_eq!(current(&keys, &settings, "openai"), Ok(None));
+    }
+
+    #[test]
+    fn a_removal_fails_only_while_there_is_a_key() {
+        let keys = Fake {
+            keeps: true,
+            ..Fake::default()
+        };
+        let settings = settings_with(&[("openai", "ficticia-1")]);
+        assert_eq!(delete_marked(&keys, "openai"), Ok(()));
+        assert_eq!(current(&keys, &settings, "openai"), Ok(None));
+
+        keys.write("groq", "ficticia-2").unwrap();
+        assert!(delete_marked(&keys, "groq").is_err());
+        assert_eq!(
+            current(&keys, &settings, "groq").unwrap().as_deref(),
+            Some("ficticia-2")
+        );
     }
 
     #[test]
