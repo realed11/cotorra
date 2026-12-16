@@ -309,13 +309,15 @@ pub async fn clean(
     };
     let timings = &completion.timings;
     debug!(
-        "Cleanup reply: {} prompt tokens ({} cached) in {:.0} ms, {} generated in {:.0} ms ({:.0} tok/s)",
+        "Cleanup reply: {} prompt tokens ({} cached) in {:.0} ms, {} generated in {:.0} ms ({:.0} tok/s), {} of {} drafted accepted",
         timings.prompt_n.unwrap_or(0) + timings.cache_n.unwrap_or(0),
         timings.cache_n.unwrap_or(0),
         timings.prompt_ms.unwrap_or(0.0),
         timings.predicted_n.unwrap_or(0),
         timings.predicted_ms.unwrap_or(0.0),
         timings.predicted_per_second.unwrap_or(0.0),
+        timings.draft_n_accepted.unwrap_or(0),
+        timings.draft_n.unwrap_or(0),
     );
     let cleaned = guard::tidy(input.text, &completion.text);
     let cleaned = match input.before {

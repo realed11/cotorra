@@ -33,20 +33,29 @@ const CONTEXT_TOKENS: &str = "8192";
 
 /// Speculative decoding from the request's own tokens (`ngram-simple`): the
 /// two tokens just written are looked up in the prompt and the reply, and up
-/// to eight tokens that followed them are drafted. Measured on an M4 with
+/// to fifteen tokens that followed them are drafted. Measured on an M4 with
 /// Gemma 4 E2B, a 12 s dictation's reply (57 tokens) took 350 ms instead of
-/// 1,160 ms, and every reply was the same. Longer lookups found fewer
-/// drafts; longer drafts lost more when the model wrote something else
-/// (a raw transcript without punctuation).
+/// 1,160 ms with drafts of eight, and every reply was the same.
+///
+/// A pass of the model costs by steps of its batch, the draft and one token
+/// more: about 30 ms up to 8 tokens, 40 up to 16, over 50 beyond. So only a
+/// draft of 7 or 15 fills what it pays for. On 60 real dictations in pieces,
+/// with the same text in all, 8 took 23.7 s in all, 7 20.4 s and 15 19.3 s;
+/// 20 and more did no better. On `long-samples.json`, where several long
+/// pieces run at once, 15 costs 2 to 10 % more than 8; in the app most of
+/// those are cleaned while the user speaks. Looking up one token or three or
+/// more was slower, also with a shorter draft behind it. To compare settings,
+/// count the passes in the "Cleanup reply" log line (tokens generated less
+/// drafted ones accepted): they do not depend on how busy the Mac is.
 const SPECULATION: &[&str] = &[
     "--spec-type",
     "ngram-simple",
     "--spec-ngram-simple-size-n",
     "2",
     "--spec-ngram-simple-size-m",
-    "8",
+    "15",
     "--spec-draft-n-max",
-    "8",
+    "15",
 ];
 
 /// A cold load of the largest model from a slow disk fits well inside this.
@@ -109,6 +118,10 @@ pub struct Timings {
     pub predicted_n: Option<u64>,
     pub predicted_ms: Option<f64>,
     pub predicted_per_second: Option<f64>,
+    /// Reply tokens drafted from the prompt (see [`SPECULATION`]), and how
+    /// many of them the model would have written too.
+    pub draft_n: Option<u64>,
+    pub draft_n_accepted: Option<u64>,
 }
 
 #[derive(Clone, Debug)]
