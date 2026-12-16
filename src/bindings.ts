@@ -1697,7 +1697,15 @@ export type HideFor = "ten_minutes" | "hour" |
  * Until Cotorra is next started.
  */
 "session"
-export type HistoryEntry = { id: number; file_name: string; timestamp: number; saved: boolean; title: string; transcription_text: string; post_processed_text: string | null; post_process_prompt: string | null; post_process_requested: boolean; 
+export type HistoryEntry = { id: number; file_name: string; timestamp: number; saved: boolean; title: string; transcription_text: string; post_processed_text: string | null; 
+/**
+ * The text as it went into the app, after the output rules (dictionary
+ * corrections, text shortcuts, tone) and joined to the field. `None` for
+ * an entry that was never pasted: an older one, a file, a dictation
+ * transcribed again. The clipboard's text that "paste clipboard" put
+ * after it is not the speaker's, and is never in here.
+ */
+pasted_text: string | null; post_process_prompt: string | null; post_process_requested: boolean; 
 /**
  * The name of the file this entry was transcribed from; `None` for a
  * dictation.

@@ -20,7 +20,7 @@
 //! a hidden tray relies on tray-icon recreating it from the last applied
 //! icon/menu/tooltip, so those must only ever be set through the applier.
 
-use crate::managers::history::{HistoryEntry, HistoryManager};
+use crate::managers::history::HistoryManager;
 use crate::managers::model::{ModelInfo, ModelManager};
 use crate::managers::transcription::TranscriptionManager;
 use crate::notices::{self, NoticeCode};
@@ -764,15 +764,6 @@ fn build_menu(app: &AppHandle, inputs: &MenuInputs) -> tauri::Result<(Menu<tauri
     Ok((menu, tooltip))
 }
 
-/// The text of a history entry as the user last saw it produced: cleaned or
-/// post-processed when it was, else as transcribed.
-pub(crate) fn last_transcript_text(entry: &HistoryEntry) -> &str {
-    entry
-        .post_processed_text
-        .as_deref()
-        .unwrap_or(&entry.transcription_text)
-}
-
 pub fn set_tray_visibility(app: &AppHandle, visible: bool) {
     let tray = app.state::<TrayIcon>();
     if let Err(e) = tray.set_visible(visible) {
@@ -825,8 +816,8 @@ pub fn copy_last_transcript(app: &AppHandle) -> bool {
         }
     };
 
-    let text = last_transcript_text(&entry);
-    if text.trim().is_empty() {
+    let text = entry.shown_text();
+    if text.is_empty() {
         warn!("Last completed transcription is empty; nothing copied.");
         return false;
     }
@@ -843,10 +834,9 @@ pub fn copy_last_transcript(app: &AppHandle) -> bool {
 #[cfg(test)]
 mod tests {
     use super::{
-        get_icon_path, language_menu, last_transcript_text, load_tray_icon, AppTheme, MenuInputs,
-        TrayDesired, TrayIconState,
+        get_icon_path, language_menu, load_tray_icon, AppTheme, MenuInputs, TrayDesired,
+        TrayIconState,
     };
-    use crate::managers::history::HistoryEntry;
     use crate::managers::model::{ModelInfo, ModelSource};
     use crate::settings::{get_default_settings, AppSettings};
 
@@ -940,24 +930,6 @@ mod tests {
         );
     }
 
-    fn build_entry(transcription: &str, post_processed: Option<&str>) -> HistoryEntry {
-        HistoryEntry {
-            id: 1,
-            file_name: "handy-1.wav".to_string(),
-            timestamp: 0,
-            saved: false,
-            title: "Recording".to_string(),
-            transcription_text: transcription.to_string(),
-            post_processed_text: post_processed.map(|text| text.to_string()),
-            post_process_prompt: None,
-            post_process_requested: false,
-            source_name: None,
-            language: None,
-            language_source: None,
-            cancelled: false,
-        }
-    }
-
     fn inputs(busy: bool) -> MenuInputs {
         MenuInputs {
             busy,
@@ -972,18 +944,6 @@ mod tests {
             indicator_hidden: false,
             language: None,
         }
-    }
-
-    #[test]
-    fn uses_post_processed_text_when_available() {
-        let entry = build_entry("raw", Some("processed"));
-        assert_eq!(last_transcript_text(&entry), "processed");
-    }
-
-    #[test]
-    fn falls_back_to_raw_transcription() {
-        let entry = build_entry("raw", None);
-        assert_eq!(last_transcript_text(&entry), "raw");
     }
 
     #[test]

@@ -117,25 +117,13 @@ pub async fn copy_history_entry(
         .await
         .map_err(|e| e.to_string())?
         .ok_or_else(|| format!("no dictation with id {id}"))?;
-    let text = shown_text(
-        &entry.transcription_text,
-        entry.post_processed_text.as_deref(),
-    );
+    let text = entry.shown_text();
     // The page offers no "Copy" for a dictation without text; neither does
     // this replace what is on the clipboard with nothing.
     if text.is_empty() {
         return Err(format!("dictation {id} has no text"));
     }
     app.clipboard().write_text(text).map_err(|e| e.to_string())
-}
-
-/// What a dictation reads as on the Dictations page (`textOf` in
-/// useDictations.ts): the cleaned text when there is one, else what was heard.
-fn shown_text<'a>(transcription: &'a str, cleaned: Option<&'a str>) -> &'a str {
-    match cleaned.map(str::trim) {
-        Some(cleaned) if !cleaned.is_empty() => cleaned,
-        _ => transcription.trim(),
-    }
 }
 
 /// Queues the entry to be transcribed again with the current model. Its
@@ -226,17 +214,4 @@ pub async fn update_recording_retention_period(
         .map_err(|e| e.to_string())?;
 
     Ok(())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::shown_text;
-
-    #[test]
-    fn a_dictation_is_copied_as_the_page_shows_it() {
-        assert_eq!(shown_text(" heard ", Some(" Cleaned. ")), "Cleaned.");
-        assert_eq!(shown_text(" heard ", Some("  ")), "heard");
-        assert_eq!(shown_text(" heard ", Some("")), "heard");
-        assert_eq!(shown_text(" heard ", None), "heard");
-    }
 }

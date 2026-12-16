@@ -128,7 +128,7 @@ pub fn recover(app: &AppHandle, entry_id: i64, paste: bool) -> Result<()> {
         error!("Failed to record dictation stats: {e}");
     }
     if paste {
-        deliver(app, recovered);
+        deliver(app, &hm, entry_id, recovered);
     }
     Ok(())
 }
@@ -200,7 +200,7 @@ fn transcribe_and_clean(
 }
 
 /// Pastes the recovered text through the dictation's own output rules.
-fn deliver(app: &AppHandle, recovered: Recovered) {
+fn deliver(app: &AppHandle, hm: &HistoryManager, entry_id: i64, recovered: Recovered) {
     let settings = get_settings(app);
     let context = recovered.context.context.as_ref();
     let rules = Rules::new(&settings, context, None);
@@ -211,6 +211,7 @@ fn deliver(app: &AppHandle, recovered: Recovered) {
         &rules,
         context,
     ));
+    let pasted = text.clone();
     let actions = output_rules::compose(text, recovered.press_enter);
     let notice = match run_output_actions(actions, app, || {}) {
         Ok(utils::PasteOutcome::Pasted) => None,
@@ -223,6 +224,9 @@ fn deliver(app: &AppHandle, recovered: Recovered) {
     match notice {
         Some(code) => notices::raise(app, Notice::new(code, NoticeSource::Dictation)),
         None => utils::hide_recording_overlay(app),
+    }
+    if let Err(e) = hm.set_pasted_text(entry_id, &pasted) {
+        error!("Failed to keep the recovered dictation's pasted text: {e}");
     }
 }
 

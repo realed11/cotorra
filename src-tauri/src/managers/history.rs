@@ -47,7 +47,13 @@ static MIGRATIONS: &[M] = &[
 
 /// Nullable columns added outside [`MIGRATIONS`]; see
 /// [`HistoryManager::apply_migrations`].
-const ADDED_COLUMNS: &[&str] = &["source_name", "language", "language_source", "status"];
+const ADDED_COLUMNS: &[&str] = &[
+    "source_name",
+    "language",
+    "language_source",
+    "status",
+    "pasted_text",
+];
 
 /// How much of each paste the user changed afterwards: one row per paste the
 /// app tried to follow (`learning::follow_paste`), with word counts and no
@@ -74,7 +80,7 @@ const STATUS_CANCELLED: &str = "cancelled";
 /// Every column a [`HistoryEntry`] is read from.
 const ENTRY_COLUMNS: &str = "id, file_name, timestamp, saved, title, transcription_text, \
     post_processed_text, post_process_prompt, post_process_requested, source_name, language, \
-    language_source, status";
+    language_source, status, pasted_text";
 
 /// What the home screen shows about all dictation so far.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, Type)]
@@ -157,6 +163,12 @@ pub struct HistoryEntry {
     pub title: String,
     pub transcription_text: String,
     pub post_processed_text: Option<String>,
+    /// The text as it went into the app, after the output rules (dictionary
+    /// corrections, text shortcuts, tone) and joined to the field. `None` for
+    /// an entry that was never pasted: an older one, a file, a dictation
+    /// transcribed again. The clipboard's text that "paste clipboard" put
+    /// after it is not the speaker's, and is never in here.
+    pub pasted_text: Option<String>,
     pub post_process_prompt: Option<String>,
     pub post_process_requested: bool,
     /// The name of the file this entry was transcribed from; `None` for a
@@ -169,6 +181,20 @@ pub struct HistoryEntry {
     /// A dictation the user cancelled, kept untranscribed so they can
     /// recover it.
     pub cancelled: bool,
+}
+
+impl HistoryEntry {
+    /// The entry's text as the user last saw it: what was pasted, else the
+    /// cleaned text, else the transcript. `textOf` in useDictations.ts is the
+    /// same choice for the window.
+    pub fn shown_text(&self) -> &str {
+        [&self.pasted_text, &self.post_processed_text]
+            .into_iter()
+            .filter_map(|text| text.as_deref())
+            .map(str::trim)
+            .find(|text| !text.is_empty())
+            .unwrap_or(self.transcription_text.trim())
+    }
 }
 
 pub struct HistoryManager {
@@ -501,6 +527,7 @@ impl HistoryManager {
             title: row.get("title")?,
             transcription_text: row.get("transcription_text")?,
             post_processed_text: row.get("post_processed_text")?,
+            pasted_text: row.get("pasted_text")?,
             post_process_prompt: row.get("post_process_prompt")?,
             post_process_requested: row.get("post_process_requested")?,
             source_name: row.get("source_name")?,
@@ -537,6 +564,7 @@ impl HistoryManager {
                 title: String::new(),
                 transcription_text,
                 post_processed_text,
+                pasted_text: None,
                 post_process_prompt,
                 post_process_requested,
                 source_name: None,
@@ -563,6 +591,7 @@ impl HistoryManager {
                 title: String::new(),
                 transcription_text: String::new(),
                 post_processed_text: None,
+                pasted_text: None,
                 post_process_prompt: None,
                 post_process_requested: false,
                 source_name: None,
@@ -593,6 +622,7 @@ impl HistoryManager {
                 title: String::new(),
                 transcription_text: String::new(),
                 post_processed_text: None,
+                pasted_text: None,
                 post_process_prompt: None,
                 post_process_requested: false,
                 source_name: Some(source_name),
@@ -666,7 +696,8 @@ impl HistoryManager {
 
     /// Update an existing history entry with new transcription results (used
     /// by retry and recovery). A recovered cancelled dictation becomes an
-    /// ordinary one.
+    /// ordinary one. What an earlier transcript pasted is forgotten: it is not
+    /// what this one says.
     pub fn update_transcription(
         &self,
         id: i64,
@@ -684,6 +715,7 @@ impl HistoryManager {
                  post_process_prompt = ?3,
                  language = ?4,
                  language_source = ?5,
+                 pasted_text = NULL,
                  status = NULL
              WHERE id = ?6",
             params![
@@ -700,14 +732,17 @@ impl HistoryManager {
             return Err(anyhow!("History entry {} not found", id));
         }
 
+        debug!("Updated transcription for history entry {}", id);
+        self.announce_update(&conn, id)
+    }
+
+    /// Reads entry `id` again and tells the window it changed.
+    fn announce_update(&self, conn: &Connection, id: i64) -> Result<HistoryEntry> {
         let entry = conn.query_row(
             &format!("SELECT {ENTRY_COLUMNS} FROM transcription_history WHERE id = ?1"),
             params![id],
             Self::map_history_entry,
         )?;
-
-        debug!("Updated transcription for history entry {}", id);
-
         if let Err(e) = (HistoryUpdatePayload::Updated {
             entry: entry.clone(),
         })
@@ -715,8 +750,27 @@ impl HistoryManager {
         {
             error!("Failed to emit history-updated event: {}", e);
         }
-
         Ok(entry)
+    }
+
+    /// Keeps the text of entry `id` as it was pasted. An entry that is gone
+    /// by now (the retention limit can be zero) is not an error.
+    pub fn set_pasted_text(&self, id: i64, text: &str) -> Result<()> {
+        let conn = self.get_connection()?;
+        if Self::set_pasted_text_with_conn(&conn, id, text)? {
+            self.announce_update(&conn, id)?;
+        }
+        Ok(())
+    }
+
+    fn set_pasted_text_with_conn(conn: &Connection, id: i64, text: &str) -> Result<bool> {
+        if text.trim().is_empty() {
+            return Ok(false);
+        }
+        Ok(conn.execute(
+            "UPDATE transcription_history SET pasted_text = ?1 WHERE id = ?2",
+            params![text, id],
+        )? > 0)
     }
 
     pub fn cleanup_old_entries(&self) -> Result<()> {
@@ -1093,7 +1147,8 @@ mod tests {
                 source_name TEXT,
                 language TEXT,
                 language_source TEXT,
-                status TEXT
+                status TEXT,
+                pasted_text TEXT
             );",
         )
         .expect("create transcription_history table");
@@ -1187,6 +1242,46 @@ mod tests {
     fn user_version(conn: &Connection) -> i32 {
         conn.pragma_query_value(None, "user_version", |row| row.get(0))
             .expect("read user_version")
+    }
+
+    fn only_entry(conn: &Connection) -> HistoryEntry {
+        HistoryManager::get_latest_completed_entry_with_conn(conn)
+            .expect("read the entry")
+            .expect("there is one")
+    }
+
+    #[test]
+    fn an_entry_reads_as_what_was_pasted() {
+        let conn = setup_conn();
+        insert_entry(&conn, 10, " oí esto ", Some(" Oí esto. "));
+        assert_eq!(only_entry(&conn).shown_text(), "Oí esto.");
+        // Nothing to paste (the dictation was a command) leaves it as it is.
+        assert!(!HistoryManager::set_pasted_text_with_conn(&conn, 1, " \n").expect("no update"));
+        assert_eq!(only_entry(&conn).pasted_text, None);
+
+        // With its line break and the space that joined it to the field.
+        let pasted = " Oí esto.\nUn saludo, Ana.";
+        assert!(HistoryManager::set_pasted_text_with_conn(&conn, 1, pasted).expect("update"));
+        let entry = only_entry(&conn);
+        assert_eq!(entry.pasted_text.as_deref(), Some(pasted));
+        assert_eq!(entry.shown_text(), "Oí esto.\nUn saludo, Ana.");
+        assert_eq!(entry.post_processed_text.as_deref(), Some(" Oí esto. "));
+
+        // An entry the retention limit already took.
+        assert!(!HistoryManager::set_pasted_text_with_conn(&conn, 2, "x").expect("no row"));
+    }
+
+    #[test]
+    fn an_entry_without_a_paste_reads_as_before() {
+        let conn = setup_conn();
+        insert_entry(&conn, 10, " oí esto ", Some("  "));
+        assert_eq!(only_entry(&conn).shown_text(), "oí esto");
+        conn.execute(
+            "UPDATE transcription_history SET post_processed_text = NULL",
+            [],
+        )
+        .expect("update");
+        assert_eq!(only_entry(&conn).shown_text(), "oí esto");
     }
 
     #[test]

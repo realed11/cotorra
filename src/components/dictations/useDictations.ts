@@ -5,9 +5,12 @@ import { commands, events } from "@/bindings";
 import type { HistoryEntry } from "@/bindings";
 import { notify } from "@/stores/noticeStore";
 
-/** What a dictation reads as: the cleaned text when there is one. */
+/** What a dictation reads as: the text that was pasted, else the cleaned one,
+ *  else the transcript (`HistoryEntry::shown_text` in history.rs). */
 export const textOf = (entry: HistoryEntry) =>
-  entry.post_processed_text?.trim() || entry.transcription_text.trim();
+  entry.pasted_text?.trim() ||
+  entry.post_processed_text?.trim() ||
+  entry.transcription_text.trim();
 
 /** The dictations kept on this Mac, newest first and kept current, with what
  *  can be done to one: copy it, play its recording, transcribe it again,

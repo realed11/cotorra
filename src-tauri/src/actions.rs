@@ -4,7 +4,7 @@ use crate::cleanup::ahead::WorkAhead;
 use crate::cleanup::{CapturedContext, CleanupManager, PieceStats};
 use crate::context::DictationContext;
 use crate::managers::audio::{recording_notice_code, AudioRecordingManager};
-use crate::managers::history::HistoryManager;
+use crate::managers::history::{HistoryEntry, HistoryManager};
 use crate::managers::model::ModelManager;
 use crate::managers::transcription::policy::{live_decode, LiveDecode, ModelTraits};
 use crate::managers::transcription::StreamWorkKind;
@@ -220,6 +220,7 @@ enum PostProcessOutcome {
     Failed,
 }
 
+/// `key` is the provider's key, read only once a request is to be made.
 async fn post_process_transcription(
     settings: &AppSettings,
     transcription: &str,
@@ -1074,6 +1075,9 @@ impl ShortcutAction for TranscribeAction {
                             let post_processed_text = processed.post_processed_text.clone();
                             let post_process_prompt = processed.post_process_prompt.clone();
                             let hm_for_history = Arc::clone(&hm);
+                            // The text as pasted, once the rules below have
+                            // written it. Dropped unsent if they never do.
+                            let (pasted_tx, pasted_rx) = std::sync::mpsc::channel::<String>();
                             // On its own thread: the database writes wait for
                             // the disk, and the paste must not wait for them.
                             let history = move || {
@@ -1084,14 +1088,21 @@ impl ShortcutAction for TranscribeAction {
                                 }
                                 // Save to history if WAV was saved
                                 if let Some(recording) = wav {
-                                    if let Err(err) = hm_for_history.save_entry(
+                                    let saved = hm_for_history.save_entry(
                                         recording,
                                         transcription,
                                         post_process,
                                         post_processed_text,
                                         post_process_prompt,
                                         language,
-                                    ) {
+                                    );
+                                    // Saved before the rules are done: the
+                                    // user's hook may take half a minute.
+                                    let kept = saved.and_then(|entry| match pasted_rx.recv() {
+                                        Ok(text) => hm_for_history.set_pasted_text(entry.id, &text),
+                                        Err(_) => Ok(()),
+                                    });
+                                    if let Err(err) = kept {
                                         error!("Failed to save history entry: {}", err);
                                     }
                                 }
@@ -1104,8 +1115,6 @@ impl ShortcutAction for TranscribeAction {
                             }
 
                             // The rest of the rules, and the user's hook.
-                            // They only change what gets pasted; history
-                            // above keeps the text as produced.
                             let rules_started = Instant::now();
                             let Some(text) = complete_unless_cancelled(
                                 output_text(
@@ -1125,6 +1134,10 @@ impl ShortcutAction for TranscribeAction {
                                 return;
                             };
                             timing.rules_ms = timings::ms(rules_started.elapsed());
+                            // For the history, without the clipboard's text
+                            // that may follow it: that is not the speaker's.
+                            // No one listens when no recording was saved.
+                            let _ = pasted_tx.send(text.clone());
                             // What will happen, never the text itself.
                             debug!(
                                 "Dictation output: {} chars to paste{}",
@@ -1368,10 +1381,12 @@ pub(crate) fn partial_sink(app: &AppHandle) -> Option<crate::managers::transcrip
     }))
 }
 
-/// Pastes the most recent dictation again, where the cursor is now. Its text
-/// goes through the output rules once more, so it meets the new field the
-/// way a dictation would. A "press enter" it ended with is taken off and not
-/// pressed again: sending a message twice is not what pasting again asks for.
+/// Pastes the most recent dictation again, where the cursor is now: the text
+/// that was pasted then, joined to this field the way a dictation would be.
+/// One with no pasted text (it was transcribed again, or is from before it
+/// was kept) goes through the output rules now. A "press enter" it ended with
+/// is taken off and not pressed again: sending a message twice is not what
+/// pasting again asks for.
 fn paste_last_transcript(app: &AppHandle) {
     if app.state::<Arc<AudioRecordingManager>>().is_recording() {
         debug!("Not pasting the last transcript while recording");
@@ -1396,19 +1411,24 @@ fn paste_last_transcript(app: &AppHandle) {
                 .then(|| crate::context::capture(&app, false))
                 .flatten();
             let rules = Rules::new(&settings, context.as_ref(), entry.language.as_deref());
-            let spoken = output_rules::dictated(
-                crate::tray::last_transcript_text(&entry),
-                settings.voice_press_enter,
-                &rules,
-            )
-            .text;
-            let text = tauri::async_runtime::block_on(output_text(
-                &app,
-                &spoken,
-                &spoken,
-                &rules,
-                context.as_ref(),
-            ));
+            let text = match pasted_before(&entry) {
+                Some(pasted) => rules.join(pasted, context.as_ref()),
+                None => {
+                    let spoken = output_rules::dictated(
+                        entry.shown_text(),
+                        settings.voice_press_enter,
+                        &rules,
+                    )
+                    .text;
+                    tauri::async_runtime::block_on(output_text(
+                        &app,
+                        &spoken,
+                        &spoken,
+                        &rules,
+                        context.as_ref(),
+                    ))
+                }
+            };
             let actions = output_rules::compose(text, false);
             let notice = match run_output_actions(actions, &app, || {}) {
                 Ok(utils::PasteOutcome::Pasted) => return debug!("Pasted the last transcript"),
@@ -1423,6 +1443,16 @@ fn paste_last_transcript(app: &AppHandle) {
     if let Err(e) = spawned {
         error!("Failed to start the paste thread: {e:?}");
     }
+}
+
+/// What `entry` pasted, without the spaces that joined it to the field it
+/// went to. Its line breaks stay: the speaker asked for those.
+fn pasted_before(entry: &HistoryEntry) -> Option<&str> {
+    entry
+        .pasted_text
+        .as_deref()
+        .map(|text| text.trim_matches([' ', '\t']))
+        .filter(|text| !text.trim().is_empty())
 }
 
 // Paste Last Transcript Action
@@ -1509,9 +1539,10 @@ pub static ACTION_MAP: Lazy<HashMap<String, Arc<dyn ShortcutAction>>> = Lazy::ne
 mod tests {
     use super::{
         complete_unless_cancelled, is_blank_transcription, non_blank_post_processed_text,
-        paste_steps, post_process_transcription, should_use_streaming_overlay,
+        paste_steps, pasted_before, post_process_transcription, should_use_streaming_overlay,
         strip_invisible_chars, strip_think_block, PasteStep, PostProcessOutcome,
     };
+    use crate::managers::history::HistoryEntry;
     use crate::output_rules::{compose, OutputAction, OutputKey};
     use crate::settings::{get_default_settings, AppSettings, OverlayStyle};
     use std::future;
@@ -1521,6 +1552,36 @@ mod tests {
     use std::sync::Arc;
     use std::thread;
     use std::time::Duration;
+
+    #[test]
+    fn pasting_again_starts_from_the_text_and_not_its_joint() {
+        let entry = |pasted: Option<&str>| HistoryEntry {
+            id: 1,
+            file_name: String::new(),
+            timestamp: 0,
+            saved: false,
+            title: String::new(),
+            transcription_text: "te veo mañana".into(),
+            post_processed_text: None,
+            pasted_text: pasted.map(Into::into),
+            post_process_prompt: None,
+            post_process_requested: false,
+            source_name: None,
+            language: None,
+            language_source: None,
+            cancelled: false,
+        };
+        assert_eq!(
+            pasted_before(&entry(Some(" te veo mañana "))),
+            Some("te veo mañana")
+        );
+        assert_eq!(
+            pasted_before(&entry(Some("\nUn saludo, Ana."))),
+            Some("\nUn saludo, Ana.")
+        );
+        assert_eq!(pasted_before(&entry(Some(" \n"))), None);
+        assert_eq!(pasted_before(&entry(None)), None);
+    }
 
     /// Settings that run unstructured post-processing against `base_url`.
     fn post_process_settings(base_url: &str) -> AppSettings {
