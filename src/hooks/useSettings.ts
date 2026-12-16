@@ -15,6 +15,8 @@ interface UseSettingsReturn {
   outputDevices: AudioDevice[];
   audioFeedbackEnabled: boolean;
   postProcessModelOptions: Record<string, string[]>;
+  providersWithKey: string[];
+  refreshProvidersWithKey: () => Promise<void>;
   updateChecksLocked: boolean | null;
 
   // Actions
@@ -47,7 +49,7 @@ interface UseSettingsReturn {
   updatePostProcessApiKey: (
     providerId: string,
     apiKey: string,
-  ) => Promise<void>;
+  ) => Promise<boolean>;
   updatePostProcessModel: (providerId: string, model: string) => Promise<void>;
   fetchPostProcessModels: (providerId: string) => Promise<string[]>;
 }
@@ -70,6 +72,8 @@ export const useSettings = (): UseSettingsReturn => {
     outputDevices: store.outputDevices,
     audioFeedbackEnabled: store.settings?.audio_feedback || false,
     postProcessModelOptions: store.postProcessModelOptions,
+    providersWithKey: store.providersWithKey,
+    refreshProvidersWithKey: store.refreshProvidersWithKey,
     updateChecksLocked: store.updateChecksLocked,
     updateSetting: store.updateSetting,
     resetSetting: store.resetSetting,

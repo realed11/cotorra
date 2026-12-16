@@ -1,36 +1,63 @@
 import React, { useState } from "react";
+import { useTranslation } from "react-i18next";
+import { Button } from "../../ui/Button";
 import { Input } from "../../ui/Input";
 
 interface ApiKeyFieldProps {
-  value: string;
-  onBlur: (value: string) => void;
+  /** Whether the Keychain has a key for this provider. The key itself never
+   *  reaches the window. */
+  saved: boolean;
+  /** Resolves to whether the key was kept, so a refused one stays typed. */
+  onSave: (key: string) => Promise<boolean>;
+  onRemove: () => void;
   disabled: boolean;
-  placeholder?: string;
-  className?: string;
 }
 
-export const ApiKeyField: React.FC<ApiKeyFieldProps> = React.memo(
-  ({ value, onBlur, disabled, placeholder, className = "" }) => {
-    const [localValue, setLocalValue] = useState(value);
+/** Where a provider's key is typed. It empties once the key is kept; typing
+ *  another replaces it. Mount one per provider (`key`), so what was typed for
+ *  one is never saved for the next. */
+export const ApiKeyField: React.FC<ApiKeyFieldProps> = ({
+  saved,
+  onSave,
+  onRemove,
+  disabled,
+}) => {
+  const { t } = useTranslation();
+  const [typed, setTyped] = useState("");
 
-    // Sync with prop changes
-    React.useEffect(() => {
-      setLocalValue(value);
-    }, [value]);
+  const save = async () => {
+    const key = typed.trim();
+    if (key && (await onSave(key))) setTyped("");
+  };
 
-    return (
+  return (
+    <>
       <Input
         type="password"
-        value={localValue}
-        onChange={(event) => setLocalValue(event.target.value)}
-        onBlur={() => onBlur(localValue)}
-        placeholder={placeholder}
+        value={typed}
+        onChange={(event) => setTyped(event.target.value)}
+        onBlur={() => void save()}
+        autoComplete="off"
+        aria-label={t("settings.postProcessing.api.apiKey.title")}
+        placeholder={
+          saved
+            ? t("settings.postProcessing.api.apiKey.saved")
+            : t("settings.postProcessing.api.apiKey.placeholder")
+        }
         variant="compact"
         disabled={disabled}
-        className={`flex-1 min-w-[320px] ${className}`}
+        className="flex-1 min-w-[320px]"
       />
-    );
-  },
-);
-
-ApiKeyField.displayName = "ApiKeyField";
+      {saved && (
+        <Button
+          variant="secondary"
+          size="sm"
+          onClick={onRemove}
+          disabled={disabled}
+        >
+          {t("settings.postProcessing.api.apiKey.remove")}
+        </Button>
+      )}
+    </>
+  );
+};

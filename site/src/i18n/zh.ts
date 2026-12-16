@@ -136,7 +136,8 @@ const zh: Copy = {
             ul: [
               "<strong>你的音频和你的文字。</strong>语音识别和文本整理都在你的 Mac 上运行。听写历史及其录音保存在 <code>~/Library/Application Support/dev.cotorra.app</code>。默认情况下，Cotorra 保留最近 200 条听写。你可以在 Settings 中更改上限，或选择一个时间期限。如果你在录音时取消，只要其中至少有一秒语音，Cotorra 可以保留这段音频以便恢复。文件转写和标记为已保存的听写会一直保留，直到你删除它们。",
               "<strong>每日字数和说话时长</strong>在你删除听写后仍会保留。这些统计数据既不包含文字，也不包含音频。",
-              "<strong>你的词汇表、快捷短语和设置</strong>保存在同一个文件夹中。如果你添加了服务商密钥，它会存入 <code>settings_store.json</code>。Cotorra 不会加密这个文件，也不会加密你的历史记录和录音。寻求帮助时，请不要把这个文件夹分享出去。",
+              "<strong>你的词汇表、快捷短语和设置</strong>保存在同一个文件夹中。Cotorra 不会加密你的设置、历史记录和录音。寻求帮助时，请不要把这个文件夹分享出去。",
+              "你添加的<strong>服务商密钥</strong>保存在 macOS 钥匙串中，由系统加密。在 0.1.8 及更早版本中，它们存放在 <code>settings_store.json</code>；之后的版本会在打开时把它们移入钥匙串，并从该文件中删除。",
               "<strong>App 的日志</strong>，位于 <code>~/Library/Logs/dev.cotorra.app</code>。它不会被发送到任何地方。如果你报告问题，复制哪些内容由你决定。",
             ],
           },

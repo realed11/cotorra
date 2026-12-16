@@ -16,6 +16,7 @@ import type {
   ExcludedApp,
 } from "@/bindings";
 import { commands } from "@/bindings";
+import i18n from "@/i18n";
 import { notify } from "@/stores/noticeStore";
 
 interface SettingsStore {
@@ -27,6 +28,8 @@ interface SettingsStore {
   outputDevices: AudioDevice[];
   customSounds: { start: boolean; stop: boolean };
   postProcessModelOptions: Record<string, string[]>;
+  /** The providers whose key is in the Keychain. */
+  providersWithKey: string[];
   // null until loadUpdateChecksLocked() resolves
   updateChecksLocked: boolean | null;
 
@@ -50,7 +53,7 @@ interface SettingsStore {
   checkCustomSounds: () => Promise<void>;
   setPostProcessProvider: (providerId: string) => Promise<void>;
   updatePostProcessSetting: (
-    settingType: "base_url" | "api_key" | "model",
+    settingType: "base_url" | "model",
     providerId: string,
     value: string,
   ) => Promise<void>;
@@ -62,10 +65,12 @@ interface SettingsStore {
     providerId: string,
     apiFormat: PostProcessApiFormat,
   ) => Promise<void>;
+  /** Keeps the key, or deletes it when empty. Resolves to whether it did. */
   updatePostProcessApiKey: (
     providerId: string,
     apiKey: string,
-  ) => Promise<void>;
+  ) => Promise<boolean>;
+  refreshProvidersWithKey: () => Promise<void>;
   updatePostProcessModel: (providerId: string, model: string) => Promise<void>;
   fetchPostProcessModels: (providerId: string) => Promise<string[]>;
   setPostProcessModelOptions: (providerId: string, models: string[]) => void;
@@ -256,6 +261,7 @@ export const useSettingsStore = create<SettingsStore>()(
     outputDevices: [],
     customSounds: { start: false, stop: false },
     postProcessModelOptions: {},
+    providersWithKey: [],
     updateChecksLocked: null,
 
     // Internal setters
@@ -526,7 +532,7 @@ export const useSettingsStore = create<SettingsStore>()(
 
     // Generic updater for post-processing provider settings
     updatePostProcessSetting: async (
-      settingType: "base_url" | "api_key" | "model",
+      settingType: "base_url" | "model",
       providerId: string,
       value: string,
     ) => {
@@ -538,8 +544,6 @@ export const useSettingsStore = create<SettingsStore>()(
       try {
         if (settingType === "base_url") {
           await commands.changePostProcessBaseUrlSetting(providerId, value);
-        } else if (settingType === "api_key") {
-          await commands.changePostProcessApiKeySetting(providerId, value);
         } else if (settingType === "model") {
           await commands.changePostProcessModelSetting(providerId, value);
         }
@@ -639,7 +643,39 @@ export const useSettingsStore = create<SettingsStore>()(
           [providerId]: [],
         },
       }));
-      return get().updatePostProcessSetting("api_key", providerId, apiKey);
+      const { setUpdating, refreshProvidersWithKey } = get();
+      const updateKey = `post_process_api_key:${providerId}`;
+      setUpdating(updateKey, true);
+      try {
+        const result = await commands.changePostProcessApiKeySetting(
+          providerId,
+          apiKey,
+        );
+        if (result.status === "error") {
+          notify({
+            title: i18n.t(
+              apiKey
+                ? "settings.postProcessing.api.apiKey.saveFailed"
+                : "settings.postProcessing.api.apiKey.removeFailed",
+            ),
+            detail: result.error,
+            level: "error",
+          });
+        }
+        await refreshProvidersWithKey();
+        return result.status === "ok";
+      } finally {
+        setUpdating(updateKey, false);
+      }
+    },
+
+    refreshProvidersWithKey: async () => {
+      const result = await commands.getProvidersWithKey();
+      if (result.status === "ok") {
+        set({ providersWithKey: result.data });
+      } else {
+        console.error("Failed to read which providers have a key");
+      }
     },
 
     updatePostProcessModel: async (providerId, model) => {

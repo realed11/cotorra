@@ -1,4 +1,4 @@
-import { useCallback, useMemo } from "react";
+import { useCallback, useEffect, useMemo } from "react";
 import { useSettings } from "../../../hooks/useSettings";
 import {
   type PostProcessApiFormat,
@@ -18,8 +18,9 @@ type PostProcessProviderState = {
   apiFormat: PostProcessApiFormat;
   handleApiFormatChange: (value: PostProcessApiFormat) => void;
   isApiFormatUpdating: boolean;
-  apiKey: string;
-  handleApiKeyChange: (value: string) => void;
+  hasApiKey: boolean;
+  handleApiKeySave: (key: string) => Promise<boolean>;
+  handleApiKeyRemove: () => void;
   isApiKeyUpdating: boolean;
   model: string;
   handleModelChange: (value: string) => void;
@@ -43,7 +44,13 @@ export const usePostProcessProviderState = (): PostProcessProviderState => {
     updatePostProcessModel,
     fetchPostProcessModels,
     postProcessModelOptions,
+    providersWithKey,
+    refreshProvidersWithKey,
   } = useSettings();
+
+  useEffect(() => {
+    void refreshProvidersWithKey();
+  }, [refreshProvidersWithKey]);
 
   // Settings are guaranteed to have providers after migration
   const providers = settings?.post_process_providers || [];
@@ -62,7 +69,7 @@ export const usePostProcessProviderState = (): PostProcessProviderState => {
   // Use settings directly as single source of truth
   const baseUrl = selectedProvider?.base_url ?? "";
   const apiFormat = selectedProvider?.api_format ?? "openai";
-  const apiKey = settings?.post_process_api_keys?.[selectedProviderId] ?? "";
+  const hasApiKey = providersWithKey.includes(selectedProviderId);
   const model = settings?.post_process_models?.[selectedProviderId] ?? "";
 
   const providerOptions = useMemo<DropdownOption[]>(() => {
@@ -84,11 +91,13 @@ export const usePostProcessProviderState = (): PostProcessProviderState => {
       // Skip when the provider isn't configured yet (no API key / empty base URL)
       // to avoid unnecessary backend errors.
       const provider = providers.find((p) => p.id === providerId);
-      const apiKey = settings?.post_process_api_keys?.[providerId] ?? "";
       const hasBaseUrl = (provider?.base_url ?? "").trim() !== "";
-      const hasApiKey = apiKey.trim() !== "";
 
-      if (provider?.id === "custom" ? hasBaseUrl : hasApiKey) {
+      if (
+        provider?.id === "custom"
+          ? hasBaseUrl
+          : providersWithKey.includes(providerId)
+      ) {
         void fetchPostProcessModels(providerId);
       }
     },
@@ -97,7 +106,7 @@ export const usePostProcessProviderState = (): PostProcessProviderState => {
       setPostProcessProvider,
       fetchPostProcessModels,
       providers,
-      settings,
+      providersWithKey,
     ],
   );
 
@@ -123,15 +132,14 @@ export const usePostProcessProviderState = (): PostProcessProviderState => {
     [apiFormat, selectedProviderId, updatePostProcessApiFormat],
   );
 
-  const handleApiKeyChange = useCallback(
-    (value: string) => {
-      const trimmed = value.trim();
-      if (trimmed !== apiKey) {
-        void updatePostProcessApiKey(selectedProviderId, trimmed);
-      }
-    },
-    [apiKey, selectedProviderId, updatePostProcessApiKey],
+  const handleApiKeySave = useCallback(
+    (key: string) => updatePostProcessApiKey(selectedProviderId, key),
+    [selectedProviderId, updatePostProcessApiKey],
   );
+
+  const handleApiKeyRemove = useCallback(() => {
+    void updatePostProcessApiKey(selectedProviderId, "");
+  }, [selectedProviderId, updatePostProcessApiKey]);
 
   const handleModelChange = useCallback(
     (value: string) => {
@@ -216,8 +224,9 @@ export const usePostProcessProviderState = (): PostProcessProviderState => {
     apiFormat,
     handleApiFormatChange,
     isApiFormatUpdating,
-    apiKey,
-    handleApiKeyChange,
+    hasApiKey,
+    handleApiKeySave,
+    handleApiKeyRemove,
     isApiKeyUpdating,
     model,
     handleModelChange,

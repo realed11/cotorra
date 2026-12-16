@@ -364,9 +364,15 @@ pub enum LanguageDetectionMode {
     Always,
 }
 
-#[derive(Clone, Serialize, Deserialize, Type)]
+#[derive(Clone, Default, Serialize, Deserialize)]
 #[serde(transparent)]
 pub(crate) struct SecretMap(HashMap<String, String>);
+
+impl SecretMap {
+    fn has_none(&self) -> bool {
+        self.0.is_empty()
+    }
+}
 
 impl fmt::Debug for SecretMap {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -556,7 +562,11 @@ pub struct AppSettings {
     pub post_process_provider_id: String,
     #[serde(default = "default_post_process_providers")]
     pub post_process_providers: Vec<PostProcessProvider>,
-    #[serde(default = "default_post_process_api_keys")]
+    /// Keys a version up to 0.1.8 left here, until `provider_keys` moves them
+    /// to the Keychain. Nothing else is written to it, and the window never
+    /// gets it ([`AppSettings::for_window`]).
+    #[serde(default, skip_serializing_if = "SecretMap::has_none")]
+    #[specta(skip)]
     pub post_process_api_keys: SecretMap,
     #[serde(default = "default_post_process_models")]
     pub post_process_models: HashMap<String, String>,
@@ -934,14 +944,6 @@ fn default_post_process_providers() -> Vec<PostProcessProvider> {
     providers
 }
 
-fn default_post_process_api_keys() -> SecretMap {
-    let mut map = HashMap::new();
-    for provider in default_post_process_providers() {
-        map.insert(provider.id, String::new());
-    }
-    SecretMap(map)
-}
-
 fn default_post_process_models() -> HashMap<String, String> {
     let mut map = HashMap::new();
     for provider in default_post_process_providers() {
@@ -986,7 +988,12 @@ fn drop_retired_post_process_providers(settings: &mut AppSettings) -> bool {
     let before = settings.post_process_providers.len();
     settings.post_process_providers.retain(|p| p.id != retired);
     let mut changed = settings.post_process_providers.len() != before;
-    changed |= settings.post_process_api_keys.remove(retired).is_some();
+    // The empty values older versions kept for every provider say nothing.
+    let keys = settings.post_process_api_keys.len();
+    settings
+        .post_process_api_keys
+        .retain(|id, key| id != retired && !key.is_empty());
+    changed |= settings.post_process_api_keys.len() != keys;
     changed |= settings.post_process_models.remove(retired).is_some();
     if settings.post_process_provider_id == retired {
         settings.post_process_provider_id = default_post_process_provider_id();
@@ -1033,13 +1040,6 @@ fn ensure_post_process_defaults(settings: &mut AppSettings) -> bool {
                 settings.post_process_providers.push(provider.clone());
                 changed = true;
             }
-        }
-
-        if !settings.post_process_api_keys.contains_key(&provider.id) {
-            settings
-                .post_process_api_keys
-                .insert(provider.id.clone(), String::new());
-            changed = true;
         }
 
         if !settings.post_process_models.contains_key(&provider.id) {
@@ -1143,7 +1143,7 @@ pub fn get_default_settings() -> AppSettings {
         post_process_enabled: default_post_process_enabled(),
         post_process_provider_id: default_post_process_provider_id(),
         post_process_providers: default_post_process_providers(),
-        post_process_api_keys: default_post_process_api_keys(),
+        post_process_api_keys: SecretMap::default(),
         post_process_models: default_post_process_models(),
         post_process_prompts: default_post_process_prompts(),
         post_process_selected_prompt_id: None,
@@ -1198,6 +1198,12 @@ impl Default for AppSettings {
 pub const LANGUAGE_DETECTION_WINDOW_SECS: std::ops::RangeInclusive<u32> = 2..=30;
 
 impl AppSettings {
+    /// These settings as the window gets them: without the providers' keys.
+    pub fn for_window(mut self) -> Self {
+        self.post_process_api_keys.clear();
+        self
+    }
+
     /// Samples (16 kHz) of speech the language detector hears.
     pub fn language_detection_window_samples(&self) -> usize {
         let (min, max) = LANGUAGE_DETECTION_WINDOW_SECS.into_inner();

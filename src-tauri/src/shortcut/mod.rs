@@ -1168,18 +1168,23 @@ fn validate_provider_exists(
     Ok(())
 }
 
+/// Keeps a provider's key in the Keychain, or deletes it when it is empty.
 #[tauri::command]
 #[specta::specta]
-pub fn change_post_process_api_key_setting(
+pub async fn change_post_process_api_key_setting(
     app: AppHandle,
     provider_id: String,
     api_key: String,
 ) -> Result<(), String> {
-    let mut settings = settings::get_settings(&app);
-    validate_provider_exists(&settings, &provider_id)?;
-    settings.post_process_api_keys.insert(provider_id, api_key);
-    settings::write_settings(&app, settings);
-    Ok(())
+    validate_provider_exists(&settings::get_settings(&app), &provider_id)?;
+    crate::provider_keys::change(&app, provider_id, api_key).await
+}
+
+/// The providers that have a key. The keys themselves stay in the backend.
+#[tauri::command]
+#[specta::specta]
+pub async fn get_providers_with_key(app: AppHandle) -> Result<Vec<String>, String> {
+    crate::provider_keys::saved(&app).await
 }
 
 #[tauri::command]
@@ -1298,11 +1303,7 @@ pub async fn fetch_post_process_models(
         .ok_or_else(|| format!("Provider '{}' not found", provider_id))?;
 
     // Get API key
-    let api_key = settings
-        .post_process_api_keys
-        .get(&provider_id)
-        .cloned()
-        .unwrap_or_default();
+    let api_key = crate::provider_keys::read(&app, &settings, &provider_id).await?;
 
     // Skip fetching if no API key for providers that typically need one
     if api_key.trim().is_empty() && provider.id != "custom" {

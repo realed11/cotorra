@@ -29,6 +29,7 @@ mod output_rules;
 mod overlay;
 mod paste_tx;
 pub mod portable;
+mod provider_keys;
 mod recovery;
 mod saved_clipboard;
 mod secure_input;
@@ -728,6 +729,7 @@ pub fn run(cli_args: CliArgs) {
             shortcut::change_post_process_base_url_setting,
             shortcut::change_post_process_api_format_setting,
             shortcut::change_post_process_api_key_setting,
+            shortcut::get_providers_with_key,
             shortcut::change_post_process_model_setting,
             shortcut::set_post_process_provider,
             shortcut::fetch_post_process_models,
@@ -1127,6 +1129,7 @@ pub fn run(cli_args: CliArgs) {
             app.manage(TranscriptionCoordinator::new(app_handle.clone()));
 
             initialize_core_logic(&app_handle);
+            provider_keys::move_to_keychain(&app_handle);
 
             if let Err(e) = app_menu::install(&app_handle) {
                 log::warn!("Could not add to the application menu: {e}");

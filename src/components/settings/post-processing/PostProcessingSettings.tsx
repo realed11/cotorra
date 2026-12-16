@@ -111,11 +111,11 @@ const PostProcessingSettingsApiComponent: React.FC = () => {
       >
         <div className="flex items-center gap-2">
           <ApiKeyField
-            value={state.apiKey}
-            onBlur={state.handleApiKeyChange}
-            placeholder={t("settings.postProcessing.api.apiKey.placeholder")}
+            key={state.selectedProviderId}
+            saved={state.hasApiKey}
+            onSave={state.handleApiKeySave}
+            onRemove={state.handleApiKeyRemove}
             disabled={state.isApiKeyUpdating}
-            className="min-w-[320px]"
           />
         </div>
       </SettingContainer>

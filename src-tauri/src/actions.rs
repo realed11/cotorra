@@ -224,6 +224,7 @@ enum PostProcessOutcome {
 async fn post_process_transcription(
     settings: &AppSettings,
     transcription: &str,
+    key: impl std::future::Future<Output = Result<String, String>>,
 ) -> PostProcessOutcome {
     if is_blank_transcription(transcription) {
         debug!("Post-processing skipped because the transcription is empty");
@@ -285,11 +286,13 @@ async fn post_process_transcription(
         provider.id, model
     );
 
-    let api_key = settings
-        .post_process_api_keys
-        .get(&provider.id)
-        .cloned()
-        .unwrap_or_default();
+    let api_key = match key.await {
+        Ok(key) => key,
+        Err(e) => {
+            error!("Post-processing failed: no key for '{}': {e}", provider.id);
+            return PostProcessOutcome::Failed;
+        }
+    };
 
     // Ask these providers to skip reasoning/thinking — post-processing rarely
     // benefits from it and it adds seconds of latency. llm_client picks the
@@ -490,7 +493,11 @@ pub(crate) async fn process_transcription_output(
         // A reply that's blank once cleaned is no better than none.
         let outcome = match tokio::time::timeout(
             POST_PROCESS_TIMEOUT,
-            post_process_transcription(&settings, &final_text),
+            post_process_transcription(
+                &settings,
+                &final_text,
+                crate::provider_keys::read(app, &settings, &settings.post_process_provider_id),
+            ),
         )
         .await
         {
@@ -1621,7 +1628,11 @@ mod tests {
     }
 
     fn run_post_process(settings: &AppSettings, transcription: &str) -> PostProcessOutcome {
-        tauri::async_runtime::block_on(post_process_transcription(settings, transcription))
+        tauri::async_runtime::block_on(post_process_transcription(
+            settings,
+            transcription,
+            future::ready(Ok(String::new())),
+        ))
     }
 
     #[test]
