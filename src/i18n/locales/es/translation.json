@@ -621,7 +621,7 @@
           "title": "Clave API",
           "description": "Clave API para el proveedor seleccionado. Se guarda en el Llavero de macOS.",
           "placeholder": "sk-...",
-          "saved": "Guardada en el Llavero",
+          "saved": "Clave guardada",
           "remove": "Quitar",
           "saveFailed": "No se ha podido guardar la clave en el Llavero",
           "removeFailed": "No se ha podido quitar la clave del Llavero"

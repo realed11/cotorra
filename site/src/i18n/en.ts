@@ -251,7 +251,7 @@ const en: Copy = {
               "<strong>Your audio and your text.</strong> Speech recognition and cleanup run on your Mac. The history of your dictations and their recordings is stored in <code>~/Library/Application Support/dev.cotorra.app</code>. By default, Cotorra keeps the last 200 dictations. You can change the limit or choose a time period in Settings. If you cancel while recording, Cotorra can keep the audio for recovery when it has at least a second of speech. Saved dictations and file transcriptions stay until you delete them.",
               "<strong>Daily word counts and speaking time</strong> remain after you delete dictations. These totals contain neither text nor audio.",
               "<strong>Your vocabulary, shortcuts and settings</strong> live in the same folder. Cotorra does not encrypt your settings, your history or your recordings. Keep this folder private when asking for help.",
-              "<strong>Provider keys</strong> you add are kept in the macOS Keychain, encrypted by the system. Up to version 0.1.8 they were in <code>settings_store.json</code>; later versions move them to the Keychain when they open and take them out of that file.",
+              "<strong>Provider keys</strong> you add are kept in the macOS Keychain, encrypted by the system. Up to version 0.1.8 they were in <code>settings_store.json</code>; later versions move them to the Keychain when they open and take them out of that file. One the Keychain refuses stays in that file and is tried again the next time.",
               "<strong>The app’s log</strong>, in <code>~/Library/Logs/dev.cotorra.app</code>. Nothing sends it anywhere. If you report a problem, you choose what to copy.",
             ],
           },

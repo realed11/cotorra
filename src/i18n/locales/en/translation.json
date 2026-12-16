@@ -621,7 +621,7 @@
           "title": "API Key",
           "description": "API key for the selected provider. It is kept in the macOS Keychain.",
           "placeholder": "sk-...",
-          "saved": "Kept in the Keychain",
+          "saved": "Key saved",
           "remove": "Remove",
           "saveFailed": "The key could not be saved in the Keychain",
           "removeFailed": "The key could not be removed from the Keychain"

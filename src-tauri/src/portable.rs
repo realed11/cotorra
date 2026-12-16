@@ -24,7 +24,15 @@ pub fn init() {
         // the installed app's settings, history or logs.
         if cfg!(debug_assertions) {
             if let Some(data_dir) = std::env::var_os("COTORRA_DATA_DIR").map(PathBuf::from) {
-                std::fs::create_dir_all(&data_dir).ok()?;
+                // Going on with the app's own data, or its keys, is what
+                // whoever set it meant to avoid.
+                if let Err(e) = std::fs::create_dir_all(&data_dir) {
+                    eprintln!(
+                        "[portable] COTORRA_DATA_DIR cannot be used ({}): {e}",
+                        data_dir.display()
+                    );
+                    std::process::exit(1);
+                }
                 let hf_home = hugging_face_home(&data_dir);
                 std::env::set_var("HF_HOME", &hf_home);
                 eprintln!(

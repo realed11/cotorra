@@ -4,7 +4,7 @@ import { Button } from "../../ui/Button";
 import { Input } from "../../ui/Input";
 
 interface ApiKeyFieldProps {
-  /** Whether the Keychain has a key for this provider. The key itself never
+  /** Whether this provider has a key. The key itself never
    *  reaches the window. */
   saved: boolean;
   /** Resolves to whether the key was kept, so a refused one stays typed. */

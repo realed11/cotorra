@@ -20,7 +20,9 @@ use security_framework::item::{ItemClass, ItemSearchOptions};
 use security_framework::passwords::{
     delete_generic_password, get_generic_password, set_generic_password,
 };
-use std::collections::HashMap;
+use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 use tauri::AppHandle;
 use tauri_plugin_store::StoreExt;
 
@@ -92,40 +94,70 @@ impl KeyStore for Keychain {
     }
 }
 
-/// Writes a key and reads it back.
+/// Writes a key and reads it back. When that fails the key there was before
+/// is put back, so a replacement that goes wrong does not take it away.
 fn write_checked(store: &dyn KeyStore, provider_id: &str, key: &str) -> Result<(), String> {
-    store.write(provider_id, key)?;
-    match store.read(provider_id)? {
-        Some(read) if read == key => Ok(()),
-        _ => Err("the key read back is not the one written".to_string()),
+    let before = store.read(provider_id)?;
+    let written = store
+        .write(provider_id, key)
+        .and_then(|()| match store.read(provider_id)? {
+            Some(read) if read == key => Ok(()),
+            _ => Err("the key read back is not the one written".to_string()),
+        });
+    written.map_err(|e| {
+        let restored = match before {
+            Some(before) => store.write(provider_id, &before),
+            None => store.delete(provider_id),
+        };
+        match restored {
+            Ok(()) => e,
+            Err(restore) => format!("{e}; nor could what was there be put back: {restore}"),
+        }
+    })
+}
+
+/// One change of the keys at a time, whether the move at launch or an edit.
+/// Holds, per provider, the turn of the last edit made.
+static CHANGES: Mutex<BTreeMap<String, u64>> = Mutex::new(BTreeMap::new());
+
+/// The turn of each edit, taken when the window asks for it: the threads that
+/// make them may start in another order.
+static TURNS: AtomicU64 = AtomicU64::new(1);
+
+/// Runs `edit`, unless a later edit of the same provider is already made.
+fn in_turn(
+    made: &mut BTreeMap<String, u64>,
+    provider_id: &str,
+    turn: u64,
+    edit: impl FnOnce() -> Result<(), String>,
+) -> Result<(), String> {
+    if made.get(provider_id).is_some_and(|last| *last > turn) {
+        return Ok(());
     }
+    edit()?;
+    made.insert(provider_id.to_string(), turn);
+    Ok(())
 }
 
-/// The keys of `stored` that are now in `keys`, as they were in the settings.
-/// One already in `keys` is replaced: the settings only hold a key that has
-/// not been moved, or that an older version saved after the move.
-fn copy_keys(stored: &HashMap<String, String>, keys: &dyn KeyStore) -> HashMap<String, String> {
-    stored
-        .iter()
-        .filter(|(_, key)| !key.trim().is_empty())
-        .filter(
-            |(provider_id, key)| match write_checked(keys, provider_id, key.trim()) {
-                Ok(()) => true,
-                Err(e) => {
-                    warn!("The key of '{provider_id}' stays in the settings: {e}");
-                    false
-                }
-            },
-        )
-        .map(|(provider_id, key)| (provider_id.clone(), key.clone()))
-        .collect()
+fn changes() -> MutexGuard<'static, BTreeMap<String, u64>> {
+    CHANGES.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// Takes `moved` out of the settings, except a key that has changed since.
-fn forget(settings: &mut AppSettings, moved: &HashMap<String, String>) {
-    settings
-        .post_process_api_keys
-        .retain(|provider_id, key| moved.get(provider_id) != Some(key));
+/// Puts the key `settings` hold for `provider_id` in `keys` and takes it out
+/// of them. Whether it did; a key that could not be moved stays. One already
+/// in `keys` is replaced: the settings only hold a key that has not been
+/// moved, or that an older version saved after the move.
+fn move_key(settings: &mut AppSettings, provider_id: &str, keys: &dyn KeyStore) -> bool {
+    let Some(key) = unmoved(settings, provider_id) else {
+        return false;
+    };
+    match write_checked(keys, provider_id, &key) {
+        Ok(()) => settings.post_process_api_keys.remove(provider_id).is_some(),
+        Err(e) => {
+            warn!("The key of '{provider_id}' stays in the settings: {e}");
+            false
+        }
+    }
 }
 
 /// Writes the settings to disk now, so that a key taken out of them is not
@@ -151,16 +183,23 @@ pub fn move_to_keychain(app: &AppHandle) {
     let spawned = std::thread::Builder::new()
         .name("provider-keys".into())
         .spawn(move || {
+            let keys = Keychain::of(&app);
             let stored = settings::get_settings(&app).post_process_api_keys.clone();
-            let moved = copy_keys(&stored, &Keychain::of(&app));
-            if moved.is_empty() {
-                return;
-            }
-            let mut settings = settings::get_settings(&app);
-            forget(&mut settings, &moved);
-            match write_now(&app, settings) {
-                Ok(()) => info!("Moved {} provider keys to the Keychain", moved.len()),
-                Err(e) => warn!("Provider keys are in the Keychain, but {e}"),
+            for provider_id in stored.keys() {
+                // Read again with the turn taken: an edit may have gone first,
+                // and then there is nothing left to move.
+                let _changes = changes();
+                let mut moved = settings::get_settings(&app);
+                if !move_key(&mut moved, provider_id, &keys) {
+                    continue;
+                }
+                // What was written while the Keychain answered is kept.
+                let mut settings = settings::get_settings(&app);
+                settings.post_process_api_keys = moved.post_process_api_keys;
+                match write_now(&app, settings) {
+                    Ok(()) => info!("Moved the key of '{provider_id}' to the Keychain"),
+                    Err(e) => warn!("The key of '{provider_id}' is in the Keychain, but {e}"),
+                }
             }
         });
     if let Err(e) = spawned {
@@ -203,21 +242,24 @@ pub async fn read(
 /// empty. A key the Keychain does not take is not kept anywhere.
 pub async fn change(app: &AppHandle, provider_id: String, key: String) -> Result<(), String> {
     let app = app.clone();
+    let turn = TURNS.fetch_add(1, Ordering::SeqCst);
     blocking(move || {
-        let keys = Keychain::of(&app);
-        match key.trim() {
-            "" => keys.delete(&provider_id)?,
-            key => write_checked(&keys, &provider_id, key)?,
-        }
-        let mut settings = settings::get_settings(&app);
-        if settings
-            .post_process_api_keys
-            .remove(&provider_id)
-            .is_some()
-        {
-            write_now(&app, settings)?;
-        }
-        Ok(())
+        in_turn(&mut changes(), &provider_id, turn, || {
+            let keys = Keychain::of(&app);
+            match key.trim() {
+                "" => keys.delete(&provider_id)?,
+                key => write_checked(&keys, &provider_id, key)?,
+            }
+            let mut settings = settings::get_settings(&app);
+            if settings
+                .post_process_api_keys
+                .remove(&provider_id)
+                .is_some()
+            {
+                write_now(&app, settings)?;
+            }
+            Ok(())
+        })
     })
     .await
 }
@@ -244,20 +286,22 @@ pub async fn saved(app: &AppHandle) -> Result<Vec<String>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::cell::RefCell;
+    use std::cell::{Cell, RefCell};
+    use std::collections::HashMap;
 
     /// A Keychain in memory; `broken` refuses that provider's key, and
-    /// `garbles` gives back another one.
+    /// `garbles` gives back another one once, after it is written.
     #[derive(Default)]
     struct Fake {
         keys: RefCell<HashMap<String, String>>,
         broken: Option<&'static str>,
         garbles: Option<&'static str>,
+        garbled: Cell<bool>,
     }
 
     impl KeyStore for Fake {
         fn read(&self, id: &str) -> Result<Option<String>, String> {
-            if self.garbles == Some(id) {
+            if self.garbled.take() {
                 return Ok(Some("otra".into()));
             }
             Ok(self.keys.borrow().get(id).cloned())
@@ -266,6 +310,7 @@ mod tests {
             if self.broken == Some(id) {
                 return Err("refused".into());
             }
+            self.garbled.set(self.garbles == Some(id));
             self.keys.borrow_mut().insert(id.into(), key.into());
             Ok(())
         }
@@ -301,8 +346,9 @@ mod tests {
             ("groq", "ficticia-2"),
             ("custom", "ficticia-3"),
         ]);
-        let moved = copy_keys(&settings.post_process_api_keys, &keys);
-        forget(&mut settings, &moved);
+        for id in ["openai", "anthropic", "groq", "custom"] {
+            assert_eq!(move_key(&mut settings, id, &keys), id == "openai");
+        }
 
         assert_eq!(keys.read("openai").unwrap().as_deref(), Some("ficticia-1"));
         assert_eq!(unmoved(&settings, "openai"), None);
@@ -316,16 +362,58 @@ mod tests {
     }
 
     #[test]
-    fn a_key_changed_during_the_move_is_kept() {
+    fn a_key_edited_before_its_move_is_not_written_back() {
+        // An edit takes the old key out of the settings, so the move, which
+        // reads them again, has nothing to write over the new one.
         let keys = Fake::default();
-        let stored = settings_with(&[("openai", "ficticia-1")]);
-        let moved = copy_keys(&stored.post_process_api_keys, &keys);
-        let mut settings = settings_with(&[("openai", "ficticia-nueva")]);
-        forget(&mut settings, &moved);
+        keys.write("openai", "ficticia-nueva").unwrap();
+        let mut settings = settings_with(&[]);
+        assert!(!move_key(&mut settings, "openai", &keys));
         assert_eq!(
-            unmoved(&settings, "openai").as_deref(),
+            keys.read("openai").unwrap().as_deref(),
             Some("ficticia-nueva")
         );
+    }
+
+    #[test]
+    fn a_replacement_that_fails_leaves_the_key_there_was() {
+        let keys = Fake {
+            garbles: Some("openai"),
+            ..Fake::default()
+        };
+        keys.keys
+            .borrow_mut()
+            .insert("openai".into(), "ficticia-1".into());
+        let error = write_checked(&keys, "openai", "ficticia-2").unwrap_err();
+        assert!(!error.contains("ficticia"));
+        assert_eq!(
+            keys.keys.borrow().get("openai").map(String::as_str),
+            Some("ficticia-1")
+        );
+        // And nothing where there was nothing.
+        let keys = Fake {
+            garbles: Some("groq"),
+            ..Fake::default()
+        };
+        assert!(write_checked(&keys, "groq", "ficticia-2").is_err());
+        assert!(!keys.has("groq").unwrap());
+    }
+
+    #[test]
+    fn the_last_edit_asked_for_wins() {
+        let mut made = BTreeMap::new();
+        let done = RefCell::new(Vec::new());
+        let mut edit = |id: &str, turn| {
+            in_turn(&mut made, id, turn, || {
+                done.borrow_mut().push(turn);
+                Ok(())
+            })
+        };
+        edit("openai", 2).unwrap();
+        edit("openai", 1).unwrap();
+        edit("groq", 1).unwrap();
+        edit("openai", 3).unwrap();
+        assert_eq!(*done.borrow(), [2, 1, 3]);
     }
 
     #[test]

@@ -1106,7 +1106,7 @@ impl ShortcutAction for TranscribeAction {
                                     // Saved before the rules are done: the
                                     // user's hook may take half a minute.
                                     let kept = saved.and_then(|entry| match pasted_rx.recv() {
-                                        Ok(text) => hm_for_history.set_pasted_text(entry.id, &text),
+                                        Ok(text) => hm_for_history.set_pasted_text(&entry, &text),
                                         Err(_) => Ok(()),
                                     });
                                     if let Err(err) = kept {

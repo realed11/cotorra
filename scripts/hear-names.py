@@ -77,6 +77,8 @@ def main():
             check=True,
             capture_output=True,
             text=True,
+            # What the model wrote, before the list mends it.
+            env={**os.environ, "COTORRA_KNOWN_NAMES": "0"},
         ).stdout.splitlines()
     heard = collections.defaultdict(collections.Counter)
     for line in lines:

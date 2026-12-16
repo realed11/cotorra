@@ -1,37 +1,39 @@
 # Names the speech model hears some other way, and how it writes them.
 # One per line: the name, a tab, its forms between commas. A form in lower
 # case matches in any case; one with capitals must be written just so, for
-# words that are only a name with them. See known_names.rs before adding one.
+# words that are only a name with them; one after "es:" counts in a Spanish
+# dictation only, for words that mean something in English. See
+# known_names.rs before adding one.
 
 # Hosting, infrastructure and data
 Vercel	bercel, bersel, bercell, versel, vercel
 Netlify	netlyvy, netlife, nellify, netrifa, netlify
-Supabase	superbase, supa base, su pavase, su paveris, su pavéis, supavales, supabase
+Supabase	supa base, su pavase, su paveris, su pavéis, supavales, supabase, Superbase
 Firebase	ferrovase, firevis, firebase, Fire Base
 Cloudflare	claude flare, cloud flare, cloroflare, cloflar, cloudflare
-Heroku	hiroku, heroku
+Heroku	es:hiroku, heroku
 DigitalOcean	digital ozan, digitalocean, Digital Ocean
 Hetzner	hetznor, etzner, etsner, hetzner
 Kubernetes	cubanets, kubernetes
 Ansible	ansible
-CircleCI	circle ci, circle sí, circleci
+CircleCI	circle ci, circleci
 Grafana	grafana
 Prometheus	prometeus
 Datadog	datadoc, datadog, Data Dog
-Sentry	centry
-New Relic	neurelic, neo relief
+Sentry	es:centry
+New Relic	neurelic, es:neo relief
 Postgres	postgaz, postgres
 PostgreSQL	postgres sql, postgur sql, postgar sql, postgres sequel, postgresequel, postgresql
 MySQL	mysql
 MongoDB	mongo db, mongolibri, mongolibre, mongodb
 Redis	redis, reddis
-SQLite	sq lite, sql lite, sequel light, ese culite, ese qlight, sqlite
-Elasticsearch	elastics arc, elasticsark, elasticsearch, Elastic Search
+SQLite	sq lite, es:sql lite, es:sequel light, ese qlight, sqlite
+Elasticsearch	es:elastics arc, elasticsark, elasticsearch, Elastic Search
 RabbitMQ	rabbit mq, ramet mq, ramit mq, rabbitmp, ravitemq, rabbitmq
 BigQuery	bigkery, bigquery, Big Query
-Databricks	data bricks, databricks
+Databricks	es:data bricks, databricks
 Fivetran	fibetran, fivitran, fivitron, fivotron, fibetram, filmetran, fairtran, fivetran
-Airbyte	airbite, irvite, airbyte
+Airbyte	airbite, airbyte
 PlanetScale	Planet Scale, planetscale
 Upstash	outstash, appstash, upstash
 Hasura	jasura, hasura
@@ -41,11 +43,11 @@ CloudFront	Cloud Front, crowfront, clawfronts, cloudfront
 Cloud Run	cloudrun, clorun, claudran
 SageMaker	satemaker, sargemacker, sagemaker
 Vertex AI	vertexai, vertex ai
-Google Cloud	google cloth, google cloud
+Google Cloud	es:google cloth, google cloud
 Hostinger	ostinger, ostiger, hostiger, hostinger
-GoDaddy	go daddy, goudadio, godaddy
+GoDaddy	es:go daddy, goudadio, godaddy
 Namecheap	namechip, namacheek, neimchi, namecheap
-SiteGround	site ground, citegrom, siteground
+SiteGround	es:site ground, citegrom, siteground
 
 # Development
 GitHub	git hub, github
@@ -53,20 +55,19 @@ GitLab	git lab, gitlab
 Bitbucket	bitbucket, Bit Bucket
 Drizzle	drizle
 GraphQL	grabql, graph ql, graphql
-TypeScript	tiempo script, type script, typescript
-JavaScript	java script, javascript
-Next.js	nextjs, next js, next. js, nextgs, next.js
+TypeScript	tiempo script, es:type script, typescript
+JavaScript	es:java script, javascript
+Next.js	nextjs, next js, nextgs, next.js
 Nuxt	naxt, nuxte, nuxt
 Svelte	sveld, spelte, sverte, svelt
-SvelteKit	svelte kit, svelkkid, svelkit, sveltequit, speltekit, suerte kit, smerkit, smeltkit, sveltekit
+SvelteKit	es:svelte kit, svelkkid, svelkit, sveltequit, speltekit, smerkit, smeltkit, sveltekit
 Webpack	bedpack, wimpack, webpack, Web Pack
 Tailwind	taywin, tailwin, taiwing
 shadcn	shadkn, chatcn, shatsian
 React Native	react native
 Angular	agular
-Node.js	no de js, node js, nodejs, nodeis, node.js
+Node.js	node js, nodejs, nodeis, node.js
 pnpm	PNPM
-npm	NPM
 Tauri	taurio, tauri
 SwiftUI	swift ui, swift ioi, swiftui
 Kotlin	cotmin, kotlin
@@ -76,53 +77,54 @@ Vitest	vitust, viteste, bytest, bitest, vitest
 Storybook	storybok
 ESLint	esland, eslink, eslings, eslint
 tRPC	trpc
-Zustand	sustang, sustan, sustand, zustend, zustand
+Zustand	sustang, sustand, zustend, zustand
 Redux	redus
 Laravel	larabel, lariville, larivel, larival, laravel
 Django	django
 FastAPI	fastappi, fastappy, fastapi, Fast API
-Turborepo	turbo repo, turbo ripo, turboripo, turborripo, turboreco, tribaripo, tubaripo, turborepo
+Turborepo	es:turbo repo, turbo ripo, turboripo, turborripo, turboreco, tribaripo, tubaripo, turborepo
 Homebrew	omebreu, hombru, obrew
 Puppeteer	pupeter, pupeteer, papetir
 Firecrawl	firecrable, firecrawl
 Apify	appify, apivi, epify, apify
 Sourcegraph	Source Graph, sourcegrap, sourcegraph
-JetBrains	jet brains, jet branes, jetbrains
+JetBrains	es:jet brains, es:jet branes, jetbrains
 IntelliJ	integjai, integj, intellij
-PyCharm	pie charm, pi charm, picharm, playcharm, pycharm
-VS Code	versus code, bs code, v scode, vs code
-Visual Studio Code	visual studio core, visual studio code
-Swagger	swager
+PyCharm	es:pie charm, es:pi charm, picharm, playcharm, pycharm
+VS Code	es:versus code, bs code, v scode, vs code
+Visual Studio Code	es:visual studio core, visual studio code
+Swagger	es:swager
 Nginx	nginx
 Stack Overflow	stackoverflow
 
 # AI
 OpenAI	Open AI, openai
 ChatGPT	chat gpt, chat-gpt, chat y ept, chatgrpt, chatgpt
-Claude Code	Cloud Code, clog code, cloth code, clawed code, cloud ecode, claude code
+Claude Code	Cloud Code, es:clog code, es:cloth code, es:clawed code, es:cloud ecode, claude code
+Google Cloud Code	google cloud code
 Anthropic	antropic, anthropica
 Copilot	copyrot, compilot, compailot, copaimot, callpilot
-Ollama	oyama, olama, ollama
-Hugging Face	haggingface, hagginface, hugging face
-LangChain	lanchain, landchain, land chain, lang chain, langchain
+Ollama	es:oyama, olama, ollama
+Hugging Face	haggingface, hagginface, es:hugging face
+LangChain	lanchain, landchain, es:land chain, lang chain, langchain
 Langfuse	landfuse, lagfus, langfrues, langfuse
-LlamaIndex	lama index, llama index, yama index, jama index, llamaindex
+LlamaIndex	es:lama index, llama index, yama index, jama index, llamaindex
 CrewAI	cru ai, crewai, Crew AI
 Midjourney	Mid Journey, midforney, mirjourney, midjourney
-ElevenLabs	11 labs, eleven labs, elevenlabs
+ElevenLabs	es:eleven labs, elevenlabs, 11 Labs, es:11 labs
 DeepSeek	dipsic, deep seek, deepseek
-Grok	groke, grock
+Grok	es:groke, es:grock
 Lovable	lo vable
 Replit	replit
-Parakeet	parakit, paraket
+Parakeet	es:parakit, es:paraket
 Nvidia	nvidia
-Qwen	quen, kwen, qwen
+Qwen	es:quen, kwen, qwen
 Pinecone	penacone, pinecong, pinecome
 DeepL	deeple, deepel, deep l, deepl
-Stable Diffusion	stable diffuson, estable difusión
+Stable Diffusion	stable diffuson
 NotebookLM	notebook lm, notebook lem, notebooklm
-OpenRouter	Open Router, openrouter, open rotter
-Weaviate	beaviate, eviate, webviat, weaviate
+OpenRouter	Open Router, openrouter, es:open rotter
+Weaviate	beaviate, webviat, weaviate
 
 # Work and automation
 ClickUp	Click Up, clickapp, clickup
@@ -133,24 +135,24 @@ Webflow	Web Flow, verflow, wenflow, wemblo, webflow
 WordPress	Word Press, glordpress, wordpress
 Shopify	spopify, fopify, soprifa, shopify
 WooCommerce	woo commerce, woocommerce
-PrestaShop	presta shop, presto shop, prista shop, prestachop, prestahop, prestasop, prestashop
+PrestaShop	presta shop, es:presto shop, prista shop, prestachop, prestahop, prestasop, prestashop
 Magento	mallento, maguento, magento
-Calendly	calendry, calendri, calendarly, calendly
+Calendly	es:calendry, calendri, calendarly, calendly
 Typeform	Type Form, tipeform, typeform
 Evernote	el vernote, evernote
-Raycast	raicast, raycast
+Raycast	raicast
 Zendesk	sendesk, cendresk, zendesk
 Freshdesk	fresdesk, freshdesk, Fresh Desk
 Google Meet	googlemet, google meet
 Microsoft Teams	microsoft teams
 SharePoint	Share Point, sharepoint
-OneDrive	One Drive, onel drive, uan drive, onedrive
+OneDrive	es:One Drive, onel drive, uan drive, onedrive
 Power BI	powerbi, power bi
 Metabase	metavase, metabase
-1Password	One Password, onepassword, onepassboard, uno password, 1password
+1Password	es:One Password, onepassword, onepassboard, 1password
 Bitwarden	batwarden, bitbarden, bituarden, bitarden, habituarden, bitwarden
 LastPass	Last Pass, lastpass
-Contentful	con senful, contentful
+Contentful	con senful, es:contentful
 Strapi	strapi
 Prismic	prismac, prismic
 Storyblok	Story Block, storyblock, storyblok
@@ -160,14 +162,14 @@ Algolia	algonia, algolia
 
 # Marketing, sales and analytics
 PostHog	post hog, post-hog, posthogue, postjore, postcore, posthog
-Mixpanel	mis panel, mix panel, mixpinel, mixpittle, mixpanel
-HubSpot	hub spot, hubespot, amspot, javespot, harrispot, hubspot
+Mixpanel	es:mix panel, mixpinel, mixpittle, mixpanel
+HubSpot	es:hub spot, hubespot, amspot, javespot, harrispot, hubspot
 Salesforce	salesforce
-Pipedrive	pipe drive, pipadrive, pipdrive, pipedrive
-Mailchimp	mail chimp, milchamp, mychimp, mayochem, mailchimp
-Klaviyo	clavio, clavío, clevio, cleibio, klaviyo
+Pipedrive	es:pipe drive, pipadrive, pipdrive, pipedrive
+Mailchimp	es:mail chimp, milchamp, mychimp, mayochem, mailchimp
+Klaviyo	es:clavio, clavío, clevio, cleibio, klaviyo
 Brevo	brevo
-ActiveCampaign	Active Campaign, activecampaign
+ActiveCampaign	es:Active Campaign, activecampaign
 Beehiiv	beeheive, beehiiv
 Substack	sustack, substack
 Semrush	samrush, samrish, sembrus, sembrush, semrus, semrush
@@ -175,16 +177,16 @@ Ahrefs	arefs, ayrefs, erifs, ahrefs
 Google Analytics	google analytics
 Google Ads	google ads
 Google Search Console	google search console
-Looker Studio	locker studio, loker studio, lucker studio, looker studio
+Looker Studio	es:locker studio, es:loker studio, lucker studio, looker studio
 Hotjar	hotyar, hotger, hotjar, Hot Jar
 Supermetrics	supermetrix, supermetriz, supermetrics
 ZoomInfo	Zoom Info, suminfo, su mínfo, zoominfo
-Hootsuite	Hot Suite, hutsuite, hutsuit, otsuite, outsuite, hootsuite
+Hootsuite	es:Hot Suite, hutsuite, hutsuit, otsuite, outsuite, hootsuite
 Metricool	metricall, metrocool, metricol, metricul, metricool
 LinkedIn	Linked In, linkedin
 TikTok	tik tok, tiktok
 Instagram	instagram
-YouTube	you tube, youtube
+YouTube	es:you tube, youtube
 Pinterest	pinterest
 Reddit	reddit
 Spotify	spotify
@@ -195,24 +197,24 @@ Outbrain	outrain, outgrain, othrain, outbrain
 Criteo	creteo, criteo
 Similarweb	Similar Web, similarweb
 Customer.io	customer i.o, customer io, customer eo, customerio, customer.io
-Sendinblue	Sending Blue, sendin blue, sand in blue, sendy blue, sendinblue
+Sendinblue	es:Sending Blue, sendin blue, sendy blue, sendinblue
 Salesloft	salisloft, sailsluft, salesloft, Sales Loft
 Clearbit	clearbut, clarbit, clearbit, Clear Bit
 Twilio	tuilio, twilio
-SendGrid	send grid, sentgrid, sendergrid, syntgrid, sendgrid
-Mailgun	mail gun, melgan, mailgan, melgun, myelgun, mailgun
+SendGrid	es:send grid, sentgrid, sendergrid, syntgrid, sendgrid
+Mailgun	es:mail gun, mailgan, myelgun, mailgun
 Typefully	tipefully, typefully
-Hacker News	hacker news
-Y Combinator	y combinator, i combinator, ui combinator, wire combinator, wycombeator
-TechCrunch	tech crunch, tet crunch, techcrunch
-Crunchbase	crunch base, crunch bas, crunchbase
+Hacker News	es:hacker news
+Y Combinator	es:ui combinator, es:wire combinator, wycombeator, es:y combinator
+TechCrunch	es:tech crunch, tet crunch, techcrunch
+Crunchbase	es:crunch base, crunchbase
 AngelList	angelist, angellist, Angel List
 Behance	behance
 Unsplash	ansplash, ansplas, unsplash
 CapCut	Cap Cut, capcat, capcot, capcut
 
 # Payments, business and login
-PayPal	pay pal, paypal
+PayPal	es:pay pal, paypal
 Redsys	redsys
 Bizum	bisum, bizoom, bezum, besum, bizum
 Adyen	adien, adjen, adyen
@@ -220,17 +222,17 @@ Klarna	klarga, klarna
 Revolut	revolid, revolut
 Holded	holded
 Personio	personyo, personio
-Qonto	konto, qonto
-RevenueCat	revenue cat, revenue cad, revenuecut, revenucat, rebenueca, revenuecat
-Lemon Squeezy	lemon squeezie, lemon squeasy, emmo squizzie, lemon squeezy
-Chargebee	Charge B, chartby, chargeb, chargb, charchby, chargebee, Charge Bee
+Qonto	es:konto, qonto
+RevenueCat	es:revenue cat, es:revenue cad, revenuecut, revenucat, rebenueca, revenuecat
+Lemon Squeezy	lemon squeezie, lemon squeasy, emmo squizzie
+Chargebee	es:Charge B, chartby, chargeb, chargb, charchby, chargebee, Charge Bee
 Glovo	glavo, glovo
 Cabify	cabify
 Airbnb	air bnb, airbnb
 Deliveroo	delivaru, deliveru, delivero, deliveroo
-Auth0	Out Zero, auth zero, out0, orth0, audzero, outfero, auth0
+Auth0	es:auth zero, orth0, audzero, outfero, auth0
 Okta	okta
-WorkOS	work os, wercos, workos
+WorkOS	es:work os, wercos, workos
 QuickBooks	quickbooks, Quick Books
 Odoo	odoo
 Zoho	zoho

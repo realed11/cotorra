@@ -9,7 +9,7 @@
 use crate::actions::{output_text, run_output_actions};
 use crate::audio_toolkit::read_wav_samples;
 use crate::cleanup::{CapturedContext, CleanupManager};
-use crate::managers::history::HistoryManager;
+use crate::managers::history::{HistoryEntry, HistoryManager};
 use crate::managers::transcription::TranscriptionManager;
 use crate::notices::{self, Notice, NoticeAction, NoticeCode, NoticeSource};
 use crate::output_rules::{self, Rules};
@@ -114,7 +114,7 @@ pub fn recover(app: &AppHandle, entry_id: i64, paste: bool) -> Result<()> {
         }
     };
 
-    hm.update_transcription(
+    let entry = hm.update_transcription(
         entry_id,
         recovered.transcript.clone(),
         recovered.cleaned.clone(),
@@ -128,7 +128,7 @@ pub fn recover(app: &AppHandle, entry_id: i64, paste: bool) -> Result<()> {
         error!("Failed to record dictation stats: {e}");
     }
     if paste {
-        deliver(app, &hm, entry_id, recovered);
+        deliver(app, &hm, &entry, recovered);
     }
     Ok(())
 }
@@ -200,7 +200,7 @@ fn transcribe_and_clean(
 }
 
 /// Pastes the recovered text through the dictation's own output rules.
-fn deliver(app: &AppHandle, hm: &HistoryManager, entry_id: i64, recovered: Recovered) {
+fn deliver(app: &AppHandle, hm: &HistoryManager, entry: &HistoryEntry, recovered: Recovered) {
     let settings = get_settings(app);
     let context = recovered.context.context.as_ref();
     let rules = Rules::new(&settings, context, None);
@@ -225,7 +225,7 @@ fn deliver(app: &AppHandle, hm: &HistoryManager, entry_id: i64, recovered: Recov
         Some(code) => notices::raise(app, Notice::new(code, NoticeSource::Dictation)),
         None => utils::hide_recording_overlay(app),
     }
-    if let Err(e) = hm.set_pasted_text(entry_id, &pasted) {
+    if let Err(e) = hm.set_pasted_text(entry, &pasted) {
         error!("Failed to keep the recovered dictation's pasted text: {e}");
     }
 }
