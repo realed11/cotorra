@@ -1,7 +1,8 @@
 use crate::audio_toolkit::chunking;
 use crate::audio_toolkit::{
     apply_custom_words, apply_custom_words_near_misses, detect_output_language,
-    normalize_transcription_output, remove_filler_words, OutputLanguageEvidence,
+    normalize_transcription_output, remove_filler_words, restore_known_names,
+    OutputLanguageEvidence,
 };
 use crate::chinese_script::{chinese_variety_for_text, convert_chinese_script};
 use crate::engine_supervisor::{
@@ -1940,6 +1941,13 @@ fn post_process_transcription_text(
             )
         };
 
+        // After the user's own words, which always come first.
+        let corrected = restore_known_names(
+            &corrected,
+            &own_spellings(settings),
+            output_language.language(),
+        );
+
         let without_fillers = remove_filler_words(
             &corrected,
             &output_language,
@@ -1955,6 +1963,20 @@ fn post_process_transcription_text(
             String::new()
         }
     })
+}
+
+/// What the user wrote in their vocabulary, text shortcuts and corrections. The
+/// right side of a correction comes last: it is the spelling they ask for.
+fn own_spellings(settings: &AppSettings) -> Vec<&str> {
+    let shortcuts = settings.text_shortcuts.iter().map(|s| s.trigger.as_str());
+    let corrections = settings
+        .dictionary_corrections
+        .iter()
+        .flat_map(|c| [c.wrong.as_str(), c.right.as_str()]);
+    shortcuts
+        .chain(settings.custom_words.iter().map(String::as_str))
+        .chain(corrections)
+        .collect()
 }
 
 /// Converts live-preview text into the configured Chinese script as it
@@ -2599,6 +2621,37 @@ mod tests {
             &supported,
         );
         assert_eq!(near_miss, "i use Posthog every day");
+    }
+
+    #[test]
+    fn a_known_name_is_written_right_unless_the_user_has_it_otherwise() {
+        let supported = languages(&["en", "es"]);
+        let write = |settings: &AppSettings, text: &str| {
+            post_process_transcription_text(
+                text.to_string(),
+                settings,
+                true,
+                &OutputLanguageEvidence::Unknown,
+                &supported,
+            )
+        };
+        let heard = "Lo subimos a Bercel y lo miramos en post hog esta tarde.";
+        assert_eq!(
+            write(&AppSettings::default(), heard),
+            "Lo subimos a Vercel y lo miramos en PostHog esta tarde."
+        );
+        let settings = AppSettings {
+            custom_words: vec!["Posthog".to_string()],
+            dictionary_corrections: vec![crate::output_rules::corrections::DictionaryCorrection {
+                wrong: "Bercel".to_string(),
+                right: "Berçel".to_string(),
+            }],
+            ..Default::default()
+        };
+        assert_eq!(
+            write(&settings, heard),
+            "Lo subimos a Bercel y lo miramos en Posthog esta tarde."
+        );
     }
 
     #[test]
