@@ -4,9 +4,7 @@ import {
   ExclamationMarkBigIcon,
   Tick02Icon,
   Undo02Icon,
-  BookEditIcon,
   Cancel01Icon,
-  Copy01Icon,
   InformationCircleIcon,
 } from "@hugeicons/core-free-icons";
 import React, { useEffect, useRef, useState } from "react";
@@ -31,7 +29,6 @@ type BackendState =
   | "streaming"
   | "transcribing"
   | "processing"
-  | "idle"
   | "notice"
   | "live_notice";
 
@@ -43,9 +40,9 @@ interface OverlayView {
   notice: Notice | null;
 }
 
-// What the indicator draws: the live waveform, the "working" spinner, its
-// buttons while nothing is dictated, or a notice card.
-type Mode = "listening" | "working" | "idle" | "notice";
+// What the indicator draws: the live waveform, the "working" spinner or a
+// notice card.
+type Mode = "listening" | "working" | "notice";
 
 /** What the card's button says: an undo, unless the action is something
  *  else. */
@@ -73,9 +70,7 @@ const modeOf = (state: BackendState): Mode =>
     ? "listening"
     : state === "notice" || state === "live_notice"
       ? "notice"
-      : state === "idle"
-        ? "idle"
-        : "working";
+      : "working";
 
 // The app the dictation will go into, sent at the start of each recording.
 interface TargetApp {
@@ -313,13 +308,11 @@ const RecordingOverlay: React.FC = () => {
   const label =
     mode === "working"
       ? t(polishing ? "overlay.processing" : "overlay.transcribing")
-      : mode === "idle"
-        ? t("overlay.ready")
-        : !captureReady
-          ? t("overlay.arming")
-          : handsFree
-            ? t("overlay.handsFree")
-            : t("overlay.listening");
+      : !captureReady
+        ? t("overlay.arming")
+        : handsFree
+          ? t("overlay.handsFree")
+          : t("overlay.listening");
 
   // The pill's buttons must not start a drag of it.
   const noDrag = (event: React.PointerEvent) => event.stopPropagation();
@@ -347,12 +340,7 @@ const RecordingOverlay: React.FC = () => {
     : null;
   const action = notice?.action ?? null;
   const learned = notice?.code === "WordLearned" && notice.detail;
-  const outcome =
-    notice?.code === "WordLearned" || notice?.code === "LastDictationCopied"
-      ? "success"
-      : notice?.code === "NoDictationToCopy"
-        ? "warning"
-        : notice?.level;
+  const outcome = notice?.code === "WordLearned" ? "success" : notice?.level;
   const levelIcon =
     (notice && noticeDisplay(notice.code).icon) ??
     (outcome === "success"
@@ -372,7 +360,7 @@ const RecordingOverlay: React.FC = () => {
           cancelled && "is-cancelled",
           menu ? "is-menu" : `is-${mode}`,
           !menu && handsFree && "is-hands-free",
-          !menu && mode !== "idle" && app?.icon && "has-app",
+          !menu && app?.icon && "has-app",
         )}
         role="status"
         aria-label={label}
@@ -403,39 +391,6 @@ const RecordingOverlay: React.FC = () => {
                   {t(label)}
                 </button>
               ))}
-            </div>
-          ) : mode === "idle" ? (
-            <div className="ind-actions">
-              <button
-                className="ind-btn"
-                disabled={!pillOpen}
-                title={t("overlay.openApp")}
-                aria-label={t("overlay.openApp")}
-                onPointerDown={noDrag}
-                onClick={() => commands.openAppFromOverlay(false)}
-              >
-                <CotorraGlyph width={17} height={17} />
-              </button>
-              <button
-                className="ind-btn"
-                disabled={!pillOpen}
-                title={t("overlay.copyLast")}
-                aria-label={t("overlay.copyLast")}
-                onPointerDown={noDrag}
-                onClick={() => commands.copyLastDictationFromOverlay()}
-              >
-                <Icon icon={Copy01Icon} size={15} strokeWidth={2} />
-              </button>
-              <button
-                className="ind-btn"
-                disabled={!pillOpen}
-                title={t("overlay.addTerm")}
-                aria-label={t("overlay.addTerm")}
-                onPointerDown={noDrag}
-                onClick={() => commands.openAppFromOverlay(true)}
-              >
-                <Icon icon={BookEditIcon} size={15} strokeWidth={2} />
-              </button>
             </div>
           ) : (
             <>

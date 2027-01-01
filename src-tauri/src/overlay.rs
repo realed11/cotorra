@@ -3,7 +3,7 @@ use crate::input;
 use crate::managers::audio::AudioRecordingManager;
 use crate::notices::{self, Notice, NoticeAction, NoticeCode, NoticeLevel, NoticeSource};
 use crate::settings;
-use crate::settings::{OverlayAlign, OverlayPosition, OverlayStyle};
+use crate::settings::{OverlayAlign, OverlayPosition};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -31,8 +31,6 @@ const OVERLAY_HEIGHT: f64 = 50.0;
 const OVERLAY_STREAM_WIDTH: f64 = 400.0;
 const OVERLAY_STREAM_HEIGHT: f64 = 120.0;
 
-/// The pill with its buttons, while nothing is being dictated.
-const IDLE_STATE: &str = "idle";
 const NOTICE_STATE: &str = "notice";
 const LIVE_NOTICE_STATE: &str = "live_notice";
 
@@ -529,9 +527,6 @@ fn update_overlay_position_on_main(app_handle: &AppHandle) {
                 "overlay-placement",
                 (settings.overlay_position, settings.overlay_align),
             );
-            if idle_on_screen() {
-                pointer().shown_at = Some(Rect::new(x, y, width, height));
-            }
         }
     }
 }
@@ -649,284 +644,6 @@ fn hide_overlay(app_handle: &AppHandle, cancelled: bool) {
     });
 }
 
-// ---------- The pill while nothing is dictated ----------
-//
-// Nothing is shown while idle, so the pill's buttons need a way in: the
-// pointer resting on the strip of screen edge the pill rises from. A thread
-// reads the pointer a few times a second and does the rest on the main
-// thread, and only when the pointer is by that strip or the pill is up.
-
-/// How often the pointer is read.
-const POINTER_TICK: Duration = Duration::from_millis(150);
-/// How long the pointer rests on the strip before the pill comes up: long
-/// enough that a pointer crossing it on its way to the Dock brings nothing.
-const IDLE_DWELL: Duration = Duration::from_millis(350);
-/// How long the pill stays once the pointer has left it.
-const IDLE_LEAVE: Duration = Duration::from_millis(700);
-/// Centre the hover target on the pill at its configured anchor.
-const STRIP_WIDTH: f64 = 140.0;
-// Include the resting position of the pill itself, not just the gap
-// between it and the Dock. Dwell still filters out a passing pointer.
-const STRIP_DEPTH: f64 = 42.0;
-/// The pointer may be this far outside the pill's window and still hold it.
-const IDLE_SLACK: f64 = 8.0;
-/// Half the idle pill with its margin, for an indicator kept to a side.
-const IDLE_PILL_HALF: f64 = 64.0;
-/// The strip is worked out again after this long, in case the screens, the
-/// Dock or the pill's anchor changed.
-const STRIP_AGE: Duration = Duration::from_secs(2);
-
-/// The show generation of the idle pill; it's on screen while this matches
-/// `OVERLAY_SHOW_GENERATION`, and reset once it is told to hide.
-static OVERLAY_IDLE_GENERATION: AtomicU64 = AtomicU64::new(u64::MAX);
-
-fn idle_on_screen() -> bool {
-    OVERLAY_IDLE_GENERATION.load(Ordering::SeqCst) == OVERLAY_SHOW_GENERATION.load(Ordering::SeqCst)
-}
-
-/// A rectangle in logical points, in the screens' shared top-left space.
-#[derive(Clone, Copy, Debug, PartialEq)]
-struct Rect {
-    x: f64,
-    y: f64,
-    width: f64,
-    height: f64,
-}
-
-impl Rect {
-    fn new(x: f64, y: f64, width: f64, height: f64) -> Self {
-        Self {
-            x,
-            y,
-            width,
-            height,
-        }
-    }
-
-    fn contains(&self, (px, py): (i32, i32)) -> bool {
-        let (px, py) = (px as f64, py as f64);
-        px >= self.x && px < self.x + self.width && py >= self.y && py < self.y + self.height
-    }
-
-    fn grown(&self, by: f64) -> Self {
-        Self::new(
-            self.x - by,
-            self.y - by,
-            self.width + 2.0 * by,
-            self.height + 2.0 * by,
-        )
-    }
-}
-
-/// Where the strip is on the screen the pointer was on when it was worked
-/// out.
-struct Strip {
-    at: Instant,
-    screen: Rect,
-    strip: Rect,
-}
-
-struct PointerWatch {
-    last: Option<(i32, i32)>,
-    strip: Option<Strip>,
-    /// Since when the pointer rests on the strip.
-    entered_at: Option<Instant>,
-    /// Since when the pointer is off the idle pill.
-    left_at: Option<Instant>,
-    /// The idle pill's window.
-    shown_at: Option<Rect>,
-    /// The pointer has been off the strip since the pill last came up: one
-    /// left resting there after a button was pressed brings nothing back.
-    armed: bool,
-}
-
-static POINTER: Mutex<PointerWatch> = Mutex::new(PointerWatch {
-    last: None,
-    strip: None,
-    entered_at: None,
-    left_at: None,
-    shown_at: None,
-    armed: true,
-});
-
-fn pointer() -> std::sync::MutexGuard<'static, PointerWatch> {
-    POINTER
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-}
-
-/// The strip of `window` (the compact overlay window at its anchor) that the
-/// pointer rests on to bring the pill up.
-fn strip_of(window: Rect, position: OverlayPosition, align: OverlayAlign) -> Rect {
-    let centre = match align {
-        OverlayAlign::Left => window.x + IDLE_PILL_HALF,
-        OverlayAlign::Center => window.x + window.width / 2.0,
-        OverlayAlign::Right => window.x + window.width - IDLE_PILL_HALF,
-    };
-    let y = match position {
-        OverlayPosition::Top => window.y,
-        OverlayPosition::Bottom => window.y + window.height - STRIP_DEPTH,
-    };
-    Rect::new(centre - STRIP_WIDTH / 2.0, y, STRIP_WIDTH, STRIP_DEPTH)
-}
-
-/// Starts watching the pointer for the idle pill. Call once, at setup.
-pub fn watch_pointer(app_handle: &AppHandle) {
-    let app = app_handle.clone();
-    std::thread::spawn(move || loop {
-        std::thread::sleep(POINTER_TICK);
-        if !OVERLAY_ENABLED.load(Ordering::Relaxed) {
-            continue;
-        }
-        let Some(at) = input::cursor_position_if_free(&app) else {
-            continue;
-        };
-        // Most ticks end here: the pointer is nowhere near the strip.
-        let worth_a_look = {
-            let mut watch = pointer();
-            let moved = watch.last.replace(at) != Some(at);
-            let by_the_strip = match &watch.strip {
-                Some(strip) if strip.at.elapsed() < STRIP_AGE && strip.screen.contains(at) => {
-                    let on_strip = strip.strip.contains(at);
-                    if !on_strip {
-                        watch.armed = true;
-                    }
-                    on_strip
-                }
-                // Not known for this screen, or stale: work it out, but only
-                // for a pointer that moves.
-                _ => moved,
-            };
-            by_the_strip || watch.entered_at.is_some() || idle_on_screen()
-        };
-        if worth_a_look {
-            let handle = app.clone();
-            let _ = app.run_on_main_thread(move || pointer_tick(&handle, at));
-        }
-    });
-}
-
-/// One look at the pointer, on the main thread: brings the idle pill up when
-/// the pointer has rested on the strip, and takes it away once it has left.
-fn pointer_tick(app_handle: &AppHandle, at: (i32, i32)) {
-    let pressed = objc2_app_kit::NSEvent::pressedMouseButtons() != 0;
-
-    if idle_on_screen() {
-        let mut watch = pointer();
-        let over = watch
-            .shown_at
-            .is_some_and(|window| window.grown(IDLE_SLACK).contains(at));
-        // A pressed button is a drag of the pill, which moves its window.
-        if over || pressed {
-            watch.left_at = None;
-            return;
-        }
-        let left = *watch.left_at.get_or_insert_with(Instant::now);
-        if left.elapsed() >= IDLE_LEAVE {
-            drop(watch);
-            hide_idle(app_handle);
-        }
-        return;
-    }
-
-    let free = !pressed
-        && !OVERLAY_SESSION_SHOWING.load(Ordering::SeqCst)
-        && !is_hidden_by_user()
-        && app_handle
-            .get_webview_window("recording_overlay")
-            .is_some_and(|window| !window.is_visible().unwrap_or(true));
-    if !free {
-        let mut watch = pointer();
-        watch.entered_at = None;
-        watch.left_at = None;
-        return;
-    }
-
-    let stale = pointer()
-        .strip
-        .as_ref()
-        .is_none_or(|strip| strip.at.elapsed() >= STRIP_AGE || !strip.screen.contains(at));
-    if stale {
-        let strip = current_strip(app_handle);
-        pointer().strip = strip;
-    }
-
-    let mut watch = pointer();
-    let on_strip = watch
-        .strip
-        .as_ref()
-        .is_some_and(|strip| strip.strip.contains(at));
-    if !on_strip {
-        watch.entered_at = None;
-        watch.armed = true;
-        return;
-    }
-    if !watch.armed {
-        return;
-    }
-    let entered = *watch.entered_at.get_or_insert_with(Instant::now);
-    if entered.elapsed() >= IDLE_DWELL {
-        watch.entered_at = None;
-        drop(watch);
-        show_idle_on_main(app_handle);
-    }
-}
-
-/// The strip on the screen the pointer is on, or none while the setting is
-/// off (an empty strip is kept, so the settings are not read on every tick).
-fn current_strip(app_handle: &AppHandle) -> Option<Strip> {
-    let monitor = get_monitor_with_cursor(app_handle)?;
-    let scale = monitor.scale_factor();
-    let screen = Rect::new(
-        monitor.position().x as f64 / scale,
-        monitor.position().y as f64 / scale,
-        monitor.size().width as f64 / scale,
-        monitor.size().height as f64 / scale,
-    );
-    let settings = settings::get_settings(app_handle);
-    let strip = if settings.overlay_hover_actions && settings.overlay_style != OverlayStyle::None {
-        let (x, y) =
-            calculate_overlay_position(app_handle, OVERLAY_WIDTH, OVERLAY_HEIGHT, &settings)?;
-        strip_of(
-            Rect::new(x, y, OVERLAY_WIDTH, OVERLAY_HEIGHT),
-            settings.overlay_position,
-            settings.overlay_align,
-        )
-    } else {
-        Rect::new(0.0, 0.0, 0.0, 0.0)
-    };
-    Some(Strip {
-        at: Instant::now(),
-        screen,
-        strip,
-    })
-}
-
-fn show_idle_on_main(app_handle: &AppHandle) {
-    let settings = settings::get_settings(app_handle);
-    let (width, height) = overlay_dimensions(IDLE_STATE);
-    let Some((x, y)) = calculate_overlay_position(app_handle, width, height, &settings) else {
-        return;
-    };
-    show_overlay_state_on_main(app_handle, IDLE_STATE, None);
-    OVERLAY_IDLE_GENERATION.store(
-        OVERLAY_SHOW_GENERATION.load(Ordering::SeqCst),
-        Ordering::SeqCst,
-    );
-    let mut watch = pointer();
-    watch.shown_at = Some(Rect::new(x, y, width, height));
-    watch.left_at = None;
-    watch.armed = false;
-}
-
-/// Takes the idle pill away, unless something else has the indicator by now.
-fn hide_idle(app_handle: &AppHandle) {
-    if idle_on_screen() {
-        OVERLAY_IDLE_GENERATION.store(u64::MAX, Ordering::SeqCst);
-        hide_recording_overlay(app_handle);
-    }
-}
-
 // ---------- Hidden for a while ----------
 
 /// How long the user asked the pill to stay away, from its own menu.
@@ -965,7 +682,7 @@ fn set_hidden(to: Option<Hidden>) {
         .unwrap_or_else(std::sync::PoisonError::into_inner) = to;
 }
 
-/// Hides the pill, dictating or not, and says so on a card that can undo it.
+/// Hides the pill and says so on a card that can undo it.
 /// The tray menu gets a line that brings it back, too.
 pub fn hide_for(app_handle: &AppHandle, period: HideFor) {
     let length = match period {
@@ -977,7 +694,6 @@ pub fn hide_for(app_handle: &AppHandle, period: HideFor) {
         Some(length) => Hidden::Until(Instant::now() + length),
         None => Hidden::Session,
     }));
-    OVERLAY_IDLE_GENERATION.store(u64::MAX, Ordering::SeqCst);
     hide_recording_overlay(app_handle);
     crate::tray::update_tray_menu(app_handle);
     notices::inform(
@@ -1009,32 +725,6 @@ pub fn show_again(app_handle: &AppHandle) {
 #[specta::specta]
 pub fn hide_overlay_for(app: AppHandle, period: HideFor) {
     hide_for(&app, period);
-}
-
-/// The idle pill's copy button: the last dictation goes to the clipboard and
-/// a card says so.
-#[tauri::command]
-#[specta::specta]
-pub fn copy_last_dictation_from_overlay(app: AppHandle) {
-    let code = if crate::tray::copy_last_transcript(&app) {
-        NoticeCode::LastDictationCopied
-    } else {
-        NoticeCode::NoDictationToCopy
-    };
-    notices::inform(&app, Notice::new(code, NoticeSource::Dictation));
-}
-
-/// The idle pill's other two buttons: the main window, or its vocabulary
-/// page ready for a term.
-#[tauri::command]
-#[specta::specta]
-pub fn open_app_from_overlay(app: AppHandle, add_term: bool) {
-    hide_idle(&app);
-    if add_term {
-        crate::app_menu::add_term(&app);
-    } else {
-        crate::app_menu::open_window(&app);
-    }
 }
 
 // Cached "overlay is enabled" flag, kept in sync with overlay_style. Avoids
@@ -1126,23 +816,6 @@ mod tests {
         assert_eq!(take_card_sound(&mut pending, 2, 2), None);
         let mut hidden = Some((3, SoundType::Cancel));
         assert_eq!(take_card_sound(&mut hidden, 3, 4), None);
-    }
-
-    #[test]
-    fn the_strip_hugs_the_edge_under_the_pill() {
-        let window = Rect::new(100.0, 800.0, OVERLAY_WIDTH, OVERLAY_HEIGHT);
-        let bottom = strip_of(window, OverlayPosition::Bottom, OverlayAlign::Center);
-        // The last points before the edge, centred on the window.
-        assert!(bottom.contains((233, 849)));
-        assert!(bottom.contains((233, 825)));
-        assert!(!bottom.contains((233, 805)));
-        assert!(!bottom.contains((120, 849)));
-
-        let top_left = strip_of(window, OverlayPosition::Top, OverlayAlign::Left);
-        assert!(top_left.contains((120, 800)));
-        assert!(top_left.contains((120, 825)));
-        assert!(!top_left.contains((120, 845)));
-        assert!(!top_left.contains((300, 800)));
     }
 
     #[test]

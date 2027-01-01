@@ -369,7 +369,6 @@ fn initialize_core_logic(app_handle: &AppHandle) {
 
     // Create the recording overlay window (hidden by default)
     utils::create_recording_overlay(app_handle);
-    overlay::watch_pointer(app_handle);
     {
         let app = app_handle.clone();
         audio_toolkit::set_ordinary_word_check(move |word| learning::is_ordinary_word(&app, word));
@@ -772,10 +771,7 @@ pub fn run(cli_args: CliArgs) {
             commands::change_spoken_punctuation_setting,
             commands::change_email_layout_setting,
             commands::change_paragraph_on_pause_setting,
-            commands::change_overlay_hover_actions_setting,
             overlay::hide_overlay_for,
-            overlay::copy_last_dictation_from_overlay,
-            overlay::open_app_from_overlay,
             commands::report_frontend_error,
             app_update::update_available,
             app_update::install_update,
@@ -907,10 +903,7 @@ pub fn run(cli_args: CliArgs) {
         .plugin(
             LogBuilder::new()
                 .level(log::LevelFilter::Trace) // Set to most verbose level globally
-                // enigo logs every call at debug, and the idle pill's pointer
-                // watch asks it where the cursor is seven times a second:
-                // nine lines in ten were that one, and the files below held
-                // forty minutes instead of 150 dictations.
+                // enigo logs every call at debug.
                 .level_for("enigo", log::LevelFilter::Info)
                 .max_file_size(500_000)
                 // A dictation writes some 11 KB at this level. Three older

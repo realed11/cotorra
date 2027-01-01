@@ -24,11 +24,7 @@ const FIELD =
 
 /** The words the user wants spelled their way: names, products, jargon, and
  *  the texts Cotorra gets wrong with what to write instead. */
-export const Dictionary: React.FC<{
-  /** Open with the form for a new term, as the indicator's button asks. */
-  startAdding?: boolean;
-  onStartedAdding?: () => void;
-}> = ({ startAdding = false, onStartedAdding }) => {
+export const Dictionary: React.FC = () => {
   const { t } = useTranslation();
   const { getSetting, updateSetting } = useSettings();
   const [query, setQuery] = useState("");
@@ -58,13 +54,6 @@ export const Dictionary: React.FC<{
   useEffect(() => {
     if (adding) first.current?.focus();
   }, [adding, kind]);
-
-  useEffect(() => {
-    if (!startAdding) return;
-    setKind("term");
-    setAdding(true);
-    onStartedAdding?.();
-  }, [startAdding, onStartedAdding]);
 
   const close = () => {
     setAdding(false);

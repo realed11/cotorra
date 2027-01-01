@@ -74,10 +74,6 @@ pub enum NoticeCode {
     MicrophoneChanged,
     /// A newer version is published; `detail` is its number.
     UpdateAvailable,
-    /// The last dictation was copied from the indicator.
-    LastDictationCopied,
-    /// The indicator was asked for the last dictation and there is none.
-    NoDictationToCopy,
     /// The user hid the indicator for a while from its own menu.
     IndicatorHidden,
 }
@@ -102,8 +98,6 @@ impl NoticeCode {
             | Self::DictationCancelled
             | Self::MicrophoneChanged
             | Self::UpdateAvailable
-            | Self::LastDictationCopied
-            | Self::NoDictationToCopy
             | Self::IndicatorHidden => NoticeLevel::Info,
         }
     }
@@ -128,8 +122,6 @@ impl NoticeCode {
             Self::DictationCancelled => &strings.dictation_cancelled_title,
             Self::MicrophoneChanged => &strings.microphone_changed_title,
             Self::UpdateAvailable => &strings.update_available_title,
-            Self::LastDictationCopied => &strings.last_dictation_copied_title,
-            Self::NoDictationToCopy => &strings.no_dictation_to_copy_title,
             Self::IndicatorHidden => &strings.indicator_hidden_title,
         }
     }
@@ -168,9 +160,8 @@ pub struct Notice {
 impl Notice {
     pub fn sound(&self) -> SoundType {
         match self.code {
-            NoticeCode::WordLearned | NoticeCode::LastDictationCopied => SoundType::Success,
+            NoticeCode::WordLearned => SoundType::Success,
             NoticeCode::DictationCancelled => SoundType::Cancel,
-            NoticeCode::NoDictationToCopy => SoundType::Warning,
             _ => match self.level {
                 NoticeLevel::Error => SoundType::Error,
                 NoticeLevel::Warning => SoundType::Warning,
@@ -365,10 +356,8 @@ mod tests {
         use NoticeCode::*;
         for (code, expected) in [
             (WordLearned, SoundType::Success),
-            (LastDictationCopied, SoundType::Success),
             (DictationCancelled, SoundType::Cancel),
             (MicrophoneChanged, SoundType::Info),
-            (NoDictationToCopy, SoundType::Warning),
             (NoTextField, SoundType::Warning),
             (MicrophoneSilent, SoundType::Error),
         ] {

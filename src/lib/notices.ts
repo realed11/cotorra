@@ -75,13 +75,6 @@ const NOTICE_DISPLAY: Record<NoticeCode, NoticeDisplay> = {
   UpdateAvailable: {
     title: "errors.updateAvailableTitle",
   },
-  // What a button of the indicator did.
-  LastDictationCopied: {
-    title: "errors.lastDictationCopiedTitle",
-  },
-  NoDictationToCopy: {
-    title: "errors.noDictationToCopyTitle",
-  },
   // Its button brings the indicator back.
   IndicatorHidden: {
     title: "errors.indicatorHiddenTitle",

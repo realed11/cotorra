@@ -489,10 +489,6 @@
             "center": "Centre",
             "right": "Right"
           }
-        },
-        "hoverActions": {
-          "label": "Indicator buttons",
-          "description": "Rest the pointer where the pill appears to open Cotorra, copy your last dictation or add a term. Right-click to hide it."
         }
       },
       "pasteMethod": {
@@ -943,8 +939,6 @@
     "microphoneChangedTitle": "Using {{detail}}",
     "updateAvailableTitle": "Cotorra {{detail}} is available",
     "microphoneChanged": "Cotorra will use this microphone for dictation",
-    "lastDictationCopiedTitle": "Last dictation copied",
-    "noDictationToCopyTitle": "No dictation to copy yet",
     "indicatorHiddenTitle": "Indicator hidden"
   },
   "notices": {
@@ -979,10 +973,6 @@
     "update": "Update",
     "retry": "Retry",
     "checkMicrophone": "Check microphone",
-    "ready": "Ready",
-    "openApp": "Open Cotorra",
-    "copyLast": "Copy your last dictation",
-    "addTerm": "Add a term to your vocabulary",
     "hide": "Hide for",
     "hideTenMinutes": "10 min",
     "hideHour": "1 h",

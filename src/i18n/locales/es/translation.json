@@ -489,10 +489,6 @@
             "center": "Centro",
             "right": "Derecha"
           }
-        },
-        "hoverActions": {
-          "label": "Botones del indicador",
-          "description": "Deja el puntero un instante donde aparece la píldora para abrir Cotorra, copiar el último dictado o añadir un término. Con clic derecho puedes ocultarla."
         }
       },
       "pasteMethod": {
@@ -943,8 +939,6 @@
     "microphoneChangedTitle": "Usando {{detail}}",
     "updateAvailableTitle": "Cotorra {{detail}} ya está disponible",
     "microphoneChanged": "Cotorra usará este micrófono para dictar",
-    "lastDictationCopiedTitle": "Último dictado copiado",
-    "noDictationToCopyTitle": "Aún no hay ningún dictado que copiar",
     "indicatorHiddenTitle": "Indicador oculto"
   },
   "notices": {
@@ -979,10 +973,6 @@
     "update": "Actualizar",
     "retry": "Reintentar",
     "checkMicrophone": "Revisar micrófono",
-    "ready": "Lista",
-    "openApp": "Abrir Cotorra",
-    "copyLast": "Copiar el último dictado",
-    "addTerm": "Añadir un término al vocabulario",
     "hide": "Ocultar",
     "hideTenMinutes": "10 min",
     "hideHour": "1 h",

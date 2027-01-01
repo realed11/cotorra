@@ -659,35 +659,10 @@ async changeParagraphOnPauseSetting(enabled: boolean) : Promise<Result<null, str
 }
 },
 /**
- * Whether the indicator comes up when the pointer rests on its edge.
- */
-async changeOverlayHoverActionsSetting(enabled: boolean) : Promise<Result<null, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("change_overlay_hover_actions_setting", { enabled }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-/**
  * The pill's own menu: hide it for a while.
  */
 async hideOverlayFor(period: HideFor) : Promise<void> {
     await TAURI_INVOKE("hide_overlay_for", { period });
-},
-/**
- * The idle pill's copy button: the last dictation goes to the clipboard and
- * a card says so.
- */
-async copyLastDictationFromOverlay() : Promise<void> {
-    await TAURI_INVOKE("copy_last_dictation_from_overlay");
-},
-/**
- * The idle pill's other two buttons: the main window, or its vocabulary
- * page ready for a term.
- */
-async openAppFromOverlay(addTerm: boolean) : Promise<void> {
-    await TAURI_INVOKE("open_app_from_overlay", { addTerm });
 },
 /**
  * Writes an uncaught frontend error to the app log, where a blank window
@@ -1559,12 +1534,7 @@ email_layout?: boolean;
 /**
  * Start a new paragraph where the speaker paused for a while.
  */
-paragraph_on_pause?: boolean; 
-/**
- * Bring the indicator up, with its buttons, when the pointer rests on
- * the edge it rises from.
- */
-overlay_hover_actions?: boolean }
+paragraph_on_pause?: boolean }
 export type AudioDevice = { index: string; name: string; is_default: boolean }
 export type AutoSubmitKey = "enter" | "ctrl_enter" | "cmd_enter"
 export type AutoUnavailableReason = 
@@ -1927,14 +1897,6 @@ export type NoticeCode = "TranscriptionFailed" | "PasteFailed" | "NoMicrophone" 
  * A newer version is published; `detail` is its number.
  */
 "UpdateAvailable" | 
-/**
- * The last dictation was copied from the indicator.
- */
-"LastDictationCopied" | 
-/**
- * The indicator was asked for the last dictation and there is none.
- */
-"NoDictationToCopy" | 
 /**
  * The user hid the indicator for a while from its own menu.
  */

@@ -181,50 +181,18 @@
   left: -25px;
 }
 
-/* While nothing is dictated the pill holds three buttons. */
-.pill.is-idle {
-  width: 112px;
-  padding: 0 6px;
-}
-
-/* Its menu, on a right click: as wide as its words. */
+/* The pill's menu, on a right click: as wide as its words. */
 .pill.is-menu {
   width: auto;
   max-width: 250px;
   padding: 0 5px 0 13px;
 }
 
-.ind-actions {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-}
-
-.ind-btn {
-  width: 30px;
-  height: 26px;
-  padding: 0;
-  border: 0;
-  border-radius: 13px;
-  appearance: none;
-  display: grid;
-  place-items: center;
-  color: rgb(255 255 255 / 78%);
-  background: transparent;
-  cursor: pointer;
-  transition:
-    background-color 120ms ease,
-    color 120ms ease,
-    scale 100ms ease;
-}
-
-.ind-btn:hover,
 .ind-chip:hover {
   color: var(--ind-fg);
   background: rgb(255 255 255 / 14%);
 }
 
-.ind-btn:active,
 .ind-chip:active {
   scale: 0.92;
 }
@@ -699,7 +667,6 @@
     display: none;
   }
 
-  .ind-btn:active,
   .ind-chip:active,
   .card-close:active,
   .card-action:active {

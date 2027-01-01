@@ -263,10 +263,10 @@ test("the card holds its countdown while hovered and restarts it on replacement"
   expect(await dismissals()).toBe(1);
 });
 
-test("recording takes over from the idle menu and a double tap locks it", async ({
+test("a new recording takes over from the menu and a double tap locks it", async ({
   page,
 }) => {
-  await show(page, "idle");
+  await show(page, "recording");
   const pill = page.getByRole("status");
   await pill.click({ button: "right" });
   await expect(page.locator(".ind-chip")).toHaveCount(3);
